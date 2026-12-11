@@ -1,0 +1,631 @@
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  CloudOff,
+  FileText,
+  Folder,
+  FolderOpen,
+  Hash,
+  Loader2,
+  PanelLeftClose,
+  Pencil,
+  Pin,
+  Plus,
+  Search,
+  Trash2,
+  Type,
+  X,
+} from 'lucide-react'
+import { useState } from 'react'
+import { extractExcerpt } from '../lib/markdown'
+import { formatRelativeTime } from '../lib/utils'
+import type {
+  FontMode,
+  Note,
+  SidebarFilter,
+  SyncStatusSummary,
+  ThemeMode,
+} from '../types/note'
+
+interface SidebarProps {
+  isOpen: boolean
+  width: number
+  notes: Note[]
+  allActiveNotesCount: number
+  ungroupedCount: number
+  folderCounts: Record<string, number>
+  folders: string[]
+  selectedFolder: string | null
+  activeNoteId: string | null
+  searchQuery: string
+  filter: SidebarFilter
+  selectedTag: string | null
+  allTags: string[]
+  theme: ThemeMode
+  font: FontMode
+  syncSummary: SyncStatusSummary
+  onCloseMobile: () => void
+  onCollapseDesktop: () => void
+  onCreateNote: () => void
+  onSelectNote: (id: string) => void
+  onChangeSearch: (q: string) => void
+  onChangeFilter: (f: SidebarFilter) => void
+  onSelectFolder: (folder: string | null) => void
+  onCreateFolder: (name: string) => void
+  onRenameFolder: (oldName: string, newName: string) => void
+  onDeleteFolder: (name: string) => void
+  onSelectTag: (tag: string | null) => void
+  onEmptyTrash: () => void
+  onChangeTheme: (theme: ThemeMode) => void
+  onToggleFont: () => void
+  onOpenSyncModal: () => void
+}
+
+const THEME_SWATCHES: Array<{
+  id: ThemeMode
+  label: string
+  bg: string
+  accent: string
+}> = [
+  { id: 'light', label: '纸白', bg: '#faf9f5', accent: '#c4503b' },
+  { id: 'sepia', label: '羊皮纸', bg: '#f5eedb', accent: '#a8572a' },
+  { id: 'sage', label: '竹青', bg: '#e6efe9', accent: '#2d7a5e' },
+  { id: 'dark', label: '深夜', bg: '#18181c', accent: '#e37359' },
+]
+
+export function Sidebar({
+  isOpen,
+  width,
+  notes,
+  allActiveNotesCount,
+  ungroupedCount,
+  folderCounts,
+  folders,
+  selectedFolder,
+  activeNoteId,
+  searchQuery,
+  filter,
+  selectedTag,
+  allTags,
+  theme,
+  font,
+  syncSummary,
+  onCloseMobile,
+  onCollapseDesktop,
+  onCreateNote,
+  onSelectNote,
+  onChangeSearch,
+  onChangeFilter,
+  onSelectFolder,
+  onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
+  onSelectTag,
+  onEmptyTrash,
+  onChangeTheme,
+  onToggleFont,
+  onOpenSyncModal,
+}: SidebarProps) {
+  const [foldersExpanded, setFoldersExpanded] = useState(true)
+  const [creatingFolder, setCreatingFolder] = useState(false)
+  const [newFolderInput, setNewFolderInput] = useState('')
+  const [renamingFolder, setRenamingFolder] = useState<string | null>(null)
+  const [renameInput, setRenameInput] = useState('')
+
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const name = newFolderInput.trim()
+    if (name) {
+      onCreateFolder(name)
+    }
+    setNewFolderInput('')
+    setCreatingFolder(false)
+  }
+
+  const handleRenameSubmit = (e: React.FormEvent, oldName: string) => {
+    e.preventDefault()
+    const next = renameInput.trim()
+    if (next && next !== oldName) {
+      onRenameFolder(oldName, next)
+    }
+    setRenamingFolder(null)
+    setRenameInput('')
+  }
+
+  const renderSyncBadge = () => {
+    if (syncSummary.mode === 'local') {
+      return (
+        <>
+          <CloudOff className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          <span>本地模式 · 配置云同步</span>
+        </>
+      )
+    }
+    if (syncSummary.state === 'syncing') {
+      return (
+        <>
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
+          <span>正在同步云端…</span>
+        </>
+      )
+    }
+    if (syncSummary.state === 'offline') {
+      return (
+        <>
+          <CloudOff className="w-3.5 h-3.5 text-amber-500" />
+          <span>
+            离线{syncSummary.pendingCount > 0 ? ` · ${syncSummary.pendingCount} 条待同步` : ''}
+          </span>
+        </>
+      )
+    }
+    if (syncSummary.state === 'expired') {
+      return (
+        <>
+          <CloudOff className="w-3.5 h-3.5 text-amber-500" />
+          <span>登录已过期 · 点此重登</span>
+        </>
+      )
+    }
+    return (
+      <>
+        <Cloud className="w-3.5 h-3.5 text-emerald-500" />
+        <span className="truncate">
+          {syncSummary.pendingCount > 0
+            ? `${syncSummary.pendingCount} 条待同步`
+            : syncSummary.userEmail || '云端已同步'}
+        </span>
+      </>
+    )
+  }
+
+  const renderSidebarBody = (customWidth?: number) => (
+    <aside
+      style={customWidth ? { width: `${customWidth}px` } : undefined}
+      className="w-72 md:w-full h-full flex flex-col bg-[var(--bg-sidebar)] select-none"
+    >
+      {/* Header */}
+      <div className="h-12 px-3.5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] shadow-xs" />
+          <span className="font-semibold text-sm tracking-tight text-[var(--text-primary)]">
+            InkFlow
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onCreateNote}
+            title="新建笔记"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium shadow-2xs transition-all active:scale-95 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>新建</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onCollapseDesktop()
+              onCloseMobile()
+            }}
+            title="收起侧边栏 (Ctrl/Cmd+\)"
+            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Search & Main Filters */}
+      <div className="p-3 space-y-2.5 border-b border-[var(--border-subtle)] shrink-0">
+        <div className="relative flex items-center">
+          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => onChangeSearch(e.target.value)}
+            placeholder="搜索标题、正文或 #标签"
+            className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onChangeSearch('')}
+              className="absolute right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              aria-label="清空搜索"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
+          {(
+            [
+              { id: 'all', label: '全部' },
+              { id: 'pinned', label: '置顶' },
+              { id: 'trash', label: '回收站' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onChangeFilter(item.id)}
+              className={`py-1 rounded-lg font-medium transition-all duration-150 cursor-pointer ${
+                filter === item.id
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Folders Section */}
+        {filter !== 'trash' && (
+          <div className="pt-0.5">
+            <div className="flex items-center justify-between px-1 mb-1">
+              <button
+                type="button"
+                onClick={() => setFoldersExpanded((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                {foldersExpanded ? (
+                  <ChevronDown className="w-3 h-3" />
+                ) : (
+                  <ChevronRight className="w-3 h-3" />
+                )}
+                <span>分组</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFoldersExpanded(true)
+                  setCreatingFolder((v) => !v)
+                }}
+                title="新建分组"
+                className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {foldersExpanded && (
+              <div className="space-y-0.5 max-h-40 overflow-y-auto pr-0.5">
+                {creatingFolder && (
+                  <form
+                    onSubmit={handleCreateSubmit}
+                    className="flex items-center gap-1 px-1 py-1"
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      value={newFolderInput}
+                      onChange={(e) => setNewFolderInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setCreatingFolder(false)
+                          setNewFolderInput('')
+                        }
+                      }}
+                      placeholder="例如：日记 / 剧本"
+                      className="flex-1 min-w-0 px-2 py-1 rounded-md bg-[var(--bg-app)] border border-[var(--accent)] outline-none text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="p-1 rounded-md bg-[var(--accent)] text-white cursor-pointer"
+                    >
+                      <Check className="w-3 h-3" />
+                    </button>
+                  </form>
+                )}
+
+                {/* All folders item */}
+                <button
+                  type="button"
+                  onClick={() => onSelectFolder(null)}
+                  className={`w-full flex items-center justify-between px-2 py-1 rounded-lg text-xs transition-colors cursor-pointer ${
+                    selectedFolder === null
+                      ? 'bg-[var(--bg-active)] text-[var(--accent)] font-medium'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                    全部笔记
+                  </span>
+                  <span className="text-[10px] opacity-70">{allActiveNotesCount}</span>
+                </button>
+
+                {/* Ungrouped item */}
+                <button
+                  type="button"
+                  onClick={() => onSelectFolder('')}
+                  className={`w-full flex items-center justify-between px-2 py-1 rounded-lg text-xs transition-colors cursor-pointer ${
+                    selectedFolder === ''
+                      ? 'bg-[var(--bg-active)] text-[var(--accent)] font-medium'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <Folder className="w-3.5 h-3.5 shrink-0 opacity-65" />
+                    未分组
+                  </span>
+                  <span className="text-[10px] opacity-70">{ungroupedCount}</span>
+                </button>
+
+                {/* Custom named folders */}
+                {folders.map((folderName) => {
+                  const isEditing = renamingFolder === folderName
+                  const isSelected = selectedFolder === folderName
+                  if (isEditing) {
+                    return (
+                      <form
+                        key={folderName}
+                        onSubmit={(e) => handleRenameSubmit(e, folderName)}
+                        className="flex items-center gap-1 px-1 py-0.5"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={renameInput}
+                          onChange={(e) => setRenameInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setRenamingFolder(null)
+                          }}
+                          className="flex-1 min-w-0 px-2 py-1 rounded-md bg-[var(--bg-app)] border border-[var(--accent)] outline-none text-xs"
+                        />
+                        <button
+                          type="submit"
+                          className="p-1 rounded-md bg-[var(--accent)] text-white cursor-pointer"
+                        >
+                          <Check className="w-3 h-3" />
+                        </button>
+                      </form>
+                    )
+                  }
+
+                  return (
+                    <div
+                      key={folderName}
+                      className={`group flex items-center justify-between px-2 py-1 rounded-lg text-xs transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--bg-active)] text-[var(--accent)] font-medium'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectFolder(folderName)}
+                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+                      >
+                        <Folder className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{folderName}</span>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <div className="hidden group-hover:flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            title="重命名分组"
+                            onClick={() => {
+                              setRenamingFolder(folderName)
+                              setRenameInput(folderName)
+                            }}
+                            className="p-0.5 rounded hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="删除分组（组内笔记保留至未分组）"
+                            onClick={() => onDeleteFolder(folderName)}
+                            className="p-0.5 rounded hover:text-rose-500 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <span className="text-[10px] opacity-70 group-hover:hidden">
+                          {folderCounts[folderName] || 0}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tags strip */}
+        {allTags.length > 0 && filter !== 'trash' && (
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => onSelectTag(null)}
+              className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
+                selectedTag === null
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              全部标签
+            </button>
+            {allTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => onSelectTag(selectedTag === tag ? null : tag)}
+                className={`shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
+                  selectedTag === tag
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Hash className="w-2.5 h-2.5" />
+                {tag}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Trash Action Bar */}
+      {filter === 'trash' && notes.length > 0 && (
+        <div className="px-3 py-2 border-b border-[var(--border-subtle)] flex items-center justify-between text-xs shrink-0">
+          <span className="text-[var(--text-muted)]">共 {notes.length} 篇</span>
+          <button
+            type="button"
+            onClick={onEmptyTrash}
+            className="inline-flex items-center gap-1 text-rose-500 hover:text-rose-600 font-medium cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+            清空回收站
+          </button>
+        </div>
+      )}
+
+      {/* Note List */}
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+        {notes.length === 0 ? (
+          <div className="h-44 flex flex-col items-center justify-center text-center px-4 text-[var(--text-muted)] text-xs gap-2">
+            <FileText className="w-7 h-7 opacity-40" />
+            <p>{filter === 'trash' ? '回收站空空如也' : '没有匹配的笔记'}</p>
+          </div>
+        ) : (
+          notes.map((n) => {
+            const isActive = n.id === activeNoteId
+            return (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => {
+                  onSelectNote(n.id)
+                  onCloseMobile()
+                }}
+                className={`relative w-full text-left p-2.5 pl-3 rounded-xl transition-all duration-150 cursor-pointer border ${
+                  isActive
+                    ? 'bg-[var(--bg-surface)] border-[var(--accent)]/30 shadow-[var(--shadow-card)]'
+                    : 'bg-transparent border-transparent hover:bg-[var(--bg-hover)] hover:translate-x-0.5'
+                }`}
+              >
+                {isActive && (
+                  <span className="absolute left-1 top-2.5 bottom-2.5 w-0.5 rounded-full bg-[var(--accent)]" />
+                )}
+
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                    {n.title.trim() || '无标题笔记'}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {n.syncStatus === 'pending' && syncSummary.mode === 'cloud' && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                        title="本地有未同步更改"
+                      />
+                    )}
+                    {n.isPinned && !n.isDeleted && (
+                      <Pin className="w-3 h-3 text-[var(--accent)]" />
+                    )}
+                  </div>
+                </div>
+
+                <p className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed mb-1.5">
+                  {extractExcerpt(n.content, 90)}
+                </p>
+
+                <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="shrink-0">{formatRelativeTime(n.updatedAt)}</span>
+                    {n.folder && selectedFolder === null && (
+                      <span className="px-1.5 py-0.2 rounded bg-[var(--bg-hover)] text-[var(--text-secondary)] truncate max-w-[80px]">
+                        {n.folder}
+                      </span>
+                    )}
+                  </div>
+                  {n.tags.length > 0 && (
+                    <span className="truncate max-w-[110px]">
+                      {n.tags.slice(0, 2).map((t) => `#${t}`).join(' ')}
+                    </span>
+                  )}
+                </div>
+              </button>
+            )
+          })
+        )}
+      </div>
+
+      {/* Footer: Color swatches + Font + Sync */}
+      <div className="p-2.5 border-t border-[var(--border-subtle)] space-y-2 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)]">
+            {THEME_SWATCHES.map((sw) => {
+              const active = theme === sw.id
+              return (
+                <button
+                  key={sw.id}
+                  type="button"
+                  title={`${sw.label}主题`}
+                  onClick={() => onChangeTheme(sw.id)}
+                  style={{
+                    background: `linear-gradient(135deg, ${sw.bg} 55%, ${sw.accent} 55%)`,
+                  }}
+                  className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
+                    active
+                      ? 'scale-110 ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-app)] border-white/60'
+                      : 'border-[var(--border-strong)] opacity-80 hover:opacity-100 hover:scale-105'
+                  }`}
+                />
+              )
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleFont}
+            title="切换无衬线 / 衬线字体"
+            className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] transition-colors cursor-pointer"
+          >
+            <Type className="w-3.5 h-3.5" />
+            <span>{font === 'sans' ? '无衬线' : '衬线体'}</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenSyncModal}
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-primary)] bg-[var(--bg-app)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] transition-colors cursor-pointer"
+        >
+          {renderSyncBadge()}
+        </button>
+      </div>
+    </aside>
+  )
+
+  return (
+    <>
+      {isOpen && (
+        <div className="hidden md:block h-full shrink-0" style={{ width: `${width}px` }}>
+          {renderSidebarBody(width)}
+        </div>
+      )}
+
+      {isOpen && (
+        <div className="md:hidden fixed inset-0 z-40 flex">
+          <div
+            className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
+            onClick={onCloseMobile}
+          />
+          <div className="relative z-10 h-full shadow-2xl ink-drawer-in">
+            {renderSidebarBody()}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

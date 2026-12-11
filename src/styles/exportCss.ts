@@ -1,0 +1,161 @@
+import type { FontMode, ThemeMode } from '../types/note'
+
+const THEME_TOKENS: Record<
+  ThemeMode,
+  {
+    bgApp: string
+    textPrimary: string
+    textSecondary: string
+    textMuted: string
+    accent: string
+    borderSubtle: string
+    borderStrong: string
+    codeBg: string
+    bgHover: string
+  }
+> = {
+  light: {
+    bgApp: '#faf9f5',
+    textPrimary: '#23221f',
+    textSecondary: '#5a5650',
+    textMuted: '#8f8a82',
+    accent: '#c4503b',
+    borderSubtle: 'rgba(35, 34, 31, 0.12)',
+    borderStrong: 'rgba(35, 34, 31, 0.22)',
+    codeBg: '#f1eee7',
+    bgHover: 'rgba(35, 34, 31, 0.04)',
+  },
+  sepia: {
+    bgApp: '#f5eedb',
+    textPrimary: '#3a2f22',
+    textSecondary: '#685947',
+    textMuted: '#93816c',
+    accent: '#a8572a',
+    borderSubtle: 'rgba(58, 47, 34, 0.14)',
+    borderStrong: 'rgba(58, 47, 34, 0.24)',
+    codeBg: '#e7dcc2',
+    bgHover: 'rgba(58, 47, 34, 0.05)',
+  },
+  sage: {
+    bgApp: '#f2f6f3',
+    textPrimary: '#1e2e26',
+    textSecondary: '#486054',
+    textMuted: '#789083',
+    accent: '#2d7a5e',
+    borderSubtle: 'rgba(30, 46, 38, 0.12)',
+    borderStrong: 'rgba(30, 46, 38, 0.22)',
+    codeBg: '#e3ece6',
+    bgHover: 'rgba(30, 46, 38, 0.04)',
+  },
+  dark: {
+    bgApp: '#141417',
+    textPrimary: '#e8e6e1',
+    textSecondary: '#a7a49d',
+    textMuted: '#706d67',
+    accent: '#e37359',
+    borderSubtle: 'rgba(232, 230, 225, 0.12)',
+    borderStrong: 'rgba(232, 230, 225, 0.22)',
+    codeBg: '#202026',
+    bgHover: 'rgba(232, 230, 225, 0.05)',
+  },
+}
+
+export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = false): string {
+  const palette = forPrint ? THEME_TOKENS.light : THEME_TOKENS[theme]
+  const fontFamily =
+    font === 'serif'
+      ? '"Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif'
+      : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Inter, system-ui, -apple-system, sans-serif'
+
+  return `
+    :root {
+      --bg-app: ${forPrint ? '#ffffff' : palette.bgApp};
+      --text-primary: ${forPrint ? '#18181b' : palette.textPrimary};
+      --text-secondary: ${palette.textSecondary};
+      --text-muted: ${palette.textMuted};
+      --accent: ${palette.accent};
+      --border-subtle: ${palette.borderSubtle};
+      --border-strong: ${palette.borderStrong};
+      --code-bg: ${palette.codeBg};
+      --bg-hover: ${palette.bgHover};
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: ${forPrint ? '0' : '40px 20px 64px'};
+      background: var(--bg-app);
+      color: var(--text-primary);
+      font-family: ${fontFamily};
+      line-height: 1.8;
+      -webkit-font-smoothing: antialiased;
+    }
+    .doc-container {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+    .doc-title {
+      font-size: 2.1rem;
+      font-weight: 750;
+      line-height: 1.25;
+      margin: 0 0 0.5rem;
+      letter-spacing: -0.02em;
+    }
+    .doc-meta {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-bottom: 2rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .markdown-prose { font-size: 16px; line-height: 1.8; word-wrap: break-word; }
+    .markdown-prose h1, .markdown-prose h2, .markdown-prose h3, .markdown-prose h4 {
+      font-weight: 700; line-height: 1.35; margin: 1.5em 0 0.6em;
+    }
+    .markdown-prose h1 { font-size: 1.75em; padding-bottom: 0.25em; border-bottom: 1px solid var(--border-subtle); }
+    .markdown-prose h2 { font-size: 1.4em; }
+    .markdown-prose h3 { font-size: 1.2em; }
+    .markdown-prose p { margin: 0.9em 0; }
+    .markdown-prose a { color: var(--accent); text-decoration: underline; }
+    .markdown-prose del { color: var(--text-muted); }
+    .markdown-prose blockquote {
+      margin: 1.15em 0; padding: 0.25em 0 0.25em 1.05em;
+      border-left: 3px solid var(--accent); color: var(--text-secondary);
+      background: var(--bg-hover); border-radius: 0 6px 6px 0;
+    }
+    .markdown-prose ul, .markdown-prose ol { margin: 0.85em 0; padding-left: 1.65em; }
+    .markdown-prose li { margin: 0.3em 0; }
+    .markdown-prose li:has(> input[type="checkbox"]) { list-style-type: none; }
+    .markdown-prose li > input[type="checkbox"] { margin: 0 0.5em 0 -1.3em; vertical-align: -1px; }
+    .markdown-prose code {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em; padding: 0.16em 0.42em; border-radius: 5px;
+      background: var(--code-bg); color: var(--accent);
+    }
+    .markdown-prose pre {
+      margin: 1.2em 0; padding: 1em 1.15em; border-radius: 10px;
+      background: var(--code-bg); border: 1px solid var(--border-subtle);
+      overflow-x: auto; line-height: 1.6;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .markdown-prose pre code { padding: 0; background: transparent; color: var(--text-primary); }
+    .markdown-prose hr { border: none; border-top: 1px solid var(--border-subtle); margin: 1.8em 0; }
+    .markdown-prose table { width: 100%; border-collapse: collapse; margin: 1.25em 0; font-size: 0.94em; }
+    .markdown-prose th, .markdown-prose td { border: 1px solid var(--border-subtle); padding: 0.55em 0.85em; text-align: left; }
+    .markdown-prose th { font-weight: 600; background: var(--bg-hover); }
+    .markdown-prose img { display: block; max-width: 100%; height: auto; margin: 1.3em auto; border-radius: 8px; }
+    ${
+      forPrint
+        ? `
+    @page { size: auto; margin: 18mm 16mm; }
+    .markdown-prose pre, .markdown-prose blockquote, .markdown-prose table, .markdown-prose img {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .markdown-prose h1, .markdown-prose h2, .markdown-prose h3 {
+      break-after: avoid;
+      page-break-after: avoid;
+    }`
+        : ''
+    }
+  `
+}

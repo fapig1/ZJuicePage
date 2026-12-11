@@ -1,0 +1,592 @@
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
+import {
+  type EditorState,
+  type Extension,
+  type Range,
+  StateEffect,
+  StateField,
+} from '@codemirror/state'
+import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
+import { tags } from '@lezer/highlight'
+import { renderMarkdown } from './markdown'
+
+export const setImageMapEffect = StateEffect.define<Map<string, string>>()
+
+export const imageMapField = StateField.define<Map<string, string>>({
+  create: () => new Map(),
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setImageMapEffect)) {
+        return effect.value
+      }
+    }
+    return value
+  },
+})
+
+export const inkHighlightStyle = syntaxHighlighting(
+  HighlightStyle.define([
+    { tag: tags.heading1, fontWeight: '750', color: 'var(--text-primary)' },
+    { tag: tags.heading2, fontWeight: '700', color: 'var(--text-primary)' },
+    { tag: tags.heading3, fontWeight: '650', color: 'var(--text-primary)' },
+    { tag: tags.strong, fontWeight: '700', color: 'var(--text-primary)' },
+    { tag: tags.emphasis, fontStyle: 'italic' },
+    { tag: tags.strikethrough, textDecoration: 'line-through', color: 'var(--text-muted)' },
+    { tag: tags.quote, color: 'var(--text-secondary)' },
+    { tag: tags.link, color: 'var(--accent)', textDecoration: 'underline' },
+    { tag: tags.url, color: 'var(--text-muted)' },
+    { tag: tags.monospace, fontFamily: 'var(--font-mono)', color: 'var(--accent)' },
+    { tag: tags.meta, color: 'var(--text-muted)' },
+    { tag: tags.processingInstruction, color: 'var(--text-muted)' },
+    { tag: tags.keyword, color: 'var(--accent)' },
+    { tag: tags.string, color: 'var(--text-secondary)' },
+    { tag: tags.comment, color: 'var(--text-muted)', fontStyle: 'italic' },
+  ]),
+)
+
+function selectionTouchesRange(state: EditorState, from: number, to: number): boolean {
+  for (const range of state.selection.ranges) {
+    if (range.from <= to && range.to >= from) {
+      return true
+    }
+  }
+  return false
+}
+
+function selectionTouchesLines(state: EditorState, from: number, to: number): boolean {
+  const startLine = state.doc.lineAt(from).number
+  const endLine = state.doc.lineAt(to).number
+  for (const range of state.selection.ranges) {
+    const selStart = state.doc.lineAt(range.from).number
+    const selEnd = state.doc.lineAt(range.to).number
+    if (selStart <= endLine && selEnd >= startLine) {
+      return true
+    }
+  }
+  return false
+}
+
+function isSafeDisplayImageUrl(url: string): boolean {
+  if (!url) return false
+  if (/^https?:\/\//i.test(url)) return true
+  if (/^blob:/i.test(url)) return true
+  if (/^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,/i.test(url)) return true
+  return false
+}
+
+class CheckboxWidget extends WidgetType {
+  constructor(
+    private readonly checked: boolean,
+    private readonly from: number,
+    private readonly to: number,
+  ) {
+    super()
+  }
+
+  eq(other: CheckboxWidget): boolean {
+    return (
+      other.checked === this.checked &&
+      other.from === this.from &&
+      other.to === this.to
+    )
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const input = document.createElement('input')
+    input.type = 'checkbox'
+    input.className = 'cm-md-checkbox'
+    input.checked = this.checked
+    input.setAttribute('aria-label', '切换任务完成状态')
+    input.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+    })
+    input.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const current = view.state.doc.sliceString(this.from, this.to)
+      const next = /^\[[xX]\]$/.test(current) ? '[ ]' : '[x]'
+      view.dispatch({
+        changes: { from: this.from, to: this.to, insert: next },
+      })
+    })
+    return input
+  }
+
+  ignoreEvent(): boolean {
+    return false
+  }
+}
+
+class BulletWidget extends WidgetType {
+  eq(): boolean {
+    return true
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'cm-md-bullet'
+    span.textContent = '•'
+    return span
+  }
+}
+
+class HrWidget extends WidgetType {
+  eq(): boolean {
+    return true
+  }
+
+  toDOM(): HTMLElement {
+    const div = document.createElement('div')
+    div.className = 'cm-md-hr'
+    return div
+  }
+}
+
+class CodeLangWidget extends WidgetType {
+  constructor(private readonly lang: string) {
+    super()
+  }
+
+  eq(other: CodeLangWidget): boolean {
+    return other.lang === this.lang
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'cm-md-code-lang'
+    span.textContent = this.lang || 'code'
+    return span
+  }
+}
+
+class InlineImageWidget extends WidgetType {
+  constructor(
+    private readonly resolvedUrl: string | null,
+    private readonly alt: string,
+    private readonly rawUrl: string,
+    private readonly pos: number,
+  ) {
+    super()
+  }
+
+  eq(other: InlineImageWidget): boolean {
+    return (
+      other.resolvedUrl === this.resolvedUrl &&
+      other.alt === this.alt &&
+      other.rawUrl === this.rawUrl &&
+      other.pos === this.pos
+    )
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-md-image-wrap'
+    wrap.addEventListener('click', (e) => {
+      e.preventDefault()
+      view.dispatch({
+        selection: { anchor: this.pos },
+        scrollIntoView: true,
+      })
+      view.focus()
+    })
+
+    if (this.resolvedUrl && isSafeDisplayImageUrl(this.resolvedUrl)) {
+      const card = document.createElement('div')
+      card.className = 'cm-md-image-card'
+
+      const img = document.createElement('img')
+      img.src = this.resolvedUrl
+      img.alt = this.alt || '图片'
+      img.loading = 'lazy'
+      card.appendChild(img)
+
+      if (this.alt && this.alt !== '图片') {
+        const cap = document.createElement('div')
+        cap.className = 'cm-md-image-caption'
+        cap.textContent = this.alt
+        card.appendChild(cap)
+      }
+      wrap.appendChild(card)
+    } else {
+      const placeholder = document.createElement('div')
+      placeholder.className = 'cm-md-image-placeholder'
+      const isPendingScheme =
+        this.rawUrl.startsWith('local-img://') || this.rawUrl.startsWith('sb-img://')
+      placeholder.textContent = isPendingScheme
+        ? `🖼 ${this.alt || '图片'}（加载中或离线未缓存）`
+        : `🖼 ${this.alt || '图片'}（点击编辑图片链接）`
+      wrap.appendChild(placeholder)
+    }
+
+    return wrap
+  }
+}
+
+class RenderedTableWidget extends WidgetType {
+  constructor(
+    private readonly rawMarkdown: string,
+    private readonly from: number,
+  ) {
+    super()
+  }
+
+  eq(other: RenderedTableWidget): boolean {
+    return other.rawMarkdown === this.rawMarkdown && other.from === this.from
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrapper = document.createElement('div')
+    wrapper.className = 'cm-md-table-widget markdown-prose'
+    wrapper.title = '点击表格可展开 Markdown 源码编辑'
+    wrapper.innerHTML = renderMarkdown(this.rawMarkdown, { interactiveCheckboxes: false })
+    wrapper.addEventListener('click', (e) => {
+      e.preventDefault()
+      view.dispatch({
+        selection: { anchor: this.from },
+        scrollIntoView: true,
+      })
+      view.focus()
+    })
+    return wrapper
+  }
+}
+
+function buildLiveDecorations(state: EditorState): DecorationSet {
+  const decos: Range<Decoration>[] = []
+  const imageMap = state.field(imageMapField, false) || new Map<string, string>()
+  const skipTagRanges: Array<{ from: number; to: number }> = []
+
+  const pushHidden = (from: number, to: number) => {
+    if (from < to) {
+      decos.push(Decoration.replace({}).range(from, to))
+    }
+  }
+
+  syntaxTree(state).iterate({
+    enter(node) {
+      const { from, to, name } = node
+
+      // Headings
+      if (
+        name === 'ATXHeading1' ||
+        name === 'ATXHeading2' ||
+        name === 'ATXHeading3' ||
+        name === 'ATXHeading4' ||
+        name === 'ATXHeading5' ||
+        name === 'ATXHeading6'
+      ) {
+        const level = Number(name.slice(-1))
+        const line = state.doc.lineAt(from)
+        decos.push(Decoration.line({ class: `cm-md-h${level}` }).range(line.from))
+        skipTagRanges.push({ from: line.from, to: line.to })
+        return
+      }
+
+      if (name === 'HeaderMark') {
+        const line = state.doc.lineAt(from)
+        if (!selectionTouchesLines(state, line.from, line.to)) {
+          const after = state.doc.sliceString(to, to + 1)
+          const hideEnd = after === ' ' ? to + 1 : to
+          pushHidden(from, hideEnd)
+        }
+        return false
+      }
+
+      // Inline formatting
+      if (name === 'StrongEmphasis') {
+        decos.push(Decoration.mark({ class: 'cm-md-strong' }).range(from, to))
+        const active = selectionTouchesRange(state, from, to)
+        if (!active) {
+          const text = state.doc.sliceString(from, to)
+          const markerLen = text.startsWith('**') || text.startsWith('__') ? 2 : 0
+          if (markerLen > 0 && to - from > markerLen * 2) {
+            pushHidden(from, from + markerLen)
+            pushHidden(to - markerLen, to)
+          }
+        }
+        return
+      }
+
+      if (name === 'Emphasis') {
+        decos.push(Decoration.mark({ class: 'cm-md-em' }).range(from, to))
+        const active = selectionTouchesRange(state, from, to)
+        if (!active && to - from > 2) {
+          pushHidden(from, from + 1)
+          pushHidden(to - 1, to)
+        }
+        return
+      }
+
+      if (name === 'Strikethrough') {
+        decos.push(Decoration.mark({ class: 'cm-md-strike' }).range(from, to))
+        const active = selectionTouchesRange(state, from, to)
+        if (!active && to - from > 4) {
+          pushHidden(from, from + 2)
+          pushHidden(to - 2, to)
+        }
+        return
+      }
+
+      if (name === 'InlineCode') {
+        skipTagRanges.push({ from, to })
+        decos.push(Decoration.mark({ class: 'cm-md-inline-code' }).range(from, to))
+        const active = selectionTouchesRange(state, from, to)
+        if (!active) {
+          const text = state.doc.sliceString(from, to)
+          const openMatch = text.match(/^(`+)/)
+          const closeMatch = text.match(/(`+)$/)
+          if (openMatch && closeMatch && openMatch[1].length === closeMatch[1].length) {
+            const len = openMatch[1].length
+            if (to - from > len * 2) {
+              pushHidden(from, from + len)
+              pushHidden(to - len, to)
+            }
+          }
+        }
+        return false
+      }
+
+      // Blockquote
+      if (name === 'Blockquote') {
+        const startLine = state.doc.lineAt(from).number
+        const endLine = state.doc.lineAt(to).number
+        for (let ln = startLine; ln <= endLine; ln += 1) {
+          const lineObj = state.doc.line(ln)
+          decos.push(Decoration.line({ class: 'cm-md-blockquote' }).range(lineObj.from))
+        }
+        return
+      }
+
+      if (name === 'QuoteMark') {
+        const line = state.doc.lineAt(from)
+        if (!selectionTouchesLines(state, line.from, line.to)) {
+          const after = state.doc.sliceString(to, to + 1)
+          const hideEnd = after === ' ' ? to + 1 : to
+          pushHidden(from, hideEnd)
+        }
+        return false
+      }
+
+      // Horizontal Rule
+      if (name === 'HorizontalRule') {
+        const line = state.doc.lineAt(from)
+        if (!selectionTouchesLines(state, line.from, line.to)) {
+          decos.push(Decoration.replace({ widget: new HrWidget() }).range(from, to))
+        }
+        return false
+      }
+
+      // Task list checkbox
+      if (name === 'TaskMarker') {
+        const line = state.doc.lineAt(from)
+        const markerText = state.doc.sliceString(from, to)
+        const checked = /^\[[xX]\]$/.test(markerText)
+
+        if (checked && to + 1 < line.to) {
+          decos.push(Decoration.mark({ class: 'cm-md-task-done' }).range(to + 1, line.to))
+        }
+
+        if (!selectionTouchesRange(state, Math.max(line.from, from - 2), to + 1)) {
+          // Also hide preceding bullet `- ` / `* ` if right before TaskMarker
+          const beforeText = state.doc.sliceString(line.from, from)
+          const listPrefixMatch = beforeText.match(/^(\s*)(?:[-*+]|\d+[.)])\s+$/)
+          const replaceFrom = listPrefixMatch ? line.from + listPrefixMatch[1].length : from
+          decos.push(
+            Decoration.replace({
+              widget: new CheckboxWidget(checked, from, to),
+            }).range(replaceFrom, to),
+          )
+        }
+        return false
+      }
+
+      // Unordered bullet mark (non-task)
+      if (name === 'ListMark') {
+        const line = state.doc.lineAt(from)
+        if (!selectionTouchesLines(state, line.from, line.to)) {
+          const markText = state.doc.sliceString(from, to)
+          const afterText = state.doc.sliceString(to, line.to)
+          const isTask = /^\s+\[[ xX]\]/.test(afterText)
+          if (!isTask && (markText === '-' || markText === '*' || markText === '+')) {
+            decos.push(Decoration.replace({ widget: new BulletWidget() }).range(from, to))
+          }
+        }
+        return false
+      }
+
+      // Image: Typora inline rendering
+      if (name === 'Image') {
+        skipTagRanges.push({ from, to })
+        const raw = state.doc.sliceString(from, to)
+        const match = raw.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/)
+        if (!match) return false
+
+        const alt = match[1]
+        const rawUrl = match[2]
+        const resolvedUrl =
+          rawUrl.startsWith('local-img://') || rawUrl.startsWith('sb-img://')
+            ? imageMap.get(rawUrl) ?? null
+            : rawUrl
+
+        const line = state.doc.lineAt(from)
+        const active = selectionTouchesLines(state, line.from, line.to)
+
+        if (!active) {
+          decos.push(
+            Decoration.replace({
+              widget: new InlineImageWidget(resolvedUrl, alt, rawUrl, from),
+            }).range(from, to),
+          )
+        } else {
+          decos.push(
+            Decoration.widget({
+              widget: new InlineImageWidget(resolvedUrl, alt, rawUrl, from),
+              side: 1,
+              block: true,
+            }).range(line.to),
+          )
+        }
+        return false
+      }
+
+      // Link
+      if (name === 'Link') {
+        skipTagRanges.push({ from, to })
+        const raw = state.doc.sliceString(from, to)
+        const match = raw.match(/^\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/)
+        if (!match) return false
+
+        const label = match[1]
+        const href = match[2]
+        const labelFrom = from + 1
+        const labelTo = labelFrom + label.length
+        const isSafeHref = /^(?:https?:\/\/|mailto:|#)/i.test(href)
+
+        decos.push(
+          Decoration.mark({
+            class: 'cm-md-link',
+            attributes: isSafeHref ? { 'data-href': href, title: `${href} (点击打开)` } : {},
+          }).range(labelFrom, labelTo),
+        )
+
+        if (!selectionTouchesRange(state, from, to)) {
+          pushHidden(from, labelFrom)
+          pushHidden(labelTo, to)
+        }
+        return false
+      }
+
+      // Fenced Code Blocks
+      if (name === 'FencedCode') {
+        skipTagRanges.push({ from, to })
+        const startLine = state.doc.lineAt(from)
+        const endLine = state.doc.lineAt(to)
+        const active = selectionTouchesLines(state, from, to)
+
+        for (let ln = startLine.number; ln <= endLine.number; ln += 1) {
+          const lineObj = state.doc.line(ln)
+          const classes = ['cm-md-codeblock']
+          if (ln === startLine.number) classes.push('cm-md-codeblock-start')
+          if (ln === endLine.number) classes.push('cm-md-codeblock-end')
+          decos.push(Decoration.line({ class: classes.join(' ') }).range(lineObj.from))
+        }
+
+        if (!active && endLine.number > startLine.number) {
+          const langMatch = startLine.text.match(/^\s*(?:```|~~~)\s*([^\s`~]*)/)
+          const lang = langMatch ? langMatch[1] : ''
+          decos.push(
+            Decoration.replace({ widget: new CodeLangWidget(lang) }).range(
+              startLine.from,
+              startLine.to,
+            ),
+          )
+          if (endLine.from < endLine.to) {
+            pushHidden(endLine.from, endLine.to)
+          }
+        }
+        return false
+      }
+
+      // GFM Tables
+      if (name === 'Table') {
+        skipTagRanges.push({ from, to })
+        if (!selectionTouchesLines(state, from, to)) {
+          const rawTable = state.doc.sliceString(from, to)
+          decos.push(
+            Decoration.replace({
+              widget: new RenderedTableWidget(rawTable, from),
+              block: true,
+            }).range(from, to),
+          )
+        }
+        return false
+      }
+    },
+  })
+
+  // Inline #tag pill decorations (outside headings, code, links, images)
+  const isSkipped = (pos: number) =>
+    skipTagRanges.some((r) => pos >= r.from && pos <= r.to)
+
+  for (let ln = 1; ln <= state.doc.lines; ln += 1) {
+    const lineObj = state.doc.line(ln)
+    if (isSkipped(lineObj.from)) continue
+
+    const lineText = lineObj.text
+    const regex = /(?:^|[\s(（【])(#[\p{L}\p{N}_\-\/\u4e00-\u9fa5]{1,30})(?=$|[\s.,!?;:，。！？；：)）】])/gu
+    let match: RegExpExecArray | null
+    while ((match = regex.exec(lineText)) !== null) {
+      const full = match[0]
+      const tagToken = match[1]
+      const offsetInMatch = full.indexOf(tagToken)
+      const tagFrom = lineObj.from + match.index + offsetInMatch
+      const tagTo = tagFrom + tagToken.length
+      if (!isSkipped(tagFrom) && !/^\d+$/.test(tagToken.slice(1))) {
+        decos.push(Decoration.mark({ class: 'cm-md-tag' }).range(tagFrom, tagTo))
+      }
+    }
+  }
+
+  return Decoration.set(decos, true)
+}
+
+export const livePreviewField = StateField.define<DecorationSet>({
+  create(state) {
+    return buildLiveDecorations(state)
+  },
+  update(decos, tr) {
+    const imageChanged = tr.effects.some((e) => e.is(setImageMapEffect))
+    if (tr.docChanged || tr.selection || imageChanged) {
+      return buildLiveDecorations(tr.state)
+    }
+    return decos
+  },
+  provide(field) {
+    return EditorView.decorations.from(field)
+  },
+})
+
+export const livePreviewLinkClickHandler = EditorView.domEventHandlers({
+  click(event, view) {
+    const target = event.target as HTMLElement | null
+    if (!target) return false
+    const linkEl = target.closest('.cm-md-link') as HTMLElement | null
+    if (!linkEl) return false
+    const href = linkEl.getAttribute('data-href')
+    if (!href) return false
+
+    if (event.ctrlKey || event.metaKey || !view.hasFocus) {
+      event.preventDefault()
+      window.open(href, '_blank', 'noopener,noreferrer')
+      return true
+    }
+    return false
+  },
+})
+
+export function createLivePreviewExtension(liveEnabled: boolean): Extension {
+  if (!liveEnabled) {
+    return []
+  }
+  return [livePreviewField, livePreviewLinkClickHandler]
+}

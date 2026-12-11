@@ -1,0 +1,1467 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { FilePlus2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CloudSyncModal } from './components/CloudSyncModal'
+import { MarkdownEditor } from './components/MarkdownEditor'
+import { MarkdownPreview } from './components/MarkdownPreview'
+import { OutlinePanel } from './components/OutlinePanel'
+import { ResizeHandle, clampNumber } from './components/ResizeHandle'
+import { Sidebar } from './components/Sidebar'
+import { StatusBar } from './components/StatusBar'
+import { ToastList } from './components/Toast'
+import { TopBar } from './components/TopBar'
+import {
+  clearImageCache,
+  deleteMeta,
+  flushRecoveryDraftsToDb,
+  getAllNotes,
+  getCustomFolders,
+  getMeta,
+  getPendingHardDeletes,
+  hardDeleteNotes,
+  putNote,
+  putNotes,
+  putPendingHardDelete,
+  removeRecoveryDraft,
+  saveCustomFolders,
+  saveRecoveryDrafts,
+  seedInitialNotesIfNeeded,
+  setMeta,
+} from './lib/db'
+import { exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
+import {
+  cleanupUnusedLocalImage,
+  replaceMarkdownImageRef,
+  saveImageLocally,
+  uploadLocalImageIdempotent,
+} from './lib/images'
+import {
+  extractMarkdownImageRefs,
+  extractOutlineHeadings,
+  extractTags,
+} from './lib/markdown'
+import {
+  getSupabaseClient,
+  getSupabaseConfig,
+  resetSupabaseClient,
+} from './lib/supabase'
+import {
+  SyncCoordinator,
+  evaluateAccountSwitch,
+  purgeAccountLocalCache,
+  subscribeToRemoteChanges,
+} from './lib/sync'
+import { generateId } from './lib/utils'
+import type {
+  AccountSwitchConflict,
+  FontMode,
+  HeadingItem,
+  Note,
+  SidebarFilter,
+  SyncConnectionState,
+  SyncStatusSummary,
+  ThemeMode,
+  ToastMessage,
+  ViewMode,
+} from './types/note'
+
+const THEME_KEY = 'inkflow_theme'
+const FONT_KEY = 'inkflow_font'
+const VIEW_MODE_KEY = 'inkflow_view_mode'
+const SIDEBAR_WIDTH_KEY = 'inkflow_sidebar_width'
+const SPLIT_RATIO_KEY = 'inkflow_split_ratio'
+
+function sortNotes(notes: Note[]): Note[] {
+  return [...notes].sort((a, b) => {
+    if (a.isDeleted !== b.isDeleted) return a.isDeleted ? 1 : -1
+    if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1
+    return b.updatedAt.localeCompare(a.updatedAt)
+  })
+}
+
+export function App() {
+  const [notes, setNotes] = useState<Note[]>([])
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem(THEME_KEY) as ThemeMode | null
+    return saved === 'sepia' || saved === 'sage' || saved === 'dark'
+      ? saved
+      : 'light'
+  })
+  const [font, setFont] = useState<FontMode>(() => {
+    const saved = localStorage.getItem(FONT_KEY) as FontMode | null
+    return saved === 'serif' ? 'serif' : 'sans'
+  })
+
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  )
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const raw = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
+    return Number.isFinite(raw) && raw > 0 ? clampNumber(raw, 220, 420) : 276
+  })
+  const [splitRatio, setSplitRatio] = useState<number>(() => {
+    const raw = Number(localStorage.getItem(SPLIT_RATIO_KEY))
+    return Number.isFinite(raw) && raw > 0 ? clampNumber(raw, 25, 75) : 50
+  })
+
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [focusMode, setFocusMode] = useState(false)
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    const saved = localStorage.getItem(VIEW_MODE_KEY) as ViewMode | null
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768
+    if (saved === 'live' || saved === 'source' || saved === 'preview') {
+      return saved
+    }
+    if (saved === 'split' && !isMobile) {
+      return 'split'
+    }
+    return 'live'
+  })
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filter, setFilter] = useState<SidebarFilter>('all')
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
+  const [customFolders, setCustomFolders] = useState<string[]>(() =>
+    getCustomFolders(),
+  )
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
+
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  )
+  const [isSavingLocally, setIsSavingLocally] = useState(false)
+  const [isUploadingImage, setIsUploadingImage] = useState(false)
+  const [scrollRatio, setScrollRatio] = useState<number | undefined>(undefined)
+
+  const [syncModalOpen, setSyncModalOpen] = useState(false)
+  const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(() =>
+    getSupabaseClient(),
+  )
+  const [userId, setUserId] = useState<string | null>(null)
+  const [userEmail, setUserEmail] = useState<string | null>(null)
+  const [syncState, setSyncState] = useState<SyncConnectionState>('local')
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
+  const [accountConflict, setAccountConflict] = useState<AccountSwitchConflict | null>(
+    null,
+  )
+
+  const [toasts, setToasts] = useState<ToastMessage[]>([])
+
+  const notesRef = useRef<Note[]>([])
+  notesRef.current = notes
+  const activeNoteIdRef = useRef<string | null>(null)
+  activeNoteIdRef.current = activeNoteId
+  const splitContainerRef = useRef<HTMLDivElement>(null)
+
+  const dirtyNotesRef = useRef<Map<string, Note>>(new Map())
+  const saveTimersRef = useRef<Map<string, number>>(new Map())
+  const cloudPushTimerRef = useRef<number | null>(null)
+  const coordinatorRef = useRef<SyncCoordinator>(new SyncCoordinator())
+  const channelRef = useRef<BroadcastChannel | null>(null)
+  const editorReplaceCursorRef = useRef<((fromUrl: string, toUrl: string) => void) | null>(
+    null,
+  )
+  const editorJumpToLineRef = useRef<((line: number) => void) | null>(null)
+  const previewJumpToHeadingRef = useRef<((index: number) => void) | null>(null)
+
+  const pushToast = useCallback(
+    (text: string, type: ToastMessage['type'] = 'info') => {
+      const id = generateId()
+      setToasts((prev) => [...prev.slice(-3), { id, type, text }])
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id))
+      }, 4200)
+    },
+    [],
+  )
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id))
+  }, [])
+
+  // Persist user preferences
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    localStorage.setItem(THEME_KEY, theme)
+  }, [theme])
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-font', font)
+    localStorage.setItem(FONT_KEY, font)
+  }, [font])
+
+  useEffect(() => {
+    localStorage.setItem(VIEW_MODE_KEY, viewMode)
+  }, [viewMode])
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth))
+  }, [sidebarWidth])
+
+  useEffect(() => {
+    localStorage.setItem(SPLIT_RATIO_KEY, String(splitRatio))
+  }, [splitRatio])
+
+  useEffect(() => {
+    saveCustomFolders(customFolders)
+  }, [customFolders])
+
+  // BroadcastChannel setup with safe environment guard
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const bc = new BroadcastChannel('inkflow-sync')
+    channelRef.current = bc
+
+    bc.onmessage = (event: MessageEvent<{ type: string; noteId?: string }>) => {
+      const msg = event.data
+      if (!msg) return
+      if (msg.type === 'notes-updated') {
+        if (msg.noteId && dirtyNotesRef.current.has(msg.noteId)) {
+          return
+        }
+        void getAllNotes().then((fresh) => {
+          setNotes((prev) => {
+            const byId = new Map(fresh.map((n) => [n.id, n]))
+            for (const [dirtyId, dirtyNote] of dirtyNotesRef.current.entries()) {
+              byId.set(dirtyId, dirtyNote)
+            }
+            for (const existing of prev) {
+              if (!byId.has(existing.id) && dirtyNotesRef.current.has(existing.id)) {
+                byId.set(existing.id, existing)
+              }
+            }
+            return sortNotes(Array.from(byId.values()))
+          })
+        })
+      }
+    }
+
+    return () => {
+      bc.close()
+      channelRef.current = null
+    }
+  }, [])
+
+  const notifyOtherTabs = useCallback((noteId?: string) => {
+    try {
+      channelRef.current?.postMessage({ type: 'notes-updated', noteId })
+    } catch {
+      // Ignore closed channel
+    }
+  }, [])
+
+  const flushDirtyNoteNow = useCallback(
+    async (noteId: string) => {
+      const timer = saveTimersRef.current.get(noteId)
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        saveTimersRef.current.delete(noteId)
+      }
+      const dirty = dirtyNotesRef.current.get(noteId)
+      if (!dirty) return
+
+      dirtyNotesRef.current.delete(noteId)
+      await putNote(dirty)
+      removeRecoveryDraft(noteId)
+      notifyOtherTabs(noteId)
+      if (dirtyNotesRef.current.size === 0) {
+        setIsSavingLocally(false)
+      }
+    },
+    [notifyOtherTabs],
+  )
+
+  const flushAllDirtyNotes = useCallback(async () => {
+    const ids = Array.from(dirtyNotesRef.current.keys())
+    for (const id of ids) {
+      await flushDirtyNoteNow(id)
+    }
+  }, [flushDirtyNoteNow])
+
+  const reloadNotesFromDb = useCallback(async () => {
+    const all = sortNotes(await getAllNotes())
+    setNotes(all)
+    setActiveNoteId((prev) => {
+      if (prev && all.some((n) => n.id === prev)) return prev
+      const firstActive = all.find((n) => !n.isDeleted) || all[0]
+      return firstActive ? firstActive.id : null
+    })
+  }, [])
+
+  const triggerFullSync = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const client = supabaseClient
+      if (!client || !userId || !isOnline || accountConflict) return
+
+      await flushAllDirtyNotes()
+      setSyncError(null)
+      setSyncState('syncing')
+
+      try {
+        const outcome = await coordinatorRef.current.fullSync({
+          supabase: client,
+          userId,
+          onNoteContentReplaced: (noteId, fromUrl, toUrl) => {
+            if (activeNoteIdRef.current === noteId) {
+              editorReplaceCursorRef.current?.(fromUrl, toUrl)
+            }
+            setNotes((prev) =>
+              prev.map((n) => {
+                if (n.id !== noteId) return n
+                const nextContent = replaceMarkdownImageRef(n.content, fromUrl, toUrl)
+                return {
+                  ...n,
+                  content: nextContent,
+                  tags: extractTags(nextContent),
+                }
+              }),
+            )
+          },
+        })
+
+        await reloadNotesFromDb()
+        notifyOtherTabs()
+        const syncedTime = await getMeta('lastSyncedAt')
+        setLastSyncedAt(syncedTime)
+        setSyncState('synced')
+
+        if (outcome.conflictCopiesCount > 0) {
+          pushToast(
+            `检测到并发修改，已生成 ${outcome.conflictCopiesCount} 篇「冲突副本」以保护双方内容`,
+            'warning',
+          )
+        }
+        if (outcome.blockedImageNoteIds.length > 0) {
+          pushToast(
+            `有 ${outcome.blockedImageNoteIds.length} 篇笔记的本地图片暂未上传成功，已跳过云端推送并在本地保留`,
+            'warning',
+          )
+        }
+        if (
+          !opts?.silent &&
+          outcome.conflictCopiesCount === 0 &&
+          outcome.blockedImageNoteIds.length === 0
+        ) {
+          pushToast('云端同步完成', 'success')
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '同步失败，请稍后重试'
+        setSyncError(msg)
+        setSyncState('error')
+        if (!opts?.silent) {
+          pushToast(`同步失败：${msg}`, 'error')
+        }
+      }
+    },
+    [
+      accountConflict,
+      flushAllDirtyNotes,
+      isOnline,
+      notifyOtherTabs,
+      pushToast,
+      reloadNotesFromDb,
+      supabaseClient,
+      userId,
+    ],
+  )
+
+  const handleAccountSessionDetected = useCallback(
+    async (uid: string, email: string | null) => {
+      const lastOwner = await getMeta('lastOwnerId')
+      const localNotes = await getAllNotes()
+      const pendingDeletes = await getPendingHardDeletes()
+
+      const evaluation = evaluateAccountSwitch(lastOwner, uid, localNotes, pendingDeletes)
+
+      if (evaluation.conflict) {
+        setAccountConflict({
+          ...evaluation.conflict,
+          newUserEmail: email,
+        })
+        setSyncModalOpen(true)
+        return
+      }
+
+      if (evaluation.previousOwnerToPurge) {
+        await purgeAccountLocalCache(evaluation.previousOwnerToPurge)
+      }
+
+      if (evaluation.anonymousNotesToAdopt.length > 0) {
+        const adopted = evaluation.anonymousNotesToAdopt.map((n) => ({
+          ...n,
+          ownerId: uid,
+          syncStatus: 'pending' as const,
+        }))
+        await putNotes(adopted)
+        pushToast(`已将本地 ${adopted.length} 篇笔记合并至当前账号并同步`, 'info')
+      }
+
+      if (evaluation.untouchedSeedIdsToDrop.length > 0) {
+        await hardDeleteNotes(evaluation.untouchedSeedIdsToDrop)
+      }
+
+      await setMeta('lastOwnerId', uid)
+      setAccountConflict(null)
+      setUserId(uid)
+      setUserEmail(email)
+      await reloadNotesFromDb()
+    },
+    [pushToast, reloadNotesFromDb],
+  )
+
+  // Initial cold-start boot
+  useEffect(() => {
+    let mounted = true
+    const boot = async () => {
+      await flushRecoveryDraftsToDb()
+      const initial = sortNotes(await seedInitialNotesIfNeeded())
+      if (!mounted) return
+
+      setNotes(initial)
+      const firstActive = initial.find((n) => !n.isDeleted) || initial[0]
+      setActiveNoteId(firstActive ? firstActive.id : null)
+
+      const lastSynced = await getMeta('lastSyncedAt')
+      if (mounted && lastSynced) setLastSyncedAt(lastSynced)
+
+      const client = getSupabaseClient()
+      if (client) {
+        try {
+          const { data } = await client.auth.getSession()
+          const session = data.session
+          if (mounted && session?.user) {
+            await handleAccountSessionDetected(
+              session.user.id,
+              session.user.email ?? null,
+            )
+            setSyncState(navigator.onLine ? 'synced' : 'offline')
+          } else if (mounted) {
+            const lastOwner = await getMeta('lastOwnerId')
+            setSyncState(lastOwner ? 'expired' : 'local')
+          }
+        } catch {
+          if (mounted) {
+            setSyncState(navigator.onLine ? 'local' : 'offline')
+          }
+        }
+      }
+
+      if (mounted) setLoading(false)
+    }
+
+    void boot()
+    return () => {
+      mounted = false
+    }
+  }, [handleAccountSessionDetected])
+
+  // Subscribe to Supabase Auth state changes
+  useEffect(() => {
+    if (!supabaseClient) return
+    const {
+      data: { subscription },
+    } = supabaseClient.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && session?.user) {
+        void handleAccountSessionDetected(session.user.id, session.user.email ?? null)
+      } else if (event === 'TOKEN_REFRESHED' && session?.user) {
+        setUserId(session.user.id)
+        setUserEmail(session.user.email ?? null)
+      }
+    })
+
+    return () => {
+      subscription.unsubscribe()
+    }
+  }, [handleAccountSessionDetected, supabaseClient])
+
+  // Trigger initial sync once signed in & online
+  useEffect(() => {
+    if (supabaseClient && userId && isOnline && !loading && !accountConflict) {
+      void triggerFullSync({ silent: true })
+    }
+  }, [supabaseClient, userId, isOnline, loading, accountConflict, triggerFullSync])
+
+  // Subscribe to Supabase Realtime + reconnect wakeup
+  useEffect(() => {
+    if (!supabaseClient || !userId || accountConflict) return
+    return subscribeToRemoteChanges({
+      supabase: supabaseClient,
+      userId,
+      coordinator: coordinatorRef.current,
+      onDataChanged: () => {
+        void reloadNotesFromDb()
+      },
+      onReconnect: () => {
+        void triggerFullSync({ silent: true })
+      },
+    })
+  }, [supabaseClient, userId, accountConflict, reloadNotesFromDb, triggerFullSync])
+
+  // Online / offline / focus / mobile visibilitychange listeners
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true)
+      if (supabaseClient && userId) {
+        void triggerFullSync({ silent: true })
+      }
+    }
+    const handleOffline = () => {
+      setIsOnline(false)
+      if (userId) setSyncState('offline')
+    }
+    const handleFocus = () => {
+      if (navigator.onLine && supabaseClient && userId) {
+        void triggerFullSync({ silent: true })
+      }
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (navigator.onLine && supabaseClient && userId) {
+          void triggerFullSync({ silent: true })
+        }
+      } else if (document.visibilityState === 'hidden') {
+        const dirtyList = Array.from(dirtyNotesRef.current.values())
+        if (dirtyList.length > 0) {
+          saveRecoveryDrafts(dirtyList)
+        }
+      }
+    }
+    const handlePageHide = () => {
+      const dirtyList = Array.from(dirtyNotesRef.current.values())
+      if (dirtyList.length > 0) {
+        saveRecoveryDrafts(dirtyList)
+      }
+    }
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    window.addEventListener('focus', handleFocus)
+    window.addEventListener('pagehide', handlePageHide)
+    window.addEventListener('beforeunload', handlePageHide)
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('focus', handleFocus)
+      window.removeEventListener('pagehide', handlePageHide)
+      window.removeEventListener('beforeunload', handlePageHide)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [supabaseClient, userId, triggerFullSync])
+
+  // Responsive single-pane guard on narrow resize
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth < 768) {
+        setViewMode((prev) => (prev === 'split' ? 'live' : prev))
+      }
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const scheduleCloudPush = useCallback(() => {
+    if (!supabaseClient || !userId || !isOnline || accountConflict) return
+    if (cloudPushTimerRef.current !== null) {
+      window.clearTimeout(cloudPushTimerRef.current)
+    }
+    cloudPushTimerRef.current = window.setTimeout(() => {
+      cloudPushTimerRef.current = null
+      void triggerFullSync({ silent: true })
+    }, 1200)
+  }, [accountConflict, isOnline, supabaseClient, triggerFullSync, userId])
+
+  const updateNoteWithDebounce = useCallback(
+    (noteId: string, updater: (prev: Note) => Note) => {
+      let updatedSnapshot: Note | null = null
+
+      setNotes((prev) => {
+        const nextList = prev.map((n) => {
+          if (n.id !== noteId) return n
+          updatedSnapshot = updater(n)
+          return updatedSnapshot
+        })
+        return sortNotes(nextList)
+      })
+
+      if (!updatedSnapshot) return
+      const snapshot: Note = updatedSnapshot
+
+      dirtyNotesRef.current.set(noteId, snapshot)
+      setIsSavingLocally(true)
+
+      const existingTimer = saveTimersRef.current.get(noteId)
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer)
+      }
+
+      const timer = window.setTimeout(() => {
+        saveTimersRef.current.delete(noteId)
+        const latest = dirtyNotesRef.current.get(noteId)
+        if (!latest) return
+        dirtyNotesRef.current.delete(noteId)
+
+        void putNote(latest).then(() => {
+          removeRecoveryDraft(noteId)
+          notifyOtherTabs(noteId)
+          if (dirtyNotesRef.current.size === 0) {
+            setIsSavingLocally(false)
+          }
+          scheduleCloudPush()
+        })
+      }, 250)
+
+      saveTimersRef.current.set(noteId, timer)
+    },
+    [notifyOtherTabs, scheduleCloudPush],
+  )
+
+  const handleSelectNote = useCallback(
+    (nextId: string) => {
+      if (activeNoteIdRef.current && activeNoteIdRef.current !== nextId) {
+        void flushDirtyNoteNow(activeNoteIdRef.current)
+      }
+      setActiveNoteId(nextId)
+    },
+    [flushDirtyNoteNow],
+  )
+
+  const handleCreateNote = useCallback(async () => {
+    if (activeNoteIdRef.current) {
+      await flushDirtyNoteNow(activeNoteIdRef.current)
+    }
+    const now = new Date().toISOString()
+    const targetFolder = selectedFolder && selectedFolder !== '' ? selectedFolder : ''
+    const newNote: Note = {
+      id: generateId(),
+      title: '',
+      content: '',
+      folder: targetFolder,
+      tags: [],
+      isPinned: filter === 'pinned',
+      isDeleted: false,
+      createdAt: now,
+      updatedAt: now,
+      localRevision: 1,
+      serverVersion: null,
+      serverUpdatedAt: null,
+      ownerId: userId,
+      isSeed: false,
+      syncStatus: 'pending',
+      lastSyncedAt: null,
+    }
+    await putNote(newNote)
+    notifyOtherTabs(newNote.id)
+    setNotes((prev) => sortNotes([newNote, ...prev]))
+    if (filter === 'trash') setFilter('all')
+    setActiveNoteId(newNote.id)
+    if (viewMode === 'preview') setViewMode('live')
+    scheduleCloudPush()
+  }, [
+    filter,
+    flushDirtyNoteNow,
+    notifyOtherTabs,
+    scheduleCloudPush,
+    selectedFolder,
+    userId,
+    viewMode,
+  ])
+
+  const activeNote = useMemo(
+    () => notes.find((n) => n.id === activeNoteId) || null,
+    [notes, activeNoteId],
+  )
+
+  const outlineHeadings = useMemo(
+    () => extractOutlineHeadings(activeNote?.content || ''),
+    [activeNote?.content],
+  )
+
+  // Folder lists & counts
+  const { allFolders, folderCounts, allActiveNotesCount, ungroupedCount } = useMemo(() => {
+    const counts: Record<string, number> = {}
+    let activeTotal = 0
+    let ungrouped = 0
+    const folderSet = new Set<string>(customFolders)
+
+    for (const n of notes) {
+      if (n.isDeleted) continue
+      activeTotal += 1
+      const f = (n.folder || '').trim()
+      if (!f) {
+        ungrouped += 1
+      } else {
+        folderSet.add(f)
+        counts[f] = (counts[f] || 0) + 1
+      }
+    }
+
+    const sortedFolders = Array.from(folderSet).sort((a, b) =>
+      a.localeCompare(b, 'zh-CN'),
+    )
+    return {
+      allFolders: sortedFolders,
+      folderCounts: counts,
+      allActiveNotesCount: activeTotal,
+      ungroupedCount: ungrouped,
+    }
+  }, [notes, customFolders])
+
+  const handleCreateFolder = useCallback(
+    (rawName: string) => {
+      const name = rawName.trim()
+      if (!name) return
+      setCustomFolders((prev) => (prev.includes(name) ? prev : [...prev, name]))
+      setSelectedFolder(name)
+      if (filter === 'trash') setFilter('all')
+      pushToast(`已创建分组「${name}」`, 'success')
+    },
+    [filter, pushToast],
+  )
+
+  const handleRenameFolder = useCallback(
+    async (oldName: string, rawNewName: string) => {
+      const newName = rawNewName.trim()
+      if (!newName || newName === oldName) return
+
+      setCustomFolders((prev) =>
+        Array.from(new Set(prev.map((f) => (f === oldName ? newName : f)))),
+      )
+
+      const now = new Date().toISOString()
+      const affected = notesRef.current.filter((n) => n.folder === oldName)
+      if (affected.length > 0) {
+        const updated = affected.map((n) => ({
+          ...n,
+          folder: newName,
+          isSeed: false,
+          updatedAt: now,
+          localRevision: n.localRevision + 1,
+          syncStatus: 'pending' as const,
+        }))
+        await putNotes(updated)
+        const updatedMap = new Map(updated.map((u) => [u.id, u]))
+        setNotes((prev) => sortNotes(prev.map((n) => updatedMap.get(n.id) || n)))
+        notifyOtherTabs()
+        scheduleCloudPush()
+      }
+
+      if (selectedFolder === oldName) {
+        setSelectedFolder(newName)
+      }
+      pushToast(`分组已重命名为「${newName}」`, 'success')
+    },
+    [notifyOtherTabs, pushToast, scheduleCloudPush, selectedFolder],
+  )
+
+  const handleDeleteFolder = useCallback(
+    async (folderName: string) => {
+      setCustomFolders((prev) => prev.filter((f) => f !== folderName))
+
+      const now = new Date().toISOString()
+      const affected = notesRef.current.filter((n) => n.folder === folderName)
+      if (affected.length > 0) {
+        const updated = affected.map((n) => ({
+          ...n,
+          folder: '',
+          isSeed: false,
+          updatedAt: now,
+          localRevision: n.localRevision + 1,
+          syncStatus: 'pending' as const,
+        }))
+        await putNotes(updated)
+        const updatedMap = new Map(updated.map((u) => [u.id, u]))
+        setNotes((prev) => sortNotes(prev.map((n) => updatedMap.get(n.id) || n)))
+        notifyOtherTabs()
+        scheduleCloudPush()
+      }
+
+      if (selectedFolder === folderName) {
+        setSelectedFolder(null)
+      }
+      pushToast(`已删除分组「${folderName}」，笔记已保留至「未分组」`, 'info')
+    },
+    [notifyOtherTabs, pushToast, scheduleCloudPush, selectedFolder],
+  )
+
+  const handleMoveNoteToFolder = useCallback(
+    (folderName: string) => {
+      if (!activeNote) return
+      const cleaned = folderName.trim()
+      if (cleaned) {
+        setCustomFolders((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]))
+      }
+      updateNoteWithDebounce(activeNote.id, (prev) => ({
+        ...prev,
+        folder: cleaned,
+        isSeed: false,
+        updatedAt: new Date().toISOString(),
+        localRevision: prev.localRevision + 1,
+        syncStatus: 'pending',
+      }))
+      pushToast(cleaned ? `已移入分组「${cleaned}」` : '已移至未分组', 'success')
+    },
+    [activeNote, pushToast, updateNoteWithDebounce],
+  )
+
+  const handleTogglePin = useCallback(() => {
+    if (!activeNote) return
+    updateNoteWithDebounce(activeNote.id, (prev) => ({
+      ...prev,
+      isPinned: !prev.isPinned,
+      isSeed: false,
+      updatedAt: new Date().toISOString(),
+      localRevision: prev.localRevision + 1,
+      syncStatus: 'pending',
+    }))
+  }, [activeNote, updateNoteWithDebounce])
+
+  const handleMoveToTrash = useCallback(() => {
+    if (!activeNote) return
+    const deletingId = activeNote.id
+    updateNoteWithDebounce(deletingId, (prev) => ({
+      ...prev,
+      isDeleted: true,
+      isPinned: false,
+      isSeed: false,
+      updatedAt: new Date().toISOString(),
+      localRevision: prev.localRevision + 1,
+      syncStatus: 'pending',
+    }))
+    const remaining = notesRef.current.filter((n) => !n.isDeleted && n.id !== deletingId)
+    setActiveNoteId(remaining[0]?.id ?? null)
+    pushToast('已移入回收站', 'info')
+  }, [activeNote, pushToast, updateNoteWithDebounce])
+
+  const handleRestoreFromTrash = useCallback(() => {
+    if (!activeNote) return
+    updateNoteWithDebounce(activeNote.id, (prev) => ({
+      ...prev,
+      isDeleted: false,
+      isSeed: false,
+      updatedAt: new Date().toISOString(),
+      localRevision: prev.localRevision + 1,
+      syncStatus: 'pending',
+    }))
+    pushToast('已恢复笔记', 'success')
+  }, [activeNote, pushToast, updateNoteWithDebounce])
+
+  const permanentlyDeleteNotes = useCallback(
+    async (targets: Note[]) => {
+      if (targets.length === 0) return
+      const ids = targets.map((t) => t.id)
+      for (const id of ids) {
+        const timer = saveTimersRef.current.get(id)
+        if (timer !== undefined) {
+          window.clearTimeout(timer)
+          saveTimersRef.current.delete(id)
+        }
+        dirtyNotesRef.current.delete(id)
+        removeRecoveryDraft(id)
+      }
+
+      for (const target of targets) {
+        if (target.serverVersion !== null && target.ownerId) {
+          const refs = extractMarkdownImageRefs(target.content)
+          await putPendingHardDelete({
+            id: target.id,
+            ownerId: target.ownerId,
+            deletedAt: new Date().toISOString(),
+            candidateImagePaths: refs.sbPaths,
+          })
+        }
+      }
+
+      await hardDeleteNotes(ids)
+      const nextList = sortNotes(notesRef.current.filter((n) => !ids.includes(n.id)))
+      setNotes(nextList)
+      notifyOtherTabs()
+
+      if (activeNoteIdRef.current && ids.includes(activeNoteIdRef.current)) {
+        const fallback = nextList.find((n) => !n.isDeleted) || nextList[0] || null
+        setActiveNoteId(fallback ? fallback.id : null)
+      }
+
+      pushToast(
+        targets.length > 1 ? `已彻底删除 ${targets.length} 篇笔记` : '已彻底删除笔记',
+        'info',
+      )
+
+      if (supabaseClient && userId && isOnline) {
+        void triggerFullSync({ silent: true })
+      }
+    },
+    [isOnline, notifyOtherTabs, pushToast, supabaseClient, triggerFullSync, userId],
+  )
+
+  const handlePermanentDeleteCurrent = useCallback(() => {
+    if (!activeNote) return
+    void permanentlyDeleteNotes([activeNote])
+  }, [activeNote, permanentlyDeleteNotes])
+
+  const handleEmptyTrash = useCallback(() => {
+    const trashed = notesRef.current.filter((n) => n.isDeleted)
+    void permanentlyDeleteNotes(trashed)
+  }, [permanentlyDeleteNotes])
+
+  const handleUploadImageFile = useCallback(
+    async (file: File, insertAtSelection: (markdownToken: string) => void) => {
+      if (!activeNoteIdRef.current) return
+      const targetNoteId = activeNoteIdRef.current
+
+      try {
+        const localSaved = await saveImageLocally(file)
+        insertAtSelection(localSaved.markdownToken)
+
+        if (supabaseClient && userId && isOnline) {
+          setIsUploadingImage(true)
+          try {
+            const storagePath = await uploadLocalImageIdempotent(
+              localSaved.id,
+              userId,
+              supabaseClient,
+            )
+            const fromUrl = `local-img://${localSaved.id}`
+            const toUrl = `sb-img://${storagePath}`
+
+            if (activeNoteIdRef.current === targetNoteId) {
+              editorReplaceCursorRef.current?.(fromUrl, toUrl)
+            }
+
+            updateNoteWithDebounce(targetNoteId, (prev) => {
+              const nextContent = replaceMarkdownImageRef(prev.content, fromUrl, toUrl)
+              return {
+                ...prev,
+                content: nextContent,
+                tags: extractTags(nextContent),
+                isSeed: false,
+                updatedAt: new Date().toISOString(),
+                localRevision: prev.localRevision + 1,
+                syncStatus: 'pending',
+              }
+            })
+
+            await cleanupUnusedLocalImage(localSaved.id, notesRef.current)
+          } catch {
+            pushToast('图片已暂存本地，将在联网同步时自动上传至私有云端', 'warning')
+          } finally {
+            setIsUploadingImage(false)
+          }
+        } else if (userId && !isOnline) {
+          pushToast('离线状态：图片已保存本地，联网后将自动上传', 'info')
+        }
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : '插入图片失败', 'error')
+      }
+    },
+    [isOnline, pushToast, supabaseClient, updateNoteWithDebounce, userId],
+  )
+
+  const handleExport = useCallback(
+    async (format: 'md' | 'html' | 'pdf') => {
+      if (!activeNote) return
+      try {
+        const res =
+          format === 'md'
+            ? await exportAsMarkdown(activeNote, supabaseClient, isOnline)
+            : format === 'html'
+              ? await exportAsHtml(activeNote, theme, font, supabaseClient, isOnline)
+              : await exportAsPdf(activeNote, font, supabaseClient, isOnline)
+
+        if (res.missingImages > 0) {
+          pushToast(
+            `导出完成，但有 ${res.missingImages} 张未缓存的云端图片当前离线无法内联`,
+            'warning',
+          )
+        } else if (format !== 'pdf') {
+          pushToast('导出成功', 'success')
+        }
+      } catch (err) {
+        pushToast(
+          err instanceof Error ? `导出失败：${err.message}` : '导出失败',
+          'error',
+        )
+      }
+    },
+    [activeNote, font, isOnline, pushToast, supabaseClient, theme],
+  )
+
+  const handleSelectOutlineHeading = useCallback(
+    (heading: HeadingItem, index: number) => {
+      if (viewMode === 'preview') {
+        previewJumpToHeadingRef.current?.(index)
+      } else {
+        editorJumpToLineRef.current?.(heading.line)
+      }
+      if (window.innerWidth < 1024) {
+        setOutlineOpen(false)
+      }
+    },
+    [viewMode],
+  )
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey
+      if (!mod) return
+
+      if (e.key === '\\') {
+        e.preventDefault()
+        setSidebarOpen((v) => !v)
+      } else if (e.key.toLowerCase() === 'e') {
+        e.preventDefault()
+        setViewMode((prev) => {
+          const isMobile = window.innerWidth < 768
+          const order: ViewMode[] = isMobile
+            ? ['live', 'source', 'preview']
+            : ['live', 'split', 'source', 'preview']
+          const idx = order.indexOf(prev)
+          return order[(idx + 1) % order.length]
+        })
+      } else if (e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        setFocusMode((v) => {
+          const next = !v
+          if (next) {
+            setSidebarOpen(false)
+            setOutlineOpen(false)
+          } else if (window.innerWidth >= 768) {
+            setSidebarOpen(true)
+          }
+          return next
+        })
+      } else if (e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        void flushAllDirtyNotes().then(() => {
+          if (supabaseClient && userId && isOnline) {
+            void triggerFullSync()
+          } else {
+            pushToast('已保存至本地浏览器', 'success')
+          }
+        })
+      }
+    }
+
+    window.addEventListener('keydown', handleGlobalKey)
+    return () => window.removeEventListener('keydown', handleGlobalKey)
+  }, [flushAllDirtyNotes, isOnline, pushToast, supabaseClient, triggerFullSync, userId])
+
+  const handleConfigChanged = useCallback(async () => {
+    await resetSupabaseClient()
+    const nextClient = getSupabaseClient()
+    setSupabaseClient(nextClient)
+    setUserId(null)
+    setUserEmail(null)
+    setSyncError(null)
+    setSyncState('local')
+  }, [])
+
+  const handleAuthSuccess = useCallback(async () => {
+    const client = getSupabaseClient()
+    if (!client) return
+    setSupabaseClient(client)
+    const { data } = await client.auth.getSession()
+    if (data.session?.user) {
+      await handleAccountSessionDetected(
+        data.session.user.id,
+        data.session.user.email ?? null,
+      )
+    }
+  }, [handleAccountSessionDetected])
+
+  const handleSignOut = useCallback(async () => {
+    const oldUid = userId
+    if (supabaseClient) {
+      try {
+        await supabaseClient.auth.signOut()
+      } catch {
+        // Ignore network errors during sign-out cleanup
+      }
+      await resetSupabaseClient()
+      setSupabaseClient(getSupabaseClient())
+    }
+    if (oldUid) {
+      await purgeAccountLocalCache(oldUid)
+    } else {
+      await clearImageCache()
+    }
+    await deleteMeta('lastOwnerId')
+    await deleteMeta('lastSyncedAt')
+    setUserId(null)
+    setUserEmail(null)
+    setLastSyncedAt(null)
+    setSyncError(null)
+    setAccountConflict(null)
+    setSyncState('local')
+    await reloadNotesFromDb()
+    notifyOtherTabs()
+  }, [notifyOtherTabs, reloadNotesFromDb, supabaseClient, userId])
+
+  const handleResolveAccountConflict = useCallback(
+    async (action: 'discard_old' | 'cancel_switch') => {
+      if (!accountConflict) return
+      if (action === 'cancel_switch') {
+        if (supabaseClient) {
+          try {
+            await supabaseClient.auth.signOut()
+          } catch {
+            // Ignore
+          }
+        }
+        setAccountConflict(null)
+        setUserId(null)
+        setUserEmail(null)
+        setSyncState('expired')
+        pushToast('已退出新账号，原账号本地未同步笔记已保留', 'info')
+        return
+      }
+
+      await purgeAccountLocalCache(accountConflict.previousOwnerId)
+      await setMeta('lastOwnerId', accountConflict.newUserId)
+      const nextUid = accountConflict.newUserId
+      const nextEmail = accountConflict.newUserEmail
+      setAccountConflict(null)
+      await handleAccountSessionDetected(nextUid, nextEmail)
+    },
+    [accountConflict, handleAccountSessionDetected, pushToast, supabaseClient],
+  )
+
+  // Filtered sidebar lists & tag pool
+  const allTags = useMemo(() => {
+    const set = new Set<string>()
+    for (const n of notes) {
+      if (n.isDeleted) continue
+      for (const t of n.tags) set.add(t)
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'))
+  }, [notes])
+
+  const filteredNotes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return notes.filter((n) => {
+      if (filter === 'trash') {
+        if (!n.isDeleted) return false
+      } else {
+        if (n.isDeleted) return false
+        if (filter === 'pinned' && !n.isPinned) return false
+        if (selectedFolder !== null) {
+          const noteFolder = (n.folder || '').trim()
+          if (noteFolder !== selectedFolder) return false
+        }
+        if (selectedTag && !n.tags.includes(selectedTag)) return false
+      }
+
+      if (!q) return true
+      return (
+        n.title.toLowerCase().includes(q) ||
+        n.content.toLowerCase().includes(q) ||
+        n.folder.toLowerCase().includes(q) ||
+        n.tags.some((t) => t.toLowerCase().includes(q))
+      )
+    })
+  }, [notes, filter, selectedFolder, selectedTag, searchQuery])
+
+  const pendingCount = useMemo(
+    () => notes.filter((n) => n.syncStatus === 'pending').length,
+    [notes],
+  )
+
+  const syncSummary: SyncStatusSummary = useMemo(() => {
+    const configured = Boolean(getSupabaseConfig())
+    if (!configured || (!userId && syncState !== 'expired')) {
+      return {
+        mode: 'local',
+        state: 'local',
+        pendingCount,
+        lastSyncedAt,
+        userEmail: null,
+        userId: null,
+      }
+    }
+    return {
+      mode: 'cloud',
+      state: !isOnline ? 'offline' : syncState,
+      pendingCount,
+      lastSyncedAt,
+      errorMessage: syncError ?? undefined,
+      userEmail,
+      userId,
+    }
+  }, [isOnline, lastSyncedAt, pendingCount, syncError, syncState, userEmail, userId])
+
+  if (loading) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)] text-sm">
+        正在唤醒本地笔记库…
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      {!focusMode && (
+        <>
+          <Sidebar
+            isOpen={sidebarOpen}
+            width={sidebarWidth}
+            notes={filteredNotes}
+            allActiveNotesCount={allActiveNotesCount}
+            ungroupedCount={ungroupedCount}
+            folderCounts={folderCounts}
+            folders={allFolders}
+            selectedFolder={selectedFolder}
+            activeNoteId={activeNoteId}
+            searchQuery={searchQuery}
+            filter={filter}
+            selectedTag={selectedTag}
+            allTags={allTags}
+            theme={theme}
+            font={font}
+            syncSummary={syncSummary}
+            onCloseMobile={() => {
+              if (window.innerWidth < 768) setSidebarOpen(false)
+            }}
+            onCollapseDesktop={() => setSidebarOpen(false)}
+            onCreateNote={() => void handleCreateNote()}
+            onSelectNote={handleSelectNote}
+            onChangeSearch={setSearchQuery}
+            onChangeFilter={setFilter}
+            onSelectFolder={setSelectedFolder}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={(o, n) => void handleRenameFolder(o, n)}
+            onDeleteFolder={(f) => void handleDeleteFolder(f)}
+            onSelectTag={setSelectedTag}
+            onEmptyTrash={handleEmptyTrash}
+            onChangeTheme={setTheme}
+            onToggleFont={() => setFont((f) => (f === 'sans' ? 'serif' : 'sans'))}
+            onOpenSyncModal={() => setSyncModalOpen(true)}
+          />
+          {sidebarOpen && (
+            <ResizeHandle
+              ariaLabel="拖拽调整侧边栏宽度"
+              className="hidden md:flex"
+              onDragDelta={(deltaX) =>
+                setSidebarWidth((w) => clampNumber(w + deltaX, 220, 420))
+              }
+              onNudge={(deltaX) =>
+                setSidebarWidth((w) => clampNumber(w + deltaX, 220, 420))
+              }
+              onReset={() => setSidebarWidth(276)}
+            />
+          )}
+        </>
+      )}
+
+      <main className="flex-1 flex flex-col min-w-0 h-full">
+        <TopBar
+          note={activeNote}
+          folders={allFolders}
+          headingCount={outlineHeadings.length}
+          sidebarOpen={sidebarOpen}
+          outlineOpen={outlineOpen}
+          focusMode={focusMode}
+          viewMode={viewMode}
+          isCloudSignedIn={Boolean(userId)}
+          isSyncing={syncState === 'syncing'}
+          onToggleSidebar={() => {
+            if (focusMode) {
+              setFocusMode(false)
+              setSidebarOpen(true)
+            } else {
+              setSidebarOpen((v) => !v)
+            }
+          }}
+          onToggleOutline={() => setOutlineOpen((v) => !v)}
+          onChangeViewMode={setViewMode}
+          onToggleFocusMode={() => {
+            setFocusMode((v) => {
+              const next = !v
+              if (next) {
+                setSidebarOpen(false)
+                setOutlineOpen(false)
+              } else if (window.innerWidth >= 768) {
+                setSidebarOpen(true)
+              }
+              return next
+            })
+          }}
+          onTogglePin={handleTogglePin}
+          onMoveNoteToFolder={handleMoveNoteToFolder}
+          onMoveToTrash={handleMoveToTrash}
+          onRestoreFromTrash={handleRestoreFromTrash}
+          onPermanentDelete={handlePermanentDeleteCurrent}
+          onSyncNow={() => void triggerFullSync()}
+          onExport={(fmt) => void handleExport(fmt)}
+        />
+
+        <div className="flex-1 flex min-h-0">
+          {activeNote ? (
+            <div ref={splitContainerRef} className="flex-1 flex min-w-0 min-h-0">
+              {(viewMode === 'live' || viewMode === 'source' || viewMode === 'split') && (
+                <div
+                  style={
+                    viewMode === 'split'
+                      ? { width: `${splitRatio}%` }
+                      : undefined
+                  }
+                  className={`${
+                    viewMode === 'split' ? 'w-full md:shrink-0' : 'w-full'
+                  } h-full min-w-0 min-h-0`}
+                >
+                  <MarkdownEditor
+                    noteId={activeNote.id}
+                    title={activeNote.title}
+                    content={activeNote.content}
+                    tags={activeNote.tags}
+                    editorMode={viewMode === 'source' || viewMode === 'split' ? 'source' : 'live'}
+                    readOnly={activeNote.isDeleted}
+                    supabase={supabaseClient}
+                    isOnline={isOnline}
+                    onTitleChange={(nextTitle) =>
+                      updateNoteWithDebounce(activeNote.id, (prev) => ({
+                        ...prev,
+                        title: nextTitle,
+                        isSeed: false,
+                        updatedAt: new Date().toISOString(),
+                        localRevision: prev.localRevision + 1,
+                        syncStatus: 'pending',
+                      }))
+                    }
+                    onContentChange={(nextContent) =>
+                      updateNoteWithDebounce(activeNote.id, (prev) => ({
+                        ...prev,
+                        content: nextContent,
+                        tags: extractTags(nextContent),
+                        isSeed: false,
+                        updatedAt: new Date().toISOString(),
+                        localRevision: prev.localRevision + 1,
+                        syncStatus: 'pending',
+                      }))
+                    }
+                    onUploadImageFile={handleUploadImageFile}
+                    onScrollRatioChange={
+                      viewMode === 'split' ? setScrollRatio : undefined
+                    }
+                    registerContentReplace={(handler) => {
+                      editorReplaceCursorRef.current = handler
+                    }}
+                    registerJumpToLine={(handler) => {
+                      editorJumpToLineRef.current = handler
+                    }}
+                  />
+                </div>
+              )}
+
+              {viewMode === 'split' && (
+                <ResizeHandle
+                  ariaLabel="拖拽调整分屏比例"
+                  className="hidden md:flex"
+                  onDragDelta={(deltaX) => {
+                    const width = splitContainerRef.current?.clientWidth || 1000
+                    const deltaPct = (deltaX / Math.max(300, width)) * 100
+                    setSplitRatio((r) => clampNumber(r + deltaPct, 25, 75))
+                  }}
+                  onNudge={(deltaX) => {
+                    const deltaPct = deltaX > 0 ? 3 : -3
+                    setSplitRatio((r) => clampNumber(r + deltaPct, 25, 75))
+                  }}
+                  onReset={() => setSplitRatio(50)}
+                />
+              )}
+
+              {(viewMode === 'preview' || viewMode === 'split') && (
+                <div
+                  className={`${
+                    viewMode === 'split' ? 'hidden md:block flex-1 min-w-0' : 'w-full'
+                  } h-full min-h-0`}
+                >
+                  <MarkdownPreview
+                    title={activeNote.title}
+                    content={activeNote.content}
+                    tags={activeNote.tags}
+                    readOnly={activeNote.isDeleted}
+                    supabase={supabaseClient}
+                    isOnline={isOnline}
+                    scrollRatio={viewMode === 'split' ? scrollRatio : undefined}
+                    onContentChange={(nextContent) =>
+                      updateNoteWithDebounce(activeNote.id, (prev) => ({
+                        ...prev,
+                        content: nextContent,
+                        tags: extractTags(nextContent),
+                        isSeed: false,
+                        updatedAt: new Date().toISOString(),
+                        localRevision: prev.localRevision + 1,
+                        syncStatus: 'pending',
+                      }))
+                    }
+                    registerJumpToHeading={(handler) => {
+                      previewJumpToHeadingRef.current = handler
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-4 text-[var(--text-muted)]">
+              <FilePlus2 className="w-12 h-12 opacity-30" />
+              <div className="space-y-1">
+                <p className="text-base font-medium text-[var(--text-primary)]">
+                  开始记录下一篇想法
+                </p>
+                <p className="text-xs">
+                  支持 Typora 实时渲染、分组管理、粘贴截图与跨设备云同步
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCreateNote()}
+                className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium shadow-sm transition-transform active:scale-95 cursor-pointer"
+              >
+                + 新建笔记
+              </button>
+            </div>
+          )}
+
+          {activeNote && !focusMode && (
+            <OutlinePanel
+              isOpen={outlineOpen}
+              headings={outlineHeadings}
+              onSelectHeading={handleSelectOutlineHeading}
+              onClose={() => setOutlineOpen(false)}
+            />
+          )}
+        </div>
+
+        <StatusBar
+          note={activeNote}
+          isOnline={isOnline}
+          isSavingLocally={isSavingLocally}
+          isUploadingImage={isUploadingImage}
+          syncSummary={syncSummary}
+        />
+      </main>
+
+      <CloudSyncModal
+        isOpen={syncModalOpen}
+        syncSummary={syncSummary}
+        accountConflict={accountConflict}
+        onClose={() => setSyncModalOpen(false)}
+        onConfigChanged={handleConfigChanged}
+        onAuthSuccess={handleAuthSuccess}
+        onSyncNow={() => triggerFullSync()}
+        onSignOut={handleSignOut}
+        onResolveAccountConflict={handleResolveAccountConflict}
+      />
+
+      <ToastList toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  )
+}
+
+export default App
