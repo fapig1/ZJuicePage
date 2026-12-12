@@ -5,7 +5,7 @@ import type {
   Note,
   PendingHardDelete,
 } from '../types/note'
-import { extractTags } from './markdown'
+import { normalizeTags } from './markdown'
 import { generateId } from './utils'
 
 const DB_NAME = 'inkflow-db'
@@ -18,6 +18,7 @@ function normalizeNoteRecord(note: Note): Note {
   return {
     ...note,
     folder: typeof note.folder === 'string' ? note.folder : '',
+    tags: normalizeTags(note.tags),
   }
 }
 
@@ -345,7 +346,7 @@ export async function seedInitialNotesIfNeeded(): Promise<Note[]> {
 
 ### 标签与快捷键
 
-在正文任意位置输入 \`#标签\` 即可自动归类，例如 #入门 #指南
+在标题下方点击「+ 添加标签」即可为笔记添加或移除标签，保持正文干净整洁。
 
 | 快捷键 | 功能 |
 | :--- | :--- |
@@ -376,8 +377,6 @@ export function greet(name: string) {
 
 - **离线可写**：断网时照常新建、编辑、粘贴图片，联网后自动双向合并并补传本地图片。
 - **并发冲突保护**：如果两台设备离线同时修改同一篇笔记，系统会自动生成「(冲突副本)」，绝不覆盖丢失文字。
-
-#指南 #云同步
 `
 
   const seedNotes: Note[] = [
@@ -386,7 +385,7 @@ export function greet(name: string) {
       title: '欢迎使用 InkFlow',
       content: welcomeContent,
       folder: '指南',
-      tags: extractTags(welcomeContent),
+      tags: ['入门', '指南'],
       isPinned: true,
       isDeleted: false,
       createdAt: t1,
@@ -404,7 +403,7 @@ export function greet(name: string) {
       title: '跨设备云同步配置指南',
       content: syncGuideContent,
       folder: '指南',
-      tags: extractTags(syncGuideContent),
+      tags: ['指南', '云同步'],
       isPinned: false,
       isDeleted: false,
       createdAt: t2,

@@ -165,6 +165,25 @@ export function stripFencedCodeBlocks(markdown: string): string {
   return kept.join('\n')
 }
 
+export function normalizeTag(raw: string): string {
+  return raw.trim().replace(/^#+/, '').trim().slice(0, 30).trim()
+}
+
+export function normalizeTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const cleaned = normalizeTag(item)
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned)
+      result.push(cleaned)
+    }
+  }
+  return result
+}
+
 export function extractTags(content: string): string[] {
   const withoutFences = stripFencedCodeBlocks(content)
   // Remove inline code spans and URLs so `#anchor` or `#hex` in code aren't treated as tags

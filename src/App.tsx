@@ -38,7 +38,7 @@ import {
 import {
   extractMarkdownImageRefs,
   extractOutlineHeadings,
-  extractTags,
+  normalizeTag,
 } from './lib/markdown'
 import {
   getSupabaseClient,
@@ -48,6 +48,7 @@ import {
 import {
   SyncCoordinator,
   evaluateAccountSwitch,
+  mergeReloadedNotesWithDirty,
   purgeAccountLocalCache,
   subscribeToRemoteChanges,
 } from './lib/sync'
@@ -159,9 +160,15 @@ export function App() {
 
   const dirtyNotesRef = useRef<Map<string, Note>>(new Map())
   const saveTimersRef = useRef<Map<string, number>>(new Map())
+  const pendingWritesRef = useRef<Set<Promise<void>>>(new Set())
   const cloudPushTimerRef = useRef<number | null>(null)
   const coordinatorRef = useRef<SyncCoordinator>(new SyncCoordinator())
   const channelRef = useRef<BroadcastChannel | null>(null)
+  const userIdRef = useRef<string | null>(null)
+  userIdRef.current = userId
+  const accountConflictRef = useRef<AccountSwitchConflict | null>(null)
+  accountConflictRef.current = accountConflict
+  const lastWakeSyncAtRef = useRef<number>(0)
   const editorReplaceCursorRef = useRef<((fromUrl: string, toUrl: string) => void) | null>(
     null,
   )
@@ -254,6 +261,14 @@ export function App() {
     }
   }, [])
 
+  const persistNoteToDb = useCallback((note: Note): Promise<void> => {
+    const writePromise = putNote(note).finally(() => {
+      pendingWritesRef.current.delete(writePromise)
+    })
+    pendingWritesRef.current.add(writePromise)
+    return writePromise
+  }, [])
+
   const flushDirtyNoteNow = useCallback(
     async (noteId: string) => {
       const timer = saveTimersRef.current.get(noteId)
@@ -265,14 +280,16 @@ export function App() {
       if (!dirty) return
 
       dirtyNotesRef.current.delete(noteId)
-      await putNote(dirty)
-      removeRecoveryDraft(noteId)
+      await persistNoteToDb(dirty)
+      if (!dirtyNotesRef.current.has(noteId)) {
+        removeRecoveryDraft(noteId)
+      }
       notifyOtherTabs(noteId)
       if (dirtyNotesRef.current.size === 0) {
         setIsSavingLocally(false)
       }
     },
-    [notifyOtherTabs],
+    [notifyOtherTabs, persistNoteToDb],
   )
 
   const flushAllDirtyNotes = useCallback(async () => {
@@ -280,10 +297,15 @@ export function App() {
     for (const id of ids) {
       await flushDirtyNoteNow(id)
     }
+    if (pendingWritesRef.current.size > 0) {
+      await Promise.all(Array.from(pendingWritesRef.current))
+    }
   }, [flushDirtyNoteNow])
 
   const reloadNotesFromDb = useCallback(async () => {
-    const all = sortNotes(await getAllNotes())
+    const fresh = await getAllNotes()
+    const all = sortNotes(mergeReloadedNotesWithDirty(fresh, dirtyNotesRef.current))
+    notesRef.current = all
     setNotes(all)
     setActiveNoteId((prev) => {
       if (prev && all.some((n) => n.id === prev)) return prev
@@ -309,6 +331,13 @@ export function App() {
             if (activeNoteIdRef.current === noteId) {
               editorReplaceCursorRef.current?.(fromUrl, toUrl)
             }
+            const dirty = dirtyNotesRef.current.get(noteId)
+            if (dirty) {
+              dirtyNotesRef.current.set(noteId, {
+                ...dirty,
+                content: replaceMarkdownImageRef(dirty.content, fromUrl, toUrl),
+              })
+            }
             setNotes((prev) =>
               prev.map((n) => {
                 if (n.id !== noteId) return n
@@ -316,10 +345,19 @@ export function App() {
                 return {
                   ...n,
                   content: nextContent,
-                  tags: extractTags(nextContent),
                 }
               }),
             )
+          },
+          onNotePushed: (noteId, serverVersion, serverUpdatedAt) => {
+            const dirty = dirtyNotesRef.current.get(noteId)
+            if (dirty) {
+              dirtyNotesRef.current.set(noteId, {
+                ...dirty,
+                serverVersion,
+                serverUpdatedAt,
+              })
+            }
           },
         })
 
@@ -371,6 +409,7 @@ export function App() {
 
   const handleAccountSessionDetected = useCallback(
     async (uid: string, email: string | null) => {
+      await flushAllDirtyNotes()
       const lastOwner = await getMeta('lastOwnerId')
       const localNotes = await getAllNotes()
       const pendingDeletes = await getPendingHardDeletes()
@@ -410,7 +449,7 @@ export function App() {
       setUserEmail(email)
       await reloadNotesFromDb()
     },
-    [pushToast, reloadNotesFromDb],
+    [flushAllDirtyNotes, pushToast, reloadNotesFromDb],
   )
 
   // Initial cold-start boot
@@ -466,6 +505,10 @@ export function App() {
       data: { subscription },
     } = supabaseClient.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' && session?.user) {
+        if (userIdRef.current === session.user.id && !accountConflictRef.current) {
+          setUserEmail(session.user.email ?? null)
+          return
+        }
         void handleAccountSessionDetected(session.user.id, session.user.email ?? null)
       } else if (event === 'TOKEN_REFRESHED' && session?.user) {
         setUserId(session.user.id)
@@ -501,33 +544,38 @@ export function App() {
     })
   }, [supabaseClient, userId, accountConflict, reloadNotesFromDb, triggerFullSync])
 
-  // Online / offline / focus / mobile visibilitychange listeners
+  // Online / offline / focus / blur / mobile visibilitychange listeners
   useEffect(() => {
+    const triggerWakeSync = () => {
+      if (!navigator.onLine || !supabaseClient || !userId) return
+      const now = Date.now()
+      if (now - lastWakeSyncAtRef.current < 1500) return
+      lastWakeSyncAtRef.current = now
+      void triggerFullSync({ silent: true })
+    }
     const handleOnline = () => {
       setIsOnline(true)
-      if (supabaseClient && userId) {
-        void triggerFullSync({ silent: true })
-      }
+      triggerWakeSync()
     }
     const handleOffline = () => {
       setIsOnline(false)
       if (userId) setSyncState('offline')
     }
     const handleFocus = () => {
-      if (navigator.onLine && supabaseClient && userId) {
-        void triggerFullSync({ silent: true })
-      }
+      triggerWakeSync()
+    }
+    const handleBlur = () => {
+      void flushAllDirtyNotes()
     }
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        if (navigator.onLine && supabaseClient && userId) {
-          void triggerFullSync({ silent: true })
-        }
+        triggerWakeSync()
       } else if (document.visibilityState === 'hidden') {
         const dirtyList = Array.from(dirtyNotesRef.current.values())
         if (dirtyList.length > 0) {
           saveRecoveryDrafts(dirtyList)
         }
+        void flushAllDirtyNotes()
       }
     }
     const handlePageHide = () => {
@@ -540,6 +588,7 @@ export function App() {
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
     window.addEventListener('focus', handleFocus)
+    window.addEventListener('blur', handleBlur)
     window.addEventListener('pagehide', handlePageHide)
     window.addEventListener('beforeunload', handlePageHide)
     document.addEventListener('visibilitychange', handleVisibility)
@@ -548,11 +597,12 @@ export function App() {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
       window.removeEventListener('focus', handleFocus)
+      window.removeEventListener('blur', handleBlur)
       window.removeEventListener('pagehide', handlePageHide)
       window.removeEventListener('beforeunload', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [supabaseClient, userId, triggerFullSync])
+  }, [flushAllDirtyNotes, supabaseClient, userId, triggerFullSync])
 
   // Responsive single-pane guard on narrow resize
   useEffect(() => {
@@ -578,21 +628,21 @@ export function App() {
 
   const updateNoteWithDebounce = useCallback(
     (noteId: string, updater: (prev: Note) => Note) => {
-      let updatedSnapshot: Note | null = null
+      const baseNote =
+        dirtyNotesRef.current.get(noteId) ??
+        notesRef.current.find((n) => n.id === noteId)
+      if (!baseNote) return
 
-      setNotes((prev) => {
-        const nextList = prev.map((n) => {
-          if (n.id !== noteId) return n
-          updatedSnapshot = updater(n)
-          return updatedSnapshot
-        })
-        return sortNotes(nextList)
-      })
-
-      if (!updatedSnapshot) return
-      const snapshot: Note = updatedSnapshot
+      const snapshot = updater(baseNote)
+      if (snapshot === baseNote) return
 
       dirtyNotesRef.current.set(noteId, snapshot)
+      notesRef.current = sortNotes(
+        notesRef.current.map((n) => (n.id === noteId ? snapshot : n)),
+      )
+      setNotes((prev) =>
+        sortNotes(prev.map((n) => (n.id === noteId ? snapshot : n))),
+      )
       setIsSavingLocally(true)
 
       const existingTimer = saveTimersRef.current.get(noteId)
@@ -606,8 +656,10 @@ export function App() {
         if (!latest) return
         dirtyNotesRef.current.delete(noteId)
 
-        void putNote(latest).then(() => {
-          removeRecoveryDraft(noteId)
+        void persistNoteToDb(latest).then(() => {
+          if (!dirtyNotesRef.current.has(noteId)) {
+            removeRecoveryDraft(noteId)
+          }
           notifyOtherTabs(noteId)
           if (dirtyNotesRef.current.size === 0) {
             setIsSavingLocally(false)
@@ -618,7 +670,7 @@ export function App() {
 
       saveTimersRef.current.set(noteId, timer)
     },
-    [notifyOtherTabs, scheduleCloudPush],
+    [notifyOtherTabs, persistNoteToDb, scheduleCloudPush],
   )
 
   const handleSelectNote = useCallback(
@@ -642,7 +694,7 @@ export function App() {
       title: '',
       content: '',
       folder: targetFolder,
-      tags: [],
+      tags: filter !== 'trash' && selectedTag ? [selectedTag] : [],
       isPinned: filter === 'pinned',
       isDeleted: false,
       createdAt: now,
@@ -657,6 +709,7 @@ export function App() {
     }
     await putNote(newNote)
     notifyOtherTabs(newNote.id)
+    notesRef.current = sortNotes([newNote, ...notesRef.current])
     setNotes((prev) => sortNotes([newNote, ...prev]))
     if (filter === 'trash') setFilter('all')
     setActiveNoteId(newNote.id)
@@ -668,6 +721,7 @@ export function App() {
     notifyOtherTabs,
     scheduleCloudPush,
     selectedFolder,
+    selectedTag,
     userId,
     viewMode,
   ])
@@ -729,6 +783,7 @@ export function App() {
       const newName = rawNewName.trim()
       if (!newName || newName === oldName) return
 
+      await flushAllDirtyNotes()
       setCustomFolders((prev) =>
         Array.from(new Set(prev.map((f) => (f === oldName ? newName : f)))),
       )
@@ -756,11 +811,12 @@ export function App() {
       }
       pushToast(`分组已重命名为「${newName}」`, 'success')
     },
-    [notifyOtherTabs, pushToast, scheduleCloudPush, selectedFolder],
+    [flushAllDirtyNotes, notifyOtherTabs, pushToast, scheduleCloudPush, selectedFolder],
   )
 
   const handleDeleteFolder = useCallback(
     async (folderName: string) => {
+      await flushAllDirtyNotes()
       setCustomFolders((prev) => prev.filter((f) => f !== folderName))
 
       const now = new Date().toISOString()
@@ -786,7 +842,7 @@ export function App() {
       }
       pushToast(`已删除分组「${folderName}」，笔记已保留至「未分组」`, 'info')
     },
-    [notifyOtherTabs, pushToast, scheduleCloudPush, selectedFolder],
+    [flushAllDirtyNotes, notifyOtherTabs, pushToast, scheduleCloudPush, selectedFolder],
   )
 
   const handleMoveNoteToFolder = useCallback(
@@ -807,6 +863,44 @@ export function App() {
       pushToast(cleaned ? `已移入分组「${cleaned}」` : '已移至未分组', 'success')
     },
     [activeNote, pushToast, updateNoteWithDebounce],
+  )
+
+  const handleAddTag = useCallback(
+    (rawTag: string) => {
+      if (!activeNote || activeNote.isDeleted) return
+      const cleaned = normalizeTag(rawTag)
+      if (!cleaned) return
+      updateNoteWithDebounce(activeNote.id, (prev) => {
+        if (prev.tags.includes(cleaned)) return prev
+        return {
+          ...prev,
+          tags: [...prev.tags, cleaned],
+          isSeed: false,
+          updatedAt: new Date().toISOString(),
+          localRevision: prev.localRevision + 1,
+          syncStatus: 'pending',
+        }
+      })
+    },
+    [activeNote, updateNoteWithDebounce],
+  )
+
+  const handleRemoveTag = useCallback(
+    (tagToRemove: string) => {
+      if (!activeNote || activeNote.isDeleted) return
+      updateNoteWithDebounce(activeNote.id, (prev) => {
+        if (!prev.tags.includes(tagToRemove)) return prev
+        return {
+          ...prev,
+          tags: prev.tags.filter((t) => t !== tagToRemove),
+          isSeed: false,
+          updatedAt: new Date().toISOString(),
+          localRevision: prev.localRevision + 1,
+          syncStatus: 'pending',
+        }
+      })
+    },
+    [activeNote, updateNoteWithDebounce],
   )
 
   const handleTogglePin = useCallback(() => {
@@ -938,7 +1032,6 @@ export function App() {
               return {
                 ...prev,
                 content: nextContent,
-                tags: extractTags(nextContent),
                 isSeed: false,
                 updatedAt: new Date().toISOString(),
                 localRevision: prev.localRevision + 1,
@@ -1142,8 +1235,15 @@ export function App() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'))
   }, [notes])
 
+  useEffect(() => {
+    if (selectedTag && !allTags.includes(selectedTag)) {
+      setSelectedTag(null)
+    }
+  }, [allTags, selectedTag])
+
   const filteredNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
+    const tagQuery = q.startsWith('#') ? q.slice(1) : q
     return notes.filter((n) => {
       if (filter === 'trash') {
         if (!n.isDeleted) return false
@@ -1162,7 +1262,7 @@ export function App() {
         n.title.toLowerCase().includes(q) ||
         n.content.toLowerCase().includes(q) ||
         n.folder.toLowerCase().includes(q) ||
-        n.tags.some((t) => t.toLowerCase().includes(q))
+        (tagQuery ? n.tags.some((t) => t.toLowerCase().includes(tagQuery)) : false)
       )
     })
   }, [notes, filter, selectedFolder, selectedTag, searchQuery])
@@ -1319,6 +1419,7 @@ export function App() {
                     title={activeNote.title}
                     content={activeNote.content}
                     tags={activeNote.tags}
+                    allTags={allTags}
                     editorMode={viewMode === 'source' || viewMode === 'split' ? 'source' : 'live'}
                     readOnly={activeNote.isDeleted}
                     supabase={supabaseClient}
@@ -1337,13 +1438,14 @@ export function App() {
                       updateNoteWithDebounce(activeNote.id, (prev) => ({
                         ...prev,
                         content: nextContent,
-                        tags: extractTags(nextContent),
                         isSeed: false,
                         updatedAt: new Date().toISOString(),
                         localRevision: prev.localRevision + 1,
                         syncStatus: 'pending',
                       }))
                     }
+                    onAddTag={handleAddTag}
+                    onRemoveTag={handleRemoveTag}
                     onUploadImageFile={handleUploadImageFile}
                     onScrollRatioChange={
                       viewMode === 'split' ? setScrollRatio : undefined
@@ -1382,9 +1484,11 @@ export function App() {
                   } h-full min-h-0`}
                 >
                   <MarkdownPreview
+                    noteId={activeNote.id}
                     title={activeNote.title}
                     content={activeNote.content}
                     tags={activeNote.tags}
+                    allTags={allTags}
                     readOnly={activeNote.isDeleted}
                     supabase={supabaseClient}
                     isOnline={isOnline}
@@ -1393,13 +1497,14 @@ export function App() {
                       updateNoteWithDebounce(activeNote.id, (prev) => ({
                         ...prev,
                         content: nextContent,
-                        tags: extractTags(nextContent),
                         isSeed: false,
                         updatedAt: new Date().toISOString(),
                         localRevision: prev.localRevision + 1,
                         syncStatus: 'pending',
                       }))
                     }
+                    onAddTag={viewMode === 'preview' ? handleAddTag : undefined}
+                    onRemoveTag={viewMode === 'preview' ? handleRemoveTag : undefined}
                     registerJumpToHeading={(handler) => {
                       previewJumpToHeadingRef.current = handler
                     }}

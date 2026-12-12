@@ -26,7 +26,7 @@ import {
   replaceMarkdownImageRef,
   uploadLocalImageIdempotent,
 } from './images'
-import { extractMarkdownImageRefs, extractTags } from './markdown'
+import { extractMarkdownImageRefs, normalizeTags } from './markdown'
 import { generateId } from './utils'
 
 const PAGE_SIZE = 1000
@@ -37,7 +37,7 @@ export function remoteRowToNote(row: RemoteNoteRow): Note {
     title: row.title,
     content: row.content,
     folder: typeof row.folder === 'string' ? row.folder : '',
-    tags: Array.isArray(row.tags) ? row.tags : extractTags(row.content),
+    tags: normalizeTags(row.tags),
     isPinned: Boolean(row.is_pinned),
     isDeleted: Boolean(row.is_deleted),
     createdAt: row.created_at,
@@ -127,6 +127,17 @@ export function evaluateAccountSwitch(
   }
 }
 
+export function mergeReloadedNotesWithDirty(
+  freshNotes: Note[],
+  dirtyNotes: ReadonlyMap<string, Note>,
+): Note[] {
+  const byId = new Map<string, Note>(freshNotes.map((n) => [n.id, n]))
+  for (const [dirtyId, dirtyNote] of dirtyNotes.entries()) {
+    byId.set(dirtyId, dirtyNote)
+  }
+  return Array.from(byId.values())
+}
+
 export interface MergeNotesInput {
   localNotes: Note[]
   remoteRows: RemoteNoteRow[]
@@ -196,14 +207,22 @@ export function mergeNotes(params: MergeNotesInput): MergeNotesResult {
       const mergedDeleted = localNewer ? local.isDeleted : Boolean(remote.is_deleted)
       const remoteFolder = typeof remote.folder === 'string' ? remote.folder : ''
       const mergedFolder = localNewer ? (local.folder || '') : remoteFolder
+      const remoteTags = normalizeTags(remote.tags)
+      const localTags = normalizeTags(local.tags)
+      const mergedTags = localNewer ? localTags : remoteTags
+      const tagsMatchRemote =
+        mergedTags.length === remoteTags.length &&
+        mergedTags.every((t, idx) => t === remoteTags[idx])
       const matchesRemote =
         mergedPinned === Boolean(remote.is_pinned) &&
         mergedDeleted === Boolean(remote.is_deleted) &&
-        mergedFolder === remoteFolder
+        mergedFolder === remoteFolder &&
+        tagsMatchRemote
 
       const updatedLocal: Note = {
         ...local,
         folder: mergedFolder,
+        tags: mergedTags,
         isPinned: mergedPinned,
         isDeleted: mergedDeleted,
         serverVersion: remote.version,
@@ -230,7 +249,7 @@ export function mergeNotes(params: MergeNotesInput): MergeNotesResult {
       title: local.title ? `${local.title} (冲突副本)` : '无标题笔记 (冲突副本)',
       content: local.content,
       folder: local.folder || '',
-      tags: extractTags(local.content),
+      tags: normalizeTags(local.tags),
       isPinned: local.isPinned,
       isDeleted: false,
       createdAt: nowIso,
@@ -454,7 +473,7 @@ export class SyncCoordinator {
     const nextNote: Note = {
       ...live,
       content: finalContent,
-      tags: extractTags(finalContent),
+      tags: live.tags,
       localRevision: live.localRevision + 1,
       syncStatus: 'pending',
     }
@@ -550,8 +569,9 @@ export class SyncCoordinator {
     supabase: SupabaseClient
     userId: string
     onNoteContentReplaced?: (noteId: string, fromUrl: string, toUrl: string) => void
+    onNotePushed?: (noteId: string, serverVersion: number, serverUpdatedAt: string) => void
   }): Promise<FullSyncOutcome> {
-    const { supabase, userId, onNoteContentReplaced } = params
+    const { supabase, userId, onNoteContentReplaced, onNotePushed } = params
 
     return this.runSerialized(async () => {
       // 1. Flush offline hard deletes BEFORE pulling remote rows
@@ -634,6 +654,17 @@ export class SyncCoordinator {
         const pushRes = await this.pushSingleNoteCAS(prepared, supabase, userId)
         if (pushRes.status === 'pushed') {
           syncedCount += 1
+          if (
+            pushRes.updatedNote &&
+            pushRes.updatedNote.serverVersion !== null &&
+            pushRes.updatedNote.serverUpdatedAt !== null
+          ) {
+            onNotePushed?.(
+              pushRes.updatedNote.id,
+              pushRes.updatedNote.serverVersion,
+              pushRes.updatedNote.serverUpdatedAt,
+            )
+          }
         } else if (pushRes.status === 'conflict') {
           // Re-fetch single note conflict cleanly on next cycle
           throw new Error('检测到云端有并发修改，请再次同步合并')

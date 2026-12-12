@@ -2,28 +2,37 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { resolvePreviewImages } from '../lib/images'
 import { renderMarkdown, toggleCheckboxAtIndex } from '../lib/markdown'
+import { TagBar } from './TagBar'
 
 interface MarkdownPreviewProps {
+  noteId?: string
   title: string
   content: string
   tags: string[]
+  allTags?: string[]
   readOnly?: boolean
   supabase: SupabaseClient | null
   isOnline: boolean
   scrollRatio?: number
   onContentChange?: (nextContent: string) => void
+  onAddTag?: (tag: string) => void
+  onRemoveTag?: (tag: string) => void
   registerJumpToHeading?: (handler: (headingIndex: number) => void) => void
 }
 
 export function MarkdownPreview({
+  noteId,
   title,
   content,
   tags,
+  allTags,
   readOnly = false,
   supabase,
   isOnline,
   scrollRatio,
   onContentChange,
+  onAddTag,
+  onRemoveTag,
   registerJumpToHeading,
 }: MarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -149,18 +158,14 @@ export function MarkdownPreview({
           {title.trim() || '无标题笔记'}
         </h1>
 
-        {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-5">
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-medium"
-              >
-                #{tag}
-              </span>
-            ))}
-          </div>
-        )}
+        <TagBar
+          key={noteId}
+          tags={tags}
+          allTags={allTags}
+          readOnly={readOnly}
+          onAddTag={onAddTag}
+          onRemoveTag={onRemoveTag}
+        />
 
         <article
           ref={articleRef}

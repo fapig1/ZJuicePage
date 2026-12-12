@@ -254,7 +254,6 @@ class RenderedTableWidget extends WidgetType {
 function buildLiveDecorations(state: EditorState): DecorationSet {
   const decos: Range<Decoration>[] = []
   const imageMap = state.field(imageMapField, false) || new Map<string, string>()
-  const skipTagRanges: Array<{ from: number; to: number }> = []
 
   const pushHidden = (from: number, to: number) => {
     if (from < to) {
@@ -278,7 +277,6 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
         const level = Number(name.slice(-1))
         const line = state.doc.lineAt(from)
         decos.push(Decoration.line({ class: `cm-md-h${level}` }).range(line.from))
-        skipTagRanges.push({ from: line.from, to: line.to })
         return
       }
 
@@ -328,7 +326,6 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
       }
 
       if (name === 'InlineCode') {
-        skipTagRanges.push({ from, to })
         decos.push(Decoration.mark({ class: 'cm-md-inline-code' }).range(from, to))
         const active = selectionTouchesRange(state, from, to)
         if (!active) {
@@ -416,7 +413,6 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // Image: Typora inline rendering
       if (name === 'Image') {
-        skipTagRanges.push({ from, to })
         const raw = state.doc.sliceString(from, to)
         const match = raw.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/)
         if (!match) return false
@@ -451,7 +447,6 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // Link
       if (name === 'Link') {
-        skipTagRanges.push({ from, to })
         const raw = state.doc.sliceString(from, to)
         const match = raw.match(/^\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/)
         if (!match) return false
@@ -478,7 +473,6 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // Fenced Code Blocks
       if (name === 'FencedCode') {
-        skipTagRanges.push({ from, to })
         const startLine = state.doc.lineAt(from)
         const endLine = state.doc.lineAt(to)
         const active = selectionTouchesLines(state, from, to)
@@ -509,7 +503,6 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // GFM Tables
       if (name === 'Table') {
-        skipTagRanges.push({ from, to })
         if (!selectionTouchesLines(state, from, to)) {
           const rawTable = state.doc.sliceString(from, to)
           decos.push(
@@ -523,29 +516,6 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
       }
     },
   })
-
-  // Inline #tag pill decorations (outside headings, code, links, images)
-  const isSkipped = (pos: number) =>
-    skipTagRanges.some((r) => pos >= r.from && pos <= r.to)
-
-  for (let ln = 1; ln <= state.doc.lines; ln += 1) {
-    const lineObj = state.doc.line(ln)
-    if (isSkipped(lineObj.from)) continue
-
-    const lineText = lineObj.text
-    const regex = /(?:^|[\s(（【])(#[\p{L}\p{N}_\-\/\u4e00-\u9fa5]{1,30})(?=$|[\s.,!?;:，。！？；：)）】])/gu
-    let match: RegExpExecArray | null
-    while ((match = regex.exec(lineText)) !== null) {
-      const full = match[0]
-      const tagToken = match[1]
-      const offsetInMatch = full.indexOf(tagToken)
-      const tagFrom = lineObj.from + match.index + offsetInMatch
-      const tagTo = tagFrom + tagToken.length
-      if (!isSkipped(tagFrom) && !/^\d+$/.test(tagToken.slice(1))) {
-        decos.push(Decoration.mark({ class: 'cm-md-tag' }).range(tagFrom, tagTo))
-      }
-    }
-  }
 
   return Decoration.set(decos, true)
 }

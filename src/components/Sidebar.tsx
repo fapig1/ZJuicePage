@@ -228,7 +228,7 @@ export function Sidebar({
             type="text"
             value={searchQuery}
             onChange={(e) => onChangeSearch(e.target.value)}
-            placeholder="搜索标题、正文或 #标签"
+            placeholder="搜索标题、正文或标签"
             className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
           />
           {searchQuery && (

@@ -4,6 +4,8 @@ import {
   applyPushSuccessToLiveNote,
   evaluateAccountSwitch,
   mergeNotes,
+  mergeReloadedNotesWithDirty,
+  remoteRowToNote,
   shouldIgnoreRealtimeEvent,
 } from '../lib/sync'
 import type { Note, PendingHardDelete, RemoteNoteRow } from '../types/note'
@@ -315,5 +317,80 @@ describe('sync merge, concurrency control, and account isolation', () => {
     })
     expect(conflictRes.conflictCopies).toHaveLength(1)
     expect(conflictRes.conflictCopies[0].folder).toBe('剧本')
+  })
+
+  it('uses remote row.tags directly without extracting #tags from content', () => {
+    const remote = makeRemoteRow({
+      content: '正文里提到 #不是标签',
+      tags: ['工作', ' #重点 '],
+    })
+    const local = remoteRowToNote(remote)
+    expect(local.tags).toEqual(['工作', '重点'])
+  })
+
+  it('merges tag-only changes cleanly and preserves manual tags on conflict copies', () => {
+    const localMeta = makeLocalNote({
+      tags: ['本地标签'],
+      serverVersion: 1,
+      syncStatus: 'pending',
+      updatedAt: '2026-12-01T02:00:00.000Z',
+    })
+    const remoteMeta = makeRemoteRow({
+      tags: ['云端标签'],
+      version: 2,
+      updated_at: '2026-12-01T01:00:00.000Z',
+    })
+
+    const metaRes = mergeNotes({
+      localNotes: [localMeta],
+      remoteRows: [remoteMeta],
+      pendingHardDeleteIds: new Set(),
+      pullComplete: true,
+      userId: 'user-a',
+    })
+    expect(metaRes.conflictCopies).toHaveLength(0)
+    expect(metaRes.toSaveLocally[0].tags).toEqual(['本地标签'])
+    expect(metaRes.toPushRemote).toHaveLength(1)
+
+    const localText = makeLocalNote({
+      tags: ['手工标签'],
+      content: '本地修改正文（不含井号标签）',
+      serverVersion: 1,
+      syncStatus: 'pending',
+    })
+    const remoteText = makeRemoteRow({
+      tags: ['手工标签'],
+      content: '云端修改正文',
+      version: 2,
+    })
+
+    const conflictRes = mergeNotes({
+      localNotes: [localText],
+      remoteRows: [remoteText],
+      pendingHardDeleteIds: new Set(),
+      pullComplete: true,
+      userId: 'user-a',
+    })
+    expect(conflictRes.conflictCopies).toHaveLength(1)
+    expect(conflictRes.conflictCopies[0].tags).toEqual(['手工标签'])
+  })
+
+  it('preserves unsaved dirty notes over stale DB snapshots on reload', () => {
+    const staleFromDb = makeLocalNote({ id: 'note-1', content: '', localRevision: 1 })
+    const untouchedFromDb = makeLocalNote({ id: 'note-2', content: '已有内容' })
+    const dirty = makeLocalNote({
+      id: 'note-1',
+      content: '刚刚打的字',
+      localRevision: 2,
+      syncStatus: 'pending',
+    })
+
+    const merged = mergeReloadedNotesWithDirty(
+      [staleFromDb, untouchedFromDb],
+      new Map([['note-1', dirty]]),
+    )
+    const byId = new Map(merged.map((n) => [n.id, n]))
+    expect(byId.get('note-1')?.content).toBe('刚刚打的字')
+    expect(byId.get('note-2')?.content).toBe('已有内容')
   })
 })

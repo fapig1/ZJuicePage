@@ -6,6 +6,8 @@ import {
   extractMarkdownImageRefs,
   extractOutlineHeadings,
   extractTags,
+  normalizeTag,
+  normalizeTags,
   renderMarkdown,
   toggleCheckboxAtIndex,
 } from '../lib/markdown'
@@ -167,5 +169,16 @@ describe('markdown rendering and XSS safety', () => {
     expect(clampNumber(500, 220, 420)).toBe(420)
     expect(clampNumber(300, 220, 420)).toBe(300)
     expect(clampNumber(Number.NaN, 25, 75)).toBe(25)
+  })
+
+  it('normalizes and deduplicates manual tags cleanly', () => {
+    expect(normalizeTag('  ##工作/周报  ')).toBe('工作/周报')
+    expect(normalizeTag('   ###   ')).toBe('')
+    expect(normalizeTag('a'.repeat(40))).toHaveLength(30)
+    expect(normalizeTags([' #工作 ', '工作', '灵感', 123, '', '##灵感'])).toEqual([
+      '工作',
+      '灵感',
+    ])
+    expect(normalizeTags(null)).toEqual([])
   })
 })

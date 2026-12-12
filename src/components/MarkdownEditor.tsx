@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { Compartment, EditorState } from '@codemirror/state'
+import { Annotation, Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ImageIcon } from 'lucide-react'
@@ -12,18 +12,24 @@ import {
 } from '../lib/cmLivePreview'
 import { resolveImageUrlMap } from '../lib/images'
 import { EditorToolbar, type FormatAction } from './EditorToolbar'
+import { TagBar } from './TagBar'
+
+const externalSyncAnnotation = Annotation.define<boolean>()
 
 interface MarkdownEditorProps {
   noteId: string
   title: string
   content: string
   tags: string[]
+  allTags: string[]
   editorMode: 'live' | 'source'
   readOnly?: boolean
   supabase: SupabaseClient | null
   isOnline: boolean
   onTitleChange: (nextTitle: string) => void
   onContentChange: (nextContent: string) => void
+  onAddTag: (tag: string) => void
+  onRemoveTag: (tag: string) => void
   onUploadImageFile: (
     file: File,
     insertAtSelection: (markdownToken: string) => void,
@@ -97,12 +103,15 @@ export function MarkdownEditor({
   title,
   content,
   tags,
+  allTags,
   editorMode,
   readOnly = false,
   supabase,
   isOnline,
   onTitleChange,
   onContentChange,
+  onAddTag,
+  onRemoveTag,
   onUploadImageFile,
   onScrollRatioChange,
   registerContentReplace,
@@ -235,7 +244,7 @@ export function MarkdownEditor({
         markdown({ base: markdownLanguage }),
         inkHighlightStyle,
         EditorView.lineWrapping,
-        cmPlaceholder('开始写点什么吧… 支持 Typora 实时渲染、#标签 与直接粘贴图片'),
+        cmPlaceholder('开始写点什么吧… 支持 Typora 实时渲染与直接粘贴图片'),
         liveComp.of(createLivePreviewExtension(editorMode === 'live')),
         readOnlyComp.of([
           EditorState.readOnly.of(readOnly),
@@ -298,7 +307,10 @@ export function MarkdownEditor({
           },
         }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (
+            update.docChanged &&
+            !update.transactions.every((tr) => tr.annotation(externalSyncAnnotation))
+          ) {
             onContentChangeRef.current(update.state.doc.toString())
           }
         }),
@@ -353,6 +365,7 @@ export function MarkdownEditor({
       view.dispatch({
         changes: { from: 0, to: current.length, insert: content },
         selection: { anchor: clampedAnchor },
+        annotations: externalSyncAnnotation.of(true),
       })
     }
   }, [content])
@@ -394,6 +407,7 @@ export function MarkdownEditor({
       if (idx === -1) return
       view.dispatch({
         changes: { from: idx, to: idx + fromUrl.length, insert: toUrl },
+        annotations: externalSyncAnnotation.of(true),
       })
     })
   }, [registerContentReplace])
@@ -475,18 +489,14 @@ export function MarkdownEditor({
             className="w-full bg-transparent border-none outline-none text-2xl sm:text-3xl font-bold text-[var(--text-primary)] placeholder:text-[var(--text-muted)] tracking-tight mb-2 font-writing"
           />
 
-          {tags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mb-4">
-              {tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="text-xs px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-medium"
-                >
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          )}
+          <TagBar
+            key={noteId}
+            tags={tags}
+            allTags={allTags}
+            readOnly={readOnly}
+            onAddTag={onAddTag}
+            onRemoveTag={onRemoveTag}
+          />
 
           <div ref={editorHostRef} className="ink-cm-host flex-1 min-h-[60vh]" />
         </div>
