@@ -135,7 +135,7 @@
   top: 1.5px;
   width: 4px;
   height: 8px;
-  border: solid #ffffff;
+  border: solid var(--accent-fg);
   border-width: 0 1.8px 1.8px 0;
   transform: rotate(45deg);
 }

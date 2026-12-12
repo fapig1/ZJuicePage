@@ -116,7 +116,7 @@ export function TagBar({
               aria-label="确认添加标签"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => commitCurrentInput(true)}
-              className="p-1 rounded-full bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
+              className="p-1 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
             >
               <Check className="w-3 h-3" />
             </button>

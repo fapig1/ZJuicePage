@@ -72,6 +72,13 @@ const VIEW_MODE_KEY = 'inkflow_view_mode'
 const SIDEBAR_WIDTH_KEY = 'inkflow_sidebar_width'
 const SPLIT_RATIO_KEY = 'inkflow_split_ratio'
 
+const THEME_META_COLORS: Record<ThemeMode, string> = {
+  light: '#faf9f5',
+  clean: '#ffffff',
+  nord: '#2e3440',
+  dark: '#181715',
+}
+
 function sortNotes(notes: Note[]): Note[] {
   return [...notes].sort((a, b) => {
     if (a.isDeleted !== b.isDeleted) return a.isDeleted ? 1 : -1
@@ -87,7 +94,7 @@ export function App() {
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem(THEME_KEY) as ThemeMode | null
-    return saved === 'sepia' || saved === 'sage' || saved === 'dark'
+    return saved === 'clean' || saved === 'nord' || saved === 'dark'
       ? saved
       : 'light'
   })
@@ -190,10 +197,17 @@ export function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
-  // Persist user preferences
+  // Persist user preferences & sync browser status-bar theme-color
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     localStorage.setItem(THEME_KEY, theme)
+    let metaTheme = document.querySelector('meta[name="theme-color"]')
+    if (!metaTheme) {
+      metaTheme = document.createElement('meta')
+      metaTheme.setAttribute('name', 'theme-color')
+      document.head.appendChild(metaTheme)
+    }
+    metaTheme.setAttribute('content', THEME_META_COLORS[theme])
   }, [theme])
 
   useEffect(() => {
@@ -1527,7 +1541,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => void handleCreateNote()}
-                className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium shadow-sm transition-transform active:scale-95 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium shadow-sm transition-transform active:scale-95 cursor-pointer"
               >
                 + 新建笔记
               </button>

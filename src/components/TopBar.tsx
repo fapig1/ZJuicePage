@@ -329,7 +329,7 @@ export function TopBar({
                                 type="submit"
                                 title="新建并移入"
                                 aria-label="新建并移入"
-                                className="p-1.5 rounded-md bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer shrink-0"
+                                className="p-1.5 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] cursor-pointer shrink-0"
                               >
                                 <FolderPlus className="w-3.5 h-3.5" />
                               </button>
@@ -537,7 +537,7 @@ export function TopBar({
                       <button
                         type="submit"
                         title="新建并移入"
-                        className="p-1 rounded-md bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+                        className="p-1 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] cursor-pointer"
                       >
                         <FolderPlus className="w-3.5 h-3.5" />
                       </button>
@@ -600,7 +600,7 @@ export function TopBar({
             >
               <ListTree className="w-4 h-4" />
               {headingCount > 0 && !outlineOpen && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--accent)] text-white text-[9px] leading-[14px] text-center font-medium">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[9px] leading-[14px] text-center font-medium">
                   {headingCount > 9 ? '9+' : headingCount}
                 </span>
               )}

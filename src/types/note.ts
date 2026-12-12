@@ -1,4 +1,4 @@
-export type ThemeMode = 'light' | 'sepia' | 'sage' | 'dark'
+export type ThemeMode = 'light' | 'clean' | 'nord' | 'dark'
 export type FontMode = 'sans' | 'serif'
 export type ViewMode = 'live' | 'source' | 'split' | 'preview'
 export type SidebarFilter = 'all' | 'pinned' | 'trash'

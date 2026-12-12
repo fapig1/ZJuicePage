@@ -70,9 +70,9 @@ const THEME_SWATCHES: Array<{
   accent: string
 }> = [
   { id: 'light', label: '纸白', bg: '#faf9f5', accent: '#c4503b' },
-  { id: 'sepia', label: '羊皮纸', bg: '#f5eedb', accent: '#a8572a' },
-  { id: 'sage', label: '竹青', bg: '#e6efe9', accent: '#2d7a5e' },
-  { id: 'dark', label: '深夜', bg: '#18181c', accent: '#e37359' },
+  { id: 'clean', label: '纯白', bg: '#ffffff', accent: '#2563eb' },
+  { id: 'nord', label: '北极蓝', bg: '#2e3440', accent: '#88c0d0' },
+  { id: 'dark', label: '墨炭', bg: '#181715', accent: '#da702c' },
 ]
 
 export function Sidebar({
@@ -200,7 +200,7 @@ export function Sidebar({
             type="button"
             onClick={onCreateNote}
             title="新建笔记"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium shadow-2xs transition-all active:scale-95 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium shadow-2xs transition-all active:scale-95 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>新建</span>
@@ -318,7 +318,7 @@ export function Sidebar({
                     />
                     <button
                       type="submit"
-                      className="p-1 rounded-md bg-[var(--accent)] text-white cursor-pointer"
+                      className="p-1 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] cursor-pointer"
                     >
                       <Check className="w-3 h-3" />
                     </button>
@@ -382,7 +382,7 @@ export function Sidebar({
                         />
                         <button
                           type="submit"
-                          className="p-1 rounded-md bg-[var(--accent)] text-white cursor-pointer"
+                          className="p-1 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] cursor-pointer"
                         >
                           <Check className="w-3 h-3" />
                         </button>
@@ -452,7 +452,7 @@ export function Sidebar({
               onClick={() => onSelectTag(null)}
               className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
                 selectedTag === null
-                  ? 'bg-[var(--accent)] text-white'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                   : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -465,7 +465,7 @@ export function Sidebar({
                 onClick={() => onSelectTag(selectedTag === tag ? null : tag)}
                 className={`shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer ${
                   selectedTag === tag
-                    ? 'bg-[var(--accent)] text-white'
+                    ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                     : 'bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >

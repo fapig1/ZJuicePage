@@ -324,7 +324,7 @@ export function CloudSyncModal({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="submit"
-                    className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
                   >
                     保存连接配置
                   </button>
@@ -386,7 +386,7 @@ export function CloudSyncModal({
                       type="button"
                       disabled={syncSummary.state === 'syncing'}
                       onClick={() => void onSyncNow()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw
                         className={`w-3.5 h-3.5 ${
@@ -464,7 +464,7 @@ export function CloudSyncModal({
                     <button
                       type="submit"
                       disabled={busy}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
                     >
                       {busy ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
