@@ -1,5 +1,15 @@
 export type ThemeMode = 'light' | 'clean' | 'nord' | 'dark'
 export type FontMode = 'sans' | 'serif'
+export type EditorFontSize = 'sm' | 'md' | 'lg'
+export type EditorLineHeight = 'compact' | 'normal' | 'relaxed'
+export type EditorContentWidth = 'narrow' | 'normal' | 'wide'
+
+export interface TypographySettings {
+  font: FontMode
+  fontSize: EditorFontSize
+  lineHeight: EditorLineHeight
+  contentWidth: EditorContentWidth
+}
 export type ViewMode = 'live' | 'source' | 'split' | 'preview'
 export type SidebarFilter = 'all' | 'pinned' | 'trash'
 export type SyncStatus = 'synced' | 'pending' | 'error'

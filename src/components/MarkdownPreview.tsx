@@ -153,7 +153,7 @@ export function MarkdownPreview({
       ref={containerRef}
       className="h-full overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 bg-[var(--bg-app)]"
     >
-      <div className="max-w-[760px] mx-auto pb-16">
+      <div className="max-w-[var(--editor-content-max-width,760px)] mx-auto pb-16">
         <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight mb-2 font-writing">
           {title.trim() || '无标题笔记'}
         </h1>

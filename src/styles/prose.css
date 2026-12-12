@@ -2,8 +2,8 @@
 .markdown-prose {
   font-family: var(--editor-font, var(--font-sans));
   color: var(--text-primary);
-  font-size: 16px;
-  line-height: 1.8;
+  font-size: var(--editor-font-size, 16px);
+  line-height: var(--editor-line-height, 1.85);
   word-wrap: break-word;
   overflow-wrap: anywhere;
 }

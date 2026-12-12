@@ -15,19 +15,19 @@ import {
   Plus,
   Search,
   Trash2,
-  Type,
   X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { extractExcerpt } from '../lib/markdown'
 import { formatRelativeTime } from '../lib/utils'
 import type {
-  FontMode,
   Note,
   SidebarFilter,
   SyncStatusSummary,
   ThemeMode,
+  TypographySettings,
 } from '../types/note'
+import { TypographyPopover } from './TypographyPopover'
 
 interface SidebarProps {
   isOpen: boolean
@@ -44,7 +44,7 @@ interface SidebarProps {
   selectedTag: string | null
   allTags: string[]
   theme: ThemeMode
-  font: FontMode
+  typography: TypographySettings
   syncSummary: SyncStatusSummary
   onCloseMobile: () => void
   onCollapseDesktop: () => void
@@ -59,7 +59,7 @@ interface SidebarProps {
   onSelectTag: (tag: string | null) => void
   onEmptyTrash: () => void
   onChangeTheme: (theme: ThemeMode) => void
-  onToggleFont: () => void
+  onChangeTypography: (next: TypographySettings) => void
   onOpenSyncModal: () => void
 }
 
@@ -90,7 +90,7 @@ export function Sidebar({
   selectedTag,
   allTags,
   theme,
-  font,
+  typography,
   syncSummary,
   onCloseMobile,
   onCollapseDesktop,
@@ -105,7 +105,7 @@ export function Sidebar({
   onSelectTag,
   onEmptyTrash,
   onChangeTheme,
-  onToggleFont,
+  onChangeTypography,
   onOpenSyncModal,
 }: SidebarProps) {
   const [foldersExpanded, setFoldersExpanded] = useState(true)
@@ -562,9 +562,9 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Footer: Color swatches + Font + Sync */}
+      {/* Footer: Color swatches + Typography + Sync */}
       <div className="p-2.5 border-t border-[var(--border-subtle)] space-y-2 shrink-0">
-        <div className="flex items-center justify-between gap-2">
+        <div className="relative flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)]">
             {THEME_SWATCHES.map((sw) => {
               const active = theme === sw.id
@@ -587,15 +587,7 @@ export function Sidebar({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleFont}
-            title="切换无衬线 / 衬线字体"
-            className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] transition-colors cursor-pointer"
-          >
-            <Type className="w-3.5 h-3.5" />
-            <span>{font === 'sans' ? '无衬线' : '衬线体'}</span>
-          </button>
+          <TypographyPopover typography={typography} onChange={onChangeTypography} />
         </div>
 
         <button

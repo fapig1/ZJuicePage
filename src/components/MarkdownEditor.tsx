@@ -479,7 +479,7 @@ export function MarkdownEditor({
         }}
         className="flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6"
       >
-        <div className="max-w-[760px] mx-auto flex flex-col min-h-full">
+        <div className="max-w-[var(--editor-content-max-width,760px)] mx-auto flex flex-col min-h-full">
           <input
             type="text"
             value={title}

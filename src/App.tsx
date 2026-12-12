@@ -6,10 +6,12 @@ import { MarkdownEditor } from './components/MarkdownEditor'
 import { MarkdownPreview } from './components/MarkdownPreview'
 import { OutlinePanel } from './components/OutlinePanel'
 import { ResizeHandle, clampNumber } from './components/ResizeHandle'
+import { ScratchpadWidget } from './components/ScratchpadWidget'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { ToastList } from './components/Toast'
 import { TopBar } from './components/TopBar'
+import { DEFAULT_TYPOGRAPHY } from './components/TypographyPopover'
 import {
   clearImageCache,
   deleteMeta,
@@ -55,7 +57,9 @@ import {
 import { generateId } from './lib/utils'
 import type {
   AccountSwitchConflict,
-  FontMode,
+  EditorContentWidth,
+  EditorFontSize,
+  EditorLineHeight,
   HeadingItem,
   Note,
   SidebarFilter,
@@ -63,14 +67,67 @@ import type {
   SyncStatusSummary,
   ThemeMode,
   ToastMessage,
+  TypographySettings,
   ViewMode,
 } from './types/note'
 
 const THEME_KEY = 'inkflow_theme'
 const FONT_KEY = 'inkflow_font'
+const TYPOGRAPHY_KEY = 'inkflow_typography'
 const VIEW_MODE_KEY = 'inkflow_view_mode'
 const SIDEBAR_WIDTH_KEY = 'inkflow_sidebar_width'
 const SPLIT_RATIO_KEY = 'inkflow_split_ratio'
+
+const FONT_SIZE_MAP: Record<EditorFontSize, string> = {
+  sm: '15px',
+  md: '16px',
+  lg: '18px',
+}
+
+const LINE_HEIGHT_MAP: Record<EditorLineHeight, string> = {
+  compact: '1.65',
+  normal: '1.85',
+  relaxed: '2.05',
+}
+
+const CONTENT_WIDTH_MAP: Record<EditorContentWidth, string> = {
+  narrow: '640px',
+  normal: '760px',
+  wide: '920px',
+}
+
+function loadInitialTypography(): TypographySettings {
+  const legacyFont = localStorage.getItem(FONT_KEY)
+  const fallbackFont = legacyFont === 'serif' ? 'serif' : DEFAULT_TYPOGRAPHY.font
+  try {
+    const raw = localStorage.getItem(TYPOGRAPHY_KEY)
+    if (!raw) {
+      return { ...DEFAULT_TYPOGRAPHY, font: fallbackFont }
+    }
+    const parsed = JSON.parse(raw) as Partial<TypographySettings>
+    return {
+      font: parsed.font === 'serif' || parsed.font === 'sans' ? parsed.font : fallbackFont,
+      fontSize:
+        parsed.fontSize === 'sm' || parsed.fontSize === 'md' || parsed.fontSize === 'lg'
+          ? parsed.fontSize
+          : DEFAULT_TYPOGRAPHY.fontSize,
+      lineHeight:
+        parsed.lineHeight === 'compact' ||
+        parsed.lineHeight === 'normal' ||
+        parsed.lineHeight === 'relaxed'
+          ? parsed.lineHeight
+          : DEFAULT_TYPOGRAPHY.lineHeight,
+      contentWidth:
+        parsed.contentWidth === 'narrow' ||
+        parsed.contentWidth === 'normal' ||
+        parsed.contentWidth === 'wide'
+          ? parsed.contentWidth
+          : DEFAULT_TYPOGRAPHY.contentWidth,
+    }
+  } catch {
+    return { ...DEFAULT_TYPOGRAPHY, font: fallbackFont }
+  }
+}
 
 const THEME_META_COLORS: Record<ThemeMode, string> = {
   light: '#faf9f5',
@@ -98,10 +155,10 @@ export function App() {
       ? saved
       : 'light'
   })
-  const [font, setFont] = useState<FontMode>(() => {
-    const saved = localStorage.getItem(FONT_KEY) as FontMode | null
-    return saved === 'serif' ? 'serif' : 'sans'
-  })
+  const [typography, setTypography] = useState<TypographySettings>(() =>
+    loadInitialTypography(),
+  )
+  const [scratchpadOpen, setScratchpadOpen] = useState(false)
 
   const [sidebarOpen, setSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
@@ -211,9 +268,21 @@ export function App() {
   }, [theme])
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-font', font)
-    localStorage.setItem(FONT_KEY, font)
-  }, [font])
+    const rootStyle = document.documentElement.style
+    document.documentElement.setAttribute('data-font', typography.font)
+    rootStyle.setProperty('--editor-font-size', FONT_SIZE_MAP[typography.fontSize])
+    rootStyle.setProperty('--editor-line-height', LINE_HEIGHT_MAP[typography.lineHeight])
+    rootStyle.setProperty(
+      '--editor-content-max-width',
+      CONTENT_WIDTH_MAP[typography.contentWidth],
+    )
+    localStorage.setItem(FONT_KEY, typography.font)
+    try {
+      localStorage.setItem(TYPOGRAPHY_KEY, JSON.stringify(typography))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [typography])
 
   useEffect(() => {
     localStorage.setItem(VIEW_MODE_KEY, viewMode)
@@ -740,6 +809,54 @@ export function App() {
     viewMode,
   ])
 
+  const handleCreateNoteFromScratchpad = useCallback(
+    async (title: string, content: string) => {
+      if (activeNoteIdRef.current) {
+        await flushDirtyNoteNow(activeNoteIdRef.current)
+      }
+      const now = new Date().toISOString()
+      const targetFolder = selectedFolder && selectedFolder !== '' ? selectedFolder : ''
+      const newNote: Note = {
+        id: generateId(),
+        title,
+        content,
+        folder: targetFolder,
+        tags: filter !== 'trash' && selectedTag ? [selectedTag] : [],
+        isPinned: filter === 'pinned',
+        isDeleted: false,
+        createdAt: now,
+        updatedAt: now,
+        localRevision: 1,
+        serverVersion: null,
+        serverUpdatedAt: null,
+        ownerId: userId,
+        isSeed: false,
+        syncStatus: 'pending',
+        lastSyncedAt: null,
+      }
+      await putNote(newNote)
+      notifyOtherTabs(newNote.id)
+      notesRef.current = sortNotes([newNote, ...notesRef.current])
+      setNotes((prev) => sortNotes([newNote, ...prev]))
+      if (filter === 'trash') setFilter('all')
+      setActiveNoteId(newNote.id)
+      if (viewMode === 'preview') setViewMode('live')
+      scheduleCloudPush()
+      pushToast('已将灵感便签转为正式笔记', 'success')
+    },
+    [
+      filter,
+      flushDirtyNoteNow,
+      notifyOtherTabs,
+      pushToast,
+      scheduleCloudPush,
+      selectedFolder,
+      selectedTag,
+      userId,
+      viewMode,
+    ],
+  )
+
   const activeNote = useMemo(
     () => notes.find((n) => n.id === activeNoteId) || null,
     [notes, activeNoteId],
@@ -1077,8 +1194,8 @@ export function App() {
           format === 'md'
             ? await exportAsMarkdown(activeNote, supabaseClient, isOnline)
             : format === 'html'
-              ? await exportAsHtml(activeNote, theme, font, supabaseClient, isOnline)
-              : await exportAsPdf(activeNote, font, supabaseClient, isOnline)
+              ? await exportAsHtml(activeNote, theme, typography.font, supabaseClient, isOnline)
+              : await exportAsPdf(activeNote, typography.font, supabaseClient, isOnline)
 
         if (res.missingImages > 0) {
           pushToast(
@@ -1095,7 +1212,7 @@ export function App() {
         )
       }
     },
-    [activeNote, font, isOnline, pushToast, supabaseClient, theme],
+    [activeNote, isOnline, pushToast, supabaseClient, theme, typography.font],
   )
 
   const handleSelectOutlineHeading = useCallback(
@@ -1121,6 +1238,9 @@ export function App() {
       if (e.key === '\\') {
         e.preventDefault()
         setSidebarOpen((v) => !v)
+      } else if (e.key === '.') {
+        e.preventDefault()
+        setScratchpadOpen((v) => !v)
       } else if (e.key.toLowerCase() === 'e') {
         e.preventDefault()
         setViewMode((prev) => {
@@ -1336,7 +1456,7 @@ export function App() {
             selectedTag={selectedTag}
             allTags={allTags}
             theme={theme}
-            font={font}
+            typography={typography}
             syncSummary={syncSummary}
             onCloseMobile={() => {
               if (window.innerWidth < 768) setSidebarOpen(false)
@@ -1353,7 +1473,7 @@ export function App() {
             onSelectTag={setSelectedTag}
             onEmptyTrash={handleEmptyTrash}
             onChangeTheme={setTheme}
-            onToggleFont={() => setFont((f) => (f === 'sans' ? 'serif' : 'sans'))}
+            onChangeTypography={setTypography}
             onOpenSyncModal={() => setSyncModalOpen(true)}
           />
           {sidebarOpen && (
@@ -1577,6 +1697,16 @@ export function App() {
         onSyncNow={() => triggerFullSync()}
         onSignOut={handleSignOut}
         onResolveAccountConflict={handleResolveAccountConflict}
+      />
+
+      <ScratchpadWidget
+        isOpen={scratchpadOpen}
+        offsetRight={outlineOpen && !focusMode}
+        onToggle={() => setScratchpadOpen((v) => !v)}
+        onClose={() => setScratchpadOpen(false)}
+        onConvertToNote={(title, content) =>
+          void handleCreateNoteFromScratchpad(title, content)
+        }
       />
 
       <ToastList toasts={toasts} onDismiss={dismissToast} />
