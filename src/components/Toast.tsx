@@ -11,7 +11,7 @@ export function ToastList({ toasts, onDismiss }: ToastListProps) {
 
   return (
     <div
-      className="fixed bottom-10 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+      className="fixed bottom-12 sm:bottom-10 inset-x-3 sm:inset-x-auto sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none"
       aria-live="polite"
     >
       {toasts.map((t) => {

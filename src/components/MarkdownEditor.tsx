@@ -477,7 +477,7 @@ export function MarkdownEditor({
             onScrollRatioChange(target.scrollTop / maxScroll)
           }
         }}
-        className="flex-1 overflow-y-auto px-5 sm:px-10 py-6"
+        className="flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6"
       >
         <div className="max-w-[760px] mx-auto flex flex-col min-h-full">
           <input

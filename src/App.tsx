@@ -1297,14 +1297,14 @@ export function App() {
 
   if (loading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)] text-sm">
+      <div className="h-[100dvh] w-full flex items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)] text-sm">
         正在唤醒本地笔记库…
       </div>
     )
   }
 
   return (
-    <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="h-[100dvh] w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {!focusMode && (
         <>
           <Sidebar
@@ -1369,6 +1369,7 @@ export function App() {
           viewMode={viewMode}
           isCloudSignedIn={Boolean(userId)}
           isSyncing={syncState === 'syncing'}
+          onCreateNote={() => void handleCreateNote()}
           onToggleSidebar={() => {
             if (focusMode) {
               setFocusMode(false)

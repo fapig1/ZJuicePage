@@ -151,7 +151,7 @@ export function MarkdownPreview({
   return (
     <div
       ref={containerRef}
-      className="h-full overflow-y-auto px-5 sm:px-10 py-6 bg-[var(--bg-app)]"
+      className="h-full overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 bg-[var(--bg-app)]"
     >
       <div className="max-w-[760px] mx-auto pb-16">
         <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight mb-2 font-writing">

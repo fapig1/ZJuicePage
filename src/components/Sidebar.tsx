@@ -184,7 +184,7 @@ export function Sidebar({
   const renderSidebarBody = (customWidth?: number) => (
     <aside
       style={customWidth ? { width: `${customWidth}px` } : undefined}
-      className="w-72 md:w-full h-full flex flex-col bg-[var(--bg-sidebar)] select-none"
+      className="w-[82vw] max-w-[300px] md:w-full h-full flex flex-col bg-[var(--bg-sidebar)] select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:pt-0 md:pb-0"
     >
       {/* Header */}
       <div className="h-12 px-3.5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
@@ -393,7 +393,7 @@ export function Sidebar({
                   return (
                     <div
                       key={folderName}
-                      className={`group flex items-center justify-between px-2 py-1 rounded-lg text-xs transition-colors ${
+                      className={`group flex items-center justify-between px-2 py-1.5 md:py-1 rounded-lg text-xs transition-colors ${
                         isSelected
                           ? 'bg-[var(--bg-active)] text-[var(--accent)] font-medium'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -409,28 +409,30 @@ export function Sidebar({
                       </button>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        <div className="hidden group-hover:flex items-center gap-0.5">
+                        <div className="flex md:hidden md:group-hover:flex items-center gap-0.5 text-[var(--text-muted)]">
                           <button
                             type="button"
                             title="重命名分组"
+                            aria-label={`重命名分组 ${folderName}`}
                             onClick={() => {
                               setRenamingFolder(folderName)
                               setRenameInput(folderName)
                             }}
-                            className="p-0.5 rounded hover:text-[var(--text-primary)] cursor-pointer"
+                            className="p-1 md:p-0.5 rounded hover:text-[var(--text-primary)] cursor-pointer"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
                           <button
                             type="button"
                             title="删除分组（组内笔记保留至未分组）"
+                            aria-label={`删除分组 ${folderName}`}
                             onClick={() => onDeleteFolder(folderName)}
-                            className="p-0.5 rounded hover:text-rose-500 cursor-pointer"
+                            className="p-1 md:p-0.5 rounded hover:text-rose-500 cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
                         </div>
-                        <span className="text-[10px] opacity-70 group-hover:hidden">
+                        <span className="text-[10px] opacity-70 md:group-hover:hidden">
                           {folderCounts[folderName] || 0}
                         </span>
                       </div>

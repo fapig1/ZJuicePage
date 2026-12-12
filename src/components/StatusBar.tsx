@@ -21,26 +21,26 @@ export function StatusBar({
   const stats = useMemo(() => countWords(note?.content || ''), [note?.content])
 
   return (
-    <footer className="h-7 shrink-0 px-4 border-t border-[var(--border-subtle)] bg-[var(--bg-app)] text-[11px] text-[var(--text-muted)] flex items-center justify-between gap-3 select-none">
-      <div className="flex items-center gap-3 overflow-hidden">
+    <footer className="min-h-7 shrink-0 px-3 sm:px-4 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--bg-app)] text-[11px] text-[var(--text-muted)] flex items-center justify-between gap-2 sm:gap-3 select-none">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 overflow-hidden whitespace-nowrap">
         {note ? (
           <>
-            <span>{stats.words} 词</span>
-            <span className="hidden sm:inline">{stats.chars} 字符</span>
-            <span className="hidden sm:inline">约 {stats.readingMinutes} 分钟阅读</span>
+            <span className="shrink-0">{stats.words} 词</span>
+            <span className="hidden sm:inline shrink-0">{stats.chars} 字符</span>
+            <span className="hidden sm:inline shrink-0">约 {stats.readingMinutes} 分钟阅读</span>
           </>
         ) : (
-          <span>未选择笔记</span>
+          <span className="truncate">未选择笔记</span>
         )}
         {isUploadingImage && (
-          <span className="inline-flex items-center gap-1 text-[var(--accent)]">
-            <Loader2 className="w-3 h-3 animate-spin" />
-            图片后台上传中…
+          <span className="inline-flex items-center gap-1 text-[var(--accent)] truncate">
+            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+            <span className="truncate">图片上传中…</span>
           </span>
         )}
       </div>
 
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0 whitespace-nowrap">
         <span>
           {isSavingLocally
             ? '正在保存…'

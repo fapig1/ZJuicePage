@@ -180,10 +180,10 @@ export function CloudSyncModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-[2px]">
+      <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Cloud className="w-4 h-4 text-[var(--accent)]" />
             <h2 className="text-base font-semibold">跨设备云同步设置</h2>
@@ -197,7 +197,7 @@ export function CloudSyncModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-5 text-sm">
+        <div className="p-4 sm:p-5 space-y-5 text-sm">
           {/* Account Switch Conflict Warning */}
           {accountConflict && (
             <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5 text-xs">
@@ -212,7 +212,7 @@ export function CloudSyncModal({
                   ，已暂停自动清空与合并。
                 </span>
               </div>
-              <div className="flex items-center gap-2 justify-end">
+              <div className="flex flex-wrap items-center gap-2 justify-end">
                 <button
                   type="button"
                   onClick={() => void onResolveAccountConflict('cancel_switch')}
@@ -305,7 +305,7 @@ export function CloudSyncModal({
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder="https://xxxxxxxx.supabase.co"
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
                   />
                 </div>
                 <div>
@@ -318,10 +318,10 @@ export function CloudSyncModal({
                     value={anonKey}
                     onChange={(e) => setAnonKey(e.target.value)}
                     placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs"
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
                   />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="submit"
                     className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium cursor-pointer"
@@ -381,7 +381,7 @@ export function CloudSyncModal({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={syncSummary.state === 'syncing'}
@@ -450,7 +450,7 @@ export function CloudSyncModal({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="邮箱地址"
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs"
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
                     />
                     <input
                       type="password"
@@ -459,7 +459,7 @@ export function CloudSyncModal({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="密码（至少 6 位）"
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs"
+                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
                     />
                     <button
                       type="submit"

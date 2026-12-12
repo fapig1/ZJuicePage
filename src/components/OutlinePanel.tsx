@@ -17,7 +17,7 @@ export function OutlinePanel({
   if (!isOpen) return null
 
   const body = (
-    <aside className="w-56 h-full flex flex-col bg-[var(--bg-sidebar)]/70 border-l border-[var(--border-subtle)] select-none">
+    <aside className="w-64 max-w-[82vw] lg:w-56 h-full flex flex-col bg-[var(--bg-sidebar)] lg:bg-[var(--bg-sidebar)]/70 border-l border-[var(--border-subtle)] select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
       <div className="h-10 px-3.5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
           <ListTree className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -67,8 +67,14 @@ export function OutlinePanel({
   return (
     <>
       <div className="hidden lg:block h-full shrink-0">{body}</div>
-      <div className="lg:hidden fixed inset-y-0 right-0 z-40 shadow-2xl ink-drawer-in">
-        {body}
+      <div className="lg:hidden fixed inset-0 z-40 flex justify-end">
+        <div
+          className="fixed inset-0 bg-black/35 backdrop-blur-[1px]"
+          onClick={onClose}
+        />
+        <div className="relative z-10 h-full shadow-2xl ink-drawer-right-in">
+          {body}
+        </div>
       </div>
     </>
   )

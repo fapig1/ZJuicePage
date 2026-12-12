@@ -53,7 +53,7 @@ export function EditorToolbar({
   ]
 
   return (
-    <div className="flex items-center gap-0.5 px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-app)] overflow-x-auto select-none">
+    <div className="flex items-center gap-0.5 px-2 sm:px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-app)] overflow-x-auto ink-no-scrollbar select-none shrink-0">
       {buttons.map((btn) => (
         <button
           key={btn.action}
@@ -65,13 +65,13 @@ export function EditorToolbar({
             e.preventDefault()
           }}
           onClick={() => onFormat(btn.action)}
-          className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 transition-colors cursor-pointer"
+          className="p-2 sm:p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
         >
           {btn.icon}
         </button>
       ))}
 
-      <div className="w-px h-4 bg-[var(--border-subtle)] mx-1" />
+      <div className="w-px h-4 bg-[var(--border-subtle)] mx-1 shrink-0" />
 
       <button
         type="button"
@@ -79,7 +79,7 @@ export function EditorToolbar({
         title="插入图片（也可直接粘贴截图或拖入图片）"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => fileInputRef.current?.click()}
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 transition-colors cursor-pointer"
+        className="inline-flex items-center gap-1 px-2 py-1.5 sm:py-1 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
       >
         <ImagePlus className="w-3.5 h-3.5" />
         <span className="hidden sm:inline">插图</span>
