@@ -26,6 +26,7 @@ describe('TypographyPopover and ScratchpadWidget', () => {
   let root: ReturnType<typeof createRoot> | null = null
 
   afterEach(() => {
+    vi.useRealTimers()
     if (root) {
       act(() => {
         root?.unmount()
@@ -184,12 +185,45 @@ describe('TypographyPopover and ScratchpadWidget', () => {
     })
     expect(localStorage.getItem(SCRATCHPAD_STORAGE_KEY)).toBe('周报要点\n- 完成小组件')
 
-    // Convert to note
+    // Convert to note triggers closing animation before unmounting
+    vi.useFakeTimers()
     act(() => {
       findBtn('转为笔记')?.click()
     })
     expect(onConvert).toHaveBeenCalledWith('周报要点', '- 完成小组件')
     expect(localStorage.getItem(SCRATCHPAD_STORAGE_KEY)).toBeNull()
+
+    const closingDialog = container.querySelector('section[role="dialog"]')
+    expect(closingDialog?.getAttribute('data-state')).toBe('closing')
+    expect(closingDialog?.className).toContain('ink-popover-down-out')
+
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
     expect(container.querySelector('textarea')).toBeNull()
+    expect(container.querySelector('button[aria-label="打开灵感便签"]')).not.toBeNull()
+
+    // Re-open and close via close button
+    act(() => {
+      (
+        container?.querySelector('button[aria-label="打开灵感便签"]') as HTMLButtonElement | null
+      )?.click()
+    })
+    expect(container.querySelector('section[role="dialog"]')?.getAttribute('data-state')).toBe(
+      'open',
+    )
+
+    act(() => {
+      (
+        container?.querySelector('button[aria-label="收起灵感便签"]') as HTMLButtonElement | null
+      )?.click()
+    })
+    expect(container.querySelector('section[role="dialog"]')?.getAttribute('data-state')).toBe(
+      'closing',
+    )
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
+    expect(container.querySelector('section[role="dialog"]')).toBeNull()
   })
 })

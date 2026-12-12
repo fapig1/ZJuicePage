@@ -10,6 +10,8 @@ import {
 import { useEffect, useRef, useState } from 'react'
 
 export const SCRATCHPAD_STORAGE_KEY = 'inkflow_scratchpad_text'
+type PanelPhase = 'closed' | 'open' | 'closing'
+const CLOSE_ANIMATION_MS = 170
 
 export function parseScratchpadToNote(
   raw: string,
@@ -73,10 +75,12 @@ export function ScratchpadWidget({
   onConvertToNote,
 }: ScratchpadWidgetProps) {
   const [text, setText] = useState<string>(() => readStoredScratchpad())
+  const [phase, setPhase] = useState<PanelPhase>(() => (isOpen ? 'open' : 'closed'))
   const [copied, setCopied] = useState(false)
   const [undoSnapshot, setUndoSnapshot] = useState<string | null>(null)
   const copiedTimerRef = useRef<number | null>(null)
   const undoTimerRef = useRef<number | null>(null)
+  const closeTimerRef = useRef<number | null>(null)
 
   const charCount = text.replace(/\s+/g, '').length
   const rightClass = offsetRight ? 'sm:right-5 lg:right-60' : 'sm:right-5'
@@ -103,9 +107,33 @@ export function ScratchpadWidget({
   }, [isOpen, onClose])
 
   useEffect(() => {
+    if (isOpen) {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+      setPhase('open')
+      return
+    }
+
+    setPhase((prev) => {
+      if (prev === 'closed') return 'closed'
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+      }
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null
+        setPhase('closed')
+      }, CLOSE_ANIMATION_MS)
+      return 'closing'
+    })
+  }, [isOpen])
+
+  useEffect(() => {
     return () => {
       if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
       if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current)
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
     }
   }, [])
 
@@ -162,9 +190,9 @@ export function ScratchpadWidget({
     onClose()
   }
 
-  if (!isOpen) {
+  if (phase === 'closed') {
     return (
-      <div className={`fixed bottom-10 right-4 sm:bottom-11 ${rightClass} z-30`}>
+      <div className={`fixed bottom-10 right-4 sm:bottom-11 ${rightClass} z-30 ink-fab-in`}>
         <button
           type="button"
           onClick={onToggle}
@@ -186,7 +214,10 @@ export function ScratchpadWidget({
     <section
       role="dialog"
       aria-label="灵感便签"
-      className={`fixed bottom-10 inset-x-3 sm:inset-x-auto sm:bottom-11 ${rightClass} sm:w-80 md:w-96 max-h-[65dvh] z-40 flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-popover-up-in`}
+      data-state={phase}
+      className={`fixed bottom-10 inset-x-3 sm:inset-x-auto sm:bottom-11 ${rightClass} sm:w-80 md:w-96 max-h-[65dvh] z-40 flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl origin-bottom sm:origin-bottom-right ${
+        phase === 'closing' ? 'ink-popover-down-out pointer-events-none' : 'ink-popover-up-in'
+      }`}
     >
       {/* Header */}
       <div className="px-3.5 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 shrink-0 select-none">
