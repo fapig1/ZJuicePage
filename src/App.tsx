@@ -1558,6 +1558,7 @@ export function App() {
                     editorMode={viewMode === 'source' || viewMode === 'split' ? 'source' : 'live'}
                     readOnly={activeNote.isDeleted}
                     supabase={supabaseClient}
+                    userId={userId}
                     isOnline={isOnline}
                     onTitleChange={(nextTitle) =>
                       updateNoteWithDebounce(activeNote.id, (prev) => ({
@@ -1626,6 +1627,7 @@ export function App() {
                     allTags={allTags}
                     readOnly={activeNote.isDeleted}
                     supabase={supabaseClient}
+                    userId={userId}
                     isOnline={isOnline}
                     scrollRatio={viewMode === 'split' ? scrollRatio : undefined}
                     onContentChange={(nextContent) =>

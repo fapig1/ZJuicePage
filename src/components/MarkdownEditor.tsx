@@ -4,13 +4,15 @@ import { Annotation, Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ImageIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createLivePreviewExtension,
+  imageMapField,
   inkHighlightStyle,
   setImageMapEffect,
 } from '../lib/cmLivePreview'
 import { resolveImageUrlMap } from '../lib/images'
+import { extractMarkdownImageRefs } from '../lib/markdown'
 import { EditorToolbar, type FormatAction } from './EditorToolbar'
 import { TagBar } from './TagBar'
 
@@ -25,6 +27,7 @@ interface MarkdownEditorProps {
   editorMode: 'live' | 'source'
   readOnly?: boolean
   supabase: SupabaseClient | null
+  userId?: string | null
   isOnline: boolean
   onTitleChange: (nextTitle: string) => void
   onContentChange: (nextContent: string) => void
@@ -107,6 +110,7 @@ export function MarkdownEditor({
   editorMode,
   readOnly = false,
   supabase,
+  userId = null,
   isOnline,
   onTitleChange,
   onContentChange,
@@ -134,6 +138,7 @@ export function MarkdownEditor({
 
   const [isDraggingOver, setIsDraggingOver] = useState(false)
   const dragDepthRef = useRef(0)
+  const activeObjectUrlsRef = useRef<string[]>([])
 
   const insertTokenAtCursor = useCallback((token: string) => {
     const view = viewRef.current
@@ -243,6 +248,7 @@ export function MarkdownEditor({
         history(),
         markdown({ base: markdownLanguage }),
         inkHighlightStyle,
+        imageMapField,
         EditorView.lineWrapping,
         cmPlaceholder('开始写点什么吧… 支持 Typora 实时渲染与直接粘贴图片'),
         liveComp.of(createLivePreviewExtension(editorMode === 'live')),
@@ -370,31 +376,45 @@ export function MarkdownEditor({
     }
   }, [content])
 
+  const imageRefsKey = useMemo(() => {
+    const { localIds, sbPaths } = extractMarkdownImageRefs(content)
+    return `${localIds.join('\u0000')}\u0001${sbPaths.join('\u0000')}`
+  }, [content])
+
   // Async resolve local-img:// and sb-img:// blobs into CM6 imageMapField
   useEffect(() => {
     let active = true
-    let createdUrls: string[] = []
 
-    void resolveImageUrlMap(content, supabase, isOnline).then(
+    void resolveImageUrlMap(contentRef.current, supabase, isOnline).then(
       ({ urlMap, objectUrls }) => {
         if (!active) {
           for (const url of objectUrls) URL.revokeObjectURL(url)
           return
         }
-        createdUrls = objectUrls
+        const prevUrls = activeObjectUrlsRef.current
+        activeObjectUrlsRef.current = objectUrls
         viewRef.current?.dispatch({
           effects: setImageMapEffect.of(urlMap),
         })
+        for (const url of prevUrls) {
+          URL.revokeObjectURL(url)
+        }
       },
     )
 
     return () => {
       active = false
-      for (const url of createdUrls) {
+    }
+  }, [imageRefsKey, supabase, userId, isOnline, noteId])
+
+  useEffect(() => {
+    return () => {
+      for (const url of activeObjectUrlsRef.current) {
         URL.revokeObjectURL(url)
       }
+      activeObjectUrlsRef.current = []
     }
-  }, [content, supabase, isOnline, noteId])
+  }, [])
 
   // Surgical background URL replacement without clobbering cursor
   useEffect(() => {
@@ -403,10 +423,21 @@ export function MarkdownEditor({
       const view = viewRef.current
       if (!view) return
       const docStr = view.state.doc.toString()
-      const idx = docStr.indexOf(fromUrl)
-      if (idx === -1) return
+      const changes: { from: number; to: number; insert: string }[] = []
+      let idx = docStr.indexOf(fromUrl)
+      while (idx !== -1) {
+        changes.push({ from: idx, to: idx + fromUrl.length, insert: toUrl })
+        idx = docStr.indexOf(fromUrl, idx + fromUrl.length)
+      }
+      if (changes.length === 0) return
+      const currentMap = view.state.field(imageMapField, false)
+      const existingBlobUrl = currentMap?.get(fromUrl)
+      const effects = existingBlobUrl
+        ? [setImageMapEffect.of(new Map(currentMap).set(toUrl, existingBlobUrl))]
+        : undefined
       view.dispatch({
-        changes: { from: idx, to: idx + fromUrl.length, insert: toUrl },
+        changes,
+        effects,
         annotations: externalSyncAnnotation.of(true),
       })
     })

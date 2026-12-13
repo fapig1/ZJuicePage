@@ -1,7 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { resolvePreviewImages } from '../lib/images'
-import { renderMarkdown, toggleCheckboxAtIndex } from '../lib/markdown'
+import { replaceMarkdownImageRef, resolveImageUrlMap } from '../lib/images'
+import {
+  extractMarkdownImageRefs,
+  renderMarkdown,
+  toggleCheckboxAtIndex,
+} from '../lib/markdown'
 import { TagBar } from './TagBar'
 
 interface MarkdownPreviewProps {
@@ -12,6 +16,7 @@ interface MarkdownPreviewProps {
   allTags?: string[]
   readOnly?: boolean
   supabase: SupabaseClient | null
+  userId?: string | null
   isOnline: boolean
   scrollRatio?: number
   onContentChange?: (nextContent: string) => void
@@ -28,6 +33,7 @@ export function MarkdownPreview({
   allTags,
   readOnly = false,
   supabase,
+  userId = null,
   isOnline,
   scrollRatio,
   onContentChange,
@@ -39,7 +45,12 @@ export function MarkdownPreview({
   const articleRef = useRef<HTMLElement>(null)
   const deferredContent = useDeferredValue(content)
   const [debouncedContent, setDebouncedContent] = useState(deferredContent)
-  const [resolvedContent, setResolvedContent] = useState(deferredContent)
+  const debouncedContentRef = useRef(debouncedContent)
+  debouncedContentRef.current = debouncedContent
+  const [resolvedImages, setResolvedImages] = useState<{
+    urlMap: Map<string, string>
+    objectUrls: string[]
+  }>(() => ({ urlMap: new Map(), objectUrls: [] }))
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -48,28 +59,48 @@ export function MarkdownPreview({
     return () => window.clearTimeout(timer)
   }, [deferredContent])
 
+  const imageRefsKey = useMemo(() => {
+    const { localIds, sbPaths } = extractMarkdownImageRefs(debouncedContent)
+    return `${localIds.join('\u0000')}\u0001${sbPaths.join('\u0000')}`
+  }, [debouncedContent])
+
   useEffect(() => {
     let active = true
-    let createdUrls: string[] = []
 
-    void resolvePreviewImages(debouncedContent, supabase, isOnline).then(
-      ({ resolvedMarkdown, objectUrls }) => {
+    void resolveImageUrlMap(debouncedContentRef.current, supabase, isOnline).then(
+      (result) => {
         if (!active) {
-          for (const url of objectUrls) URL.revokeObjectURL(url)
+          for (const url of result.objectUrls) URL.revokeObjectURL(url)
           return
         }
-        createdUrls = objectUrls
-        setResolvedContent(resolvedMarkdown)
+        setResolvedImages(result)
       },
     )
 
     return () => {
       active = false
-      for (const url of createdUrls) {
+    }
+  }, [imageRefsKey, supabase, userId, isOnline])
+
+  useEffect(() => {
+    const urls = resolvedImages.objectUrls
+    return () => {
+      for (const url of urls) {
         URL.revokeObjectURL(url)
       }
     }
-  }, [debouncedContent, supabase, isOnline])
+  }, [resolvedImages])
+
+  const resolvedContent = useMemo(() => {
+    if (resolvedImages.urlMap.size === 0) {
+      return debouncedContent
+    }
+    let next = debouncedContent
+    for (const [refUrl, objUrl] of resolvedImages.urlMap.entries()) {
+      next = replaceMarkdownImageRef(next, refUrl, objUrl)
+    }
+    return next
+  }, [debouncedContent, resolvedImages])
 
   // Scroll sync target
   useEffect(() => {

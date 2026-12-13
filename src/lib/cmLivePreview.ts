@@ -526,7 +526,8 @@ export const livePreviewField = StateField.define<DecorationSet>({
   },
   update(decos, tr) {
     const imageChanged = tr.effects.some((e) => e.is(setImageMapEffect))
-    if (tr.docChanged || tr.selection || imageChanged) {
+    const treeChanged = syntaxTree(tr.startState) !== syntaxTree(tr.state)
+    if (tr.docChanged || tr.selection || imageChanged || treeChanged) {
       return buildLiveDecorations(tr.state)
     }
     return decos
@@ -558,5 +559,5 @@ export function createLivePreviewExtension(liveEnabled: boolean): Extension {
   if (!liveEnabled) {
     return []
   }
-  return [livePreviewField, livePreviewLinkClickHandler]
+  return [imageMapField, livePreviewField, livePreviewLinkClickHandler]
 }
