@@ -254,7 +254,7 @@ export function extractMarkdownImageRefs(content: string): {
   const localIds = new Set<string>()
   const sbPaths = new Set<string>()
 
-  const regex = /!\[[^\]]*\]\((local-img|sb-img):\/\/([^)\s]+)\)/g
+  const regex = /!\[[^\]]*\]\((local-img|sb-img):\/\/([^)\s]+)(?:\s+"[^"]*")?\)/g
   let match: RegExpExecArray | null
   while ((match = regex.exec(withoutFences)) !== null) {
     if (match[1] === 'local-img') {

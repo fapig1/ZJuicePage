@@ -25,6 +25,31 @@ const MAX_WIDTH = 1920
 const STORAGE_BUCKET = 'note-images'
 
 const inFlightImageUploads = new Map<string, Promise<string>>()
+const inFlightImageDownloads = new WeakMap<
+  SupabaseClient,
+  Map<string, Promise<{ blob: Blob; mimeType: string } | null>>
+>()
+
+function inferImageMime(path: string, blobType: string): string {
+  const normalized = (blobType || '').toLowerCase().trim()
+  if (ALLOWED_IMAGE_MIMES.has(normalized)) {
+    return normalized
+  }
+  const cleanPath = path.split('?')[0].split('#')[0]
+  const ext = cleanPath.split('.').pop()?.toLowerCase()
+  switch (ext) {
+    case 'png':
+      return 'image/png'
+    case 'webp':
+      return 'image/webp'
+    case 'gif':
+      return 'image/gif'
+    case 'avif':
+      return 'image/avif'
+    default:
+      return 'image/jpeg'
+  }
+}
 
 function mimeToExt(mimeType: string): string {
   switch (mimeType.toLowerCase()) {
@@ -223,7 +248,7 @@ export function replaceMarkdownImageRef(
   toUrl: string,
 ): string {
   const escaped = escapeRegExp(fromUrl)
-  const regex = new RegExp(`(!\\[[^\\]]*\\]\\()${escaped}(\\))`, 'g')
+  const regex = new RegExp(`(!\\[[^\\]]*\\]\\()${escaped}((?:\\s+"[^"]*")?\\))`, 'g')
   return content.replace(regex, `$1${toUrl}$2`)
 }
 
@@ -245,34 +270,63 @@ async function resolveStorageBlob(
   supabase: SupabaseClient | null,
   isOnline: boolean,
 ): Promise<{ blob: Blob; mimeType: string } | null> {
-  const cached = await getCachedImage(storagePath)
-  if (cached) {
-    return { blob: cached.blob, mimeType: cached.mimeType }
+  try {
+    const cached = await getCachedImage(storagePath)
+    if (cached) {
+      return { blob: cached.blob, mimeType: cached.mimeType }
+    }
+  } catch {
+    // Fall back to network download if IndexedDB read fails
   }
 
   if (!supabase || !isOnline) {
     return null
   }
 
-  try {
-    const { data, error } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .download(storagePath)
-    if (error || !data) {
-      return null
-    }
-    const mimeType = data.type || 'image/jpeg'
-    await putCachedImage({
-      path: storagePath,
-      blob: data,
-      mimeType,
-      cachedAt: new Date().toISOString(),
-      sizeBytes: data.size,
-    })
-    return { blob: data, mimeType }
-  } catch {
-    return null
+  let clientDownloads = inFlightImageDownloads.get(supabase)
+  if (!clientDownloads) {
+    clientDownloads = new Map()
+    inFlightImageDownloads.set(supabase, clientDownloads)
   }
+
+  const existingDownload = clientDownloads.get(storagePath)
+  if (existingDownload) {
+    return existingDownload
+  }
+
+  const downloadTask = (async () => {
+    try {
+      const { data, error } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .download(storagePath)
+      if (error || !data) {
+        if (error) {
+          console.warn('[InkFlow] Failed to download image:', storagePath, error.message)
+        }
+        return null
+      }
+      const mimeType = inferImageMime(storagePath, data.type)
+      try {
+        await putCachedImage({
+          path: storagePath,
+          blob: data,
+          mimeType,
+          cachedAt: new Date().toISOString(),
+          sizeBytes: data.size,
+        })
+      } catch {
+        // Ignore IndexedDB cache write errors so the downloaded image still renders
+      }
+      return { blob: data, mimeType }
+    } catch {
+      return null
+    } finally {
+      clientDownloads?.delete(storagePath)
+    }
+  })()
+
+  clientDownloads.set(storagePath, downloadTask)
+  return downloadTask
 }
 
 export async function resolveImageUrlMap(
@@ -287,22 +341,31 @@ export async function resolveImageUrlMap(
     return { urlMap, objectUrls }
   }
 
-  for (const id of localIds) {
-    const record = await getLocalImage(id)
-    if (record) {
-      const objUrl = URL.createObjectURL(record.blob)
-      objectUrls.push(objUrl)
-      urlMap.set(`local-img://${id}`, objUrl)
-    }
-  }
+  const [localResults, sbResults] = await Promise.all([
+    Promise.all(
+      localIds.map(async (id) => {
+        try {
+          const record = await getLocalImage(id)
+          return record ? ([`local-img://${id}`, record.blob] as const) : null
+        } catch {
+          return null
+        }
+      }),
+    ),
+    Promise.all(
+      sbPaths.map(async (path) => {
+        const resolved = await resolveStorageBlob(path, supabase, isOnline)
+        return resolved ? ([`sb-img://${path}`, resolved.blob] as const) : null
+      }),
+    ),
+  ])
 
-  for (const path of sbPaths) {
-    const resolved = await resolveStorageBlob(path, supabase, isOnline)
-    if (resolved) {
-      const objUrl = URL.createObjectURL(resolved.blob)
-      objectUrls.push(objUrl)
-      urlMap.set(`sb-img://${path}`, objUrl)
-    }
+  for (const entry of [...localResults, ...sbResults]) {
+    if (!entry) continue
+    const [ref, blob] = entry
+    const objUrl = URL.createObjectURL(blob)
+    objectUrls.push(objUrl)
+    urlMap.set(ref, objUrl)
   }
 
   return { urlMap, objectUrls }
