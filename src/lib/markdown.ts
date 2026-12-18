@@ -51,6 +51,13 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   const { interactiveCheckboxes = false } = options
   let checkboxIndex = 0
   const renderer = new marked.Renderer()
+  const renderTable = renderer.table.bind(renderer)
+
+  renderer.table = function (token) {
+    // Wrap tables in a scroll container so wide tables scroll without
+    // breaking the table layout (thead/tbody stay in one table box).
+    return `<div class="ink-table-scroll">${renderTable(token)}</div>`
+  }
 
   renderer.checkbox = function ({ checked }: { checked: boolean }) {
     const idx = checkboxIndex
