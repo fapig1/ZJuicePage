@@ -38,7 +38,7 @@ describe('markdown rendering and XSS safety', () => {
     expect(html).toContain('<strong>加粗</strong>')
     expect(html).toContain('data-checkbox-index="0"')
     expect(html).toContain('data-checkbox-index="1"')
-    expect(html).toContain('<table>')
+    expect(html).toContain('<div class="ink-table-scroll"><table>')
     expect(html).toContain('<pre><code')
   })
 
