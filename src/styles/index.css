@@ -492,12 +492,32 @@ body,
   text-decoration: line-through;
 }
 
+.ink-cm-host .cm-md-list-line {
+  padding-left: calc(var(--list-depth, 1) * 1.45em) !important;
+  text-indent: -1.45em;
+}
+
 .ink-cm-host .cm-md-bullet {
   display: inline-block;
+  width: 1.15em;
+  text-align: center;
+  text-indent: 0;
   color: var(--accent);
   font-weight: 700;
-  margin-right: 4px;
+  margin-right: 0.3em;
   user-select: none;
+}
+
+.ink-cm-host .cm-md-bullet-1 {
+  font-size: 1.05em;
+  line-height: 1;
+  vertical-align: 0.08em;
+}
+
+.ink-cm-host .cm-md-bullet-2 {
+  font-size: 0.82em;
+  line-height: 1;
+  vertical-align: 0.14em;
 }
 
 .ink-cm-host .cm-md-hr {

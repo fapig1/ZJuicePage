@@ -117,15 +117,45 @@ class CheckboxWidget extends WidgetType {
   }
 }
 
+type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
+
+function getListDepth(listMarkNode: SyntaxNode): number {
+  let depth = 0
+  let cur: SyntaxNode | null = listMarkNode.parent
+  while (cur) {
+    if (cur.name === 'BulletList' || cur.name === 'OrderedList') {
+      depth += 1
+    }
+    cur = cur.parent
+  }
+  return Math.max(1, depth)
+}
+
+function hasBlockquoteAncestor(node: SyntaxNode): boolean {
+  let cur: SyntaxNode | null = node.parent
+  while (cur) {
+    if (cur.name === 'Blockquote') {
+      return true
+    }
+    cur = cur.parent
+  }
+  return false
+}
+
 class BulletWidget extends WidgetType {
-  eq(): boolean {
-    return true
+  constructor(private readonly depth: number = 1) {
+    super()
+  }
+
+  eq(other: BulletWidget): boolean {
+    return other.depth === this.depth
   }
 
   toDOM(): HTMLElement {
     const span = document.createElement('span')
-    span.className = 'cm-md-bullet'
-    span.textContent = '•'
+    const level = Math.min(Math.max(this.depth, 1), 3) - 1
+    span.className = `cm-md-bullet cm-md-bullet-${level}`
+    span.textContent = level === 0 ? '•' : level === 1 ? '◦' : '▪'
     return span
   }
 }
@@ -399,10 +429,31 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
         }
 
         if (!selectionTouchesRange(state, Math.max(line.from, from - 2), to + 1)) {
-          // Also hide preceding bullet `- ` / `* ` if right before TaskMarker
+          // Hide the immediately preceding list marker (`- ` / `* ` / `1. `),
+          // including nested same-line forms like `- - [ ] task`.
           const beforeText = state.doc.sliceString(line.from, from)
-          const listPrefixMatch = beforeText.match(/^(\s*)(?:[-*+]|\d+[.)])\s+$/)
-          const replaceFrom = listPrefixMatch ? line.from + listPrefixMatch[1].length : from
+          const listPrefixMatch = beforeText.match(
+            /^(?:\s*(?:[-*+]|\d+[.)])\s+)*\s*((?:[-*+]|\d+[.)])\s+)$/,
+          )
+          const inBlockquote = hasBlockquoteAncestor(node.node)
+          const lineInactive = !selectionTouchesLines(state, line.from, line.to)
+          const depth = getListDepth(node.node)
+          let replaceFrom = listPrefixMatch
+            ? from - listPrefixMatch[1].length
+            : from
+          if (lineInactive && !inBlockquote && depth >= 2) {
+            if (/^[ \t]*(?:[-*+]|\d+[.)])\s+$/.test(beforeText)) {
+              replaceFrom = line.from
+            }
+            decos.push(
+              Decoration.line({
+                class: 'cm-md-list-line',
+                attributes: {
+                  style: `--list-depth: ${Math.min(depth, 6)};`,
+                },
+              }).range(line.from),
+            )
+          }
           decos.push(
             Decoration.replace({
               widget: new CheckboxWidget(checked, from, to),
@@ -419,8 +470,48 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
           const markText = state.doc.sliceString(from, to)
           const afterText = state.doc.sliceString(to, line.to)
           const isTask = /^\s+\[[ xX]\]/.test(afterText)
-          if (!isTask && (markText === '-' || markText === '*' || markText === '+')) {
-            decos.push(Decoration.replace({ widget: new BulletWidget() }).range(from, to))
+          const isBullet = markText === '-' || markText === '*' || markText === '+'
+
+          if (isBullet) {
+            const nextSib = node.node.nextSibling
+            const isChainedSameLineList =
+              nextSib !== null &&
+              (nextSib.name === 'BulletList' || nextSib.name === 'OrderedList') &&
+              state.doc.lineAt(nextSib.from).number === line.number
+
+            if (isChainedSameLineList) {
+              // Hide redundant outer marker + spacing (e.g. `- - item` -> single level-2 `◦`)
+              pushHidden(from, nextSib.from)
+              return false
+            }
+
+            if (!isTask) {
+              const depth = getListDepth(node.node)
+              const beforeText = state.doc.sliceString(line.from, from)
+              const inBlockquote = hasBlockquoteAncestor(node.node)
+              const replaceFrom =
+                !inBlockquote && /^[ \t]+$/.test(beforeText) ? line.from : from
+              const afterSpace = state.doc.sliceString(to, to + 1)
+              const replaceTo = afterSpace === ' ' ? to + 1 : to
+
+              if (!inBlockquote) {
+                decos.push(
+                  Decoration.line({
+                    class: 'cm-md-list-line',
+                    attributes: {
+                      style: `--list-depth: ${Math.min(depth, 6)};`,
+                    },
+                  }).range(line.from),
+                )
+              }
+
+              decos.push(
+                Decoration.replace({ widget: new BulletWidget(depth) }).range(
+                  replaceFrom,
+                  replaceTo,
+                ),
+              )
+            }
           }
         }
         return false
