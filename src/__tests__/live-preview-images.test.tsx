@@ -131,6 +131,54 @@ describe('live preview and markdown image rendering', () => {
     expect(imgOnLine?.getAttribute('src')).toBe(blobUrl)
   })
 
+  it('cmLivePreview renders standalone images as block widgets, inline images with inline class, and remeasures on load/error', () => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+
+    const doc = [
+      '![standalone](https://example.com/a.png)',
+      '',
+      'before ![inline](https://example.com/b.png) after',
+      '',
+      '| A | B |',
+      '| - | - |',
+      '| 1 | 2 |',
+      '',
+      'tail',
+    ].join('\n')
+
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: doc.length },
+      extensions: [
+        markdown({ base: markdownLanguage }),
+        createLivePreviewExtension(true),
+      ],
+    })
+    view = new EditorView({ state, parent: container })
+
+    const wraps = Array.from(
+      container.querySelectorAll('.cm-md-image-wrap'),
+    ) as HTMLElement[]
+    expect(wraps).toHaveLength(2)
+    // Standalone image is a direct child of .cm-content (block widget, not wrapped in .cm-line)
+    expect(wraps[0].parentElement?.classList.contains('cm-content')).toBe(true)
+    expect(wraps[0].classList.contains('cm-md-image-inline')).toBe(false)
+    // Inline image stays inside .cm-line with the inline modifier class
+    expect(wraps[1].parentElement?.classList.contains('cm-line')).toBe(true)
+    expect(wraps[1].classList.contains('cm-md-image-inline')).toBe(true)
+
+    // Table renders outer block widget + inner hover container
+    expect(container.querySelector('.cm-md-table-widget .cm-md-table-inner table')).not.toBeNull()
+
+    // Image load and error events request CM6 re-measurement
+    const measureSpy = vi.spyOn(view, 'requestMeasure')
+    const imgs = container.querySelectorAll('.cm-md-image-card img')
+    imgs[0].dispatchEvent(new Event('load'))
+    imgs[1].dispatchEvent(new Event('error'))
+    expect(measureSpy).toHaveBeenCalledTimes(2)
+  })
+
   it('MarkdownEditor resolves images, keeps them across source<->live toggles and typing, re-resolves on login, and revokes on unmount', async () => {
     container = document.createElement('div')
     document.body.appendChild(container)

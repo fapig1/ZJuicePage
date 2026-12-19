@@ -165,6 +165,7 @@ class InlineImageWidget extends WidgetType {
     private readonly alt: string,
     private readonly rawUrl: string,
     private readonly pos: number,
+    private readonly isBlock: boolean = true,
   ) {
     super()
   }
@@ -174,13 +175,16 @@ class InlineImageWidget extends WidgetType {
       other.resolvedUrl === this.resolvedUrl &&
       other.alt === this.alt &&
       other.rawUrl === this.rawUrl &&
-      other.pos === this.pos
+      other.pos === this.pos &&
+      other.isBlock === this.isBlock
     )
   }
 
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div')
-    wrap.className = 'cm-md-image-wrap'
+    wrap.className = this.isBlock
+      ? 'cm-md-image-wrap'
+      : 'cm-md-image-wrap cm-md-image-inline'
     wrap.addEventListener('click', (e) => {
       e.preventDefault()
       view.dispatch({
@@ -198,6 +202,9 @@ class InlineImageWidget extends WidgetType {
       img.src = this.resolvedUrl
       img.alt = this.alt || '图片'
       img.loading = 'lazy'
+      const remeasure = () => view.requestMeasure()
+      img.addEventListener('load', remeasure)
+      img.addEventListener('error', remeasure)
       card.appendChild(img)
 
       if (this.alt && this.alt !== '图片') {
@@ -236,10 +243,12 @@ class RenderedTableWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const wrapper = document.createElement('div')
-    wrapper.className = 'cm-md-table-widget markdown-prose'
-    wrapper.title = '点击表格可展开 Markdown 源码编辑'
-    wrapper.innerHTML = renderMarkdown(this.rawMarkdown, { interactiveCheckboxes: false })
-    wrapper.addEventListener('click', (e) => {
+    wrapper.className = 'cm-md-table-widget'
+    const inner = document.createElement('div')
+    inner.className = 'cm-md-table-inner markdown-prose'
+    inner.title = '点击表格可展开 Markdown 源码编辑'
+    inner.innerHTML = renderMarkdown(this.rawMarkdown, { interactiveCheckboxes: false })
+    inner.addEventListener('click', (e) => {
       e.preventDefault()
       view.dispatch({
         selection: { anchor: this.from },
@@ -247,6 +256,12 @@ class RenderedTableWidget extends WidgetType {
       })
       view.focus()
     })
+    const remeasure = () => view.requestMeasure()
+    for (const img of inner.querySelectorAll('img')) {
+      img.addEventListener('load', remeasure)
+      img.addEventListener('error', remeasure)
+    }
+    wrapper.appendChild(inner)
     return wrapper
   }
 }
@@ -426,17 +441,29 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
         const line = state.doc.lineAt(from)
         const active = selectionTouchesLines(state, line.from, line.to)
+        const beforeText = state.doc.sliceString(line.from, from)
+        const afterText = state.doc.sliceString(to, line.to)
+        const isStandalone = beforeText.trim() === '' && afterText.trim() === ''
 
         if (!active) {
-          decos.push(
-            Decoration.replace({
-              widget: new InlineImageWidget(resolvedUrl, alt, rawUrl, from),
-            }).range(from, to),
-          )
+          if (isStandalone) {
+            decos.push(
+              Decoration.replace({
+                widget: new InlineImageWidget(resolvedUrl, alt, rawUrl, from, true),
+                block: true,
+              }).range(line.from, line.to),
+            )
+          } else {
+            decos.push(
+              Decoration.replace({
+                widget: new InlineImageWidget(resolvedUrl, alt, rawUrl, from, false),
+              }).range(from, to),
+            )
+          }
         } else {
           decos.push(
             Decoration.widget({
-              widget: new InlineImageWidget(resolvedUrl, alt, rawUrl, from),
+              widget: new InlineImageWidget(resolvedUrl, alt, rawUrl, from, true),
               side: 1,
               block: true,
             }).range(line.to),

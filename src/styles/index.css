@@ -315,11 +315,11 @@ body,
 .ink-cm-host .cm-scroller {
   overflow: visible !important;
   font-family: inherit;
+  min-height: 58vh;
 }
 
 .ink-cm-host .cm-content {
   padding: 0 0 28vh 0;
-  min-height: 58vh;
   caret-color: var(--accent);
 }
 
@@ -350,7 +350,6 @@ body,
   padding-top: 0.45em;
   padding-bottom: 0.25em;
   border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: 0.15em;
 }
 
 .ink-cm-host .cm-md-h2 {
@@ -431,15 +430,13 @@ body,
 .ink-cm-host .cm-md-codeblock-start {
   border-top-left-radius: 10px;
   border-top-right-radius: 10px;
-  padding-top: 8px !important;
-  margin-top: 6px;
+  padding-top: 10px !important;
 }
 
 .ink-cm-host .cm-md-codeblock-end {
   border-bottom-left-radius: 10px;
   border-bottom-right-radius: 10px;
-  padding-bottom: 8px !important;
-  margin-bottom: 6px;
+  padding-bottom: 10px !important;
 }
 
 .ink-cm-host .cm-md-code-lang {
@@ -511,10 +508,18 @@ body,
 }
 
 /* Inline images & tables inside CM6 */
+/* Use vertical padding instead of margin so CodeMirror's heightMap stays exact */
 .ink-cm-host .cm-md-image-wrap {
   display: block;
-  margin: 10px 0;
+  margin: 0;
+  padding: 10px 0;
   cursor: pointer;
+}
+
+.ink-cm-host .cm-md-image-wrap.cm-md-image-inline {
+  display: inline-block;
+  vertical-align: middle;
+  padding: 4px 0;
 }
 
 .ink-cm-host .cm-md-image-card {
@@ -559,14 +564,18 @@ body,
 }
 
 .ink-cm-host .cm-md-table-widget {
-  margin: 10px 0;
+  margin: 0;
+  padding: 10px 0;
+}
+
+.ink-cm-host .cm-md-table-inner {
   padding: 4px 0;
   cursor: pointer;
   border-radius: 8px;
   transition: background-color 150ms ease;
 }
 
-.ink-cm-host .cm-md-table-widget:hover {
+.ink-cm-host .cm-md-table-inner:hover {
   background-color: var(--bg-hover);
 }
 

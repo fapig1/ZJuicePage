@@ -529,7 +529,23 @@ export function MarkdownEditor({
             onRemoveTag={onRemoveTag}
           />
 
-          <div ref={editorHostRef} className="ink-cm-host flex-1 min-h-[60vh]" />
+          <div
+            ref={editorHostRef}
+            className="ink-cm-host flex-1 min-h-[60vh]"
+            onMouseDown={(e) => {
+              if (e.button !== 0 || readOnlyRef.current) return
+              const view = viewRef.current
+              if (!view) return
+              const target = e.target as Node | null
+              if (target && !view.contentDOM.contains(target)) {
+                e.preventDefault()
+                view.dispatch({
+                  selection: { anchor: view.state.doc.length },
+                })
+                view.focus()
+              }
+            }}
+          />
         </div>
       </div>
 
