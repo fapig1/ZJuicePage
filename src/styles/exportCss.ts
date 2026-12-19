@@ -139,7 +139,9 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
     }
     .markdown-prose pre code { padding: 0; background: transparent; color: var(--text-primary); }
     .markdown-prose hr { border: none; border-top: 1px solid var(--border-subtle); margin: 1.8em 0; }
+    .markdown-prose .ink-table-scroll { max-width: 100%; overflow-x: auto; margin: 1.25em 0; }
     .markdown-prose table { width: 100%; border-collapse: collapse; margin: 1.25em 0; font-size: 0.94em; }
+    .markdown-prose .ink-table-scroll > table { margin: 0; }
     .markdown-prose th, .markdown-prose td { border: 1px solid var(--border-subtle); padding: 0.55em 0.85em; text-align: left; }
     .markdown-prose th { font-weight: 600; background: var(--bg-hover); }
     .markdown-prose img { display: block; max-width: 100%; height: auto; margin: 1.3em auto; border-radius: 8px; }

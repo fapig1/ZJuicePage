@@ -579,6 +579,10 @@ body,
   background-color: var(--bg-hover);
 }
 
+.ink-cm-host .cm-md-table-widget .ink-table-scroll {
+  margin: 0;
+}
+
 .ink-cm-host .cm-md-table-widget table {
   margin: 0 !important;
 }
