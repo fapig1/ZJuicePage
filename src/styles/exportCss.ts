@@ -127,6 +127,7 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
     .markdown-prose ul ul { list-style-type: circle; }
     .markdown-prose ul ul ul { list-style-type: square; }
     .markdown-prose li { margin: 0.3em 0; }
+    .markdown-prose li:has(> ul:only-child) { list-style-type: none; }
     .markdown-prose li:has(> input[type="checkbox"]) { list-style-type: none; }
     .markdown-prose li > input[type="checkbox"] { margin: 0 0.5em 0 -1.3em; vertical-align: -1px; }
     .markdown-prose code {

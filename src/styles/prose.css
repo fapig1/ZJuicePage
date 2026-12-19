@@ -116,6 +116,10 @@
   margin: 0.32em 0;
 }
 
+.markdown-prose li:has(> ul:only-child) {
+  list-style-type: none;
+}
+
 .markdown-prose li > input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
