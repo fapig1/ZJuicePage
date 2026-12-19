@@ -123,6 +123,9 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
       background: var(--bg-hover); border-radius: 0 6px 6px 0;
     }
     .markdown-prose ul, .markdown-prose ol { margin: 0.85em 0; padding-left: 1.65em; }
+    .markdown-prose ul { list-style-type: disc; }
+    .markdown-prose ul ul { list-style-type: circle; }
+    .markdown-prose ul ul ul { list-style-type: square; }
     .markdown-prose li { margin: 0.3em 0; }
     .markdown-prose li:has(> input[type="checkbox"]) { list-style-type: none; }
     .markdown-prose li > input[type="checkbox"] { margin: 0 0.5em 0 -1.3em; vertical-align: -1px; }
