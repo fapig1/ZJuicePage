@@ -42,6 +42,24 @@ describe('markdown rendering and XSS safety', () => {
     expect(html).toContain('<pre><code')
   })
 
+  it('preserves ordered list start numbers separated by other blocks', () => {
+    const md = [
+      '1. 进程管理',
+      '',
+      '说明段落',
+      '',
+      '2. 主存管理',
+      '',
+      '说明段落',
+      '',
+      '3. 文件管理',
+    ].join('\n')
+
+    const html = renderMarkdown(md)
+    expect(html).toContain('<ol start="2">')
+    expect(html).toContain('<ol start="3">')
+  })
+
   it('blocks XSS scripts, onerror, malicious <input>, SVG data URIs, and javascript: links', () => {
     const malicious = [
       '<script>alert(1)</script>',

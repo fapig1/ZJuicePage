@@ -79,6 +79,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   return DOMPurify.sanitize(rawHtml, {
     ALLOWED_URI_REGEXP,
     ADD_ATTR: ['data-checkbox-index', 'target', 'rel'],
+    ADD_URI_SAFE_ATTR: ['start'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],
     FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus'],
   })
