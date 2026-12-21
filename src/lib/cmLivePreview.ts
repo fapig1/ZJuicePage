@@ -1,3 +1,4 @@
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import {
   type EditorState,
@@ -8,6 +9,8 @@ import {
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import { InlineContext, type MarkdownConfig } from '@lezer/markdown'
+import { computeEmphasisFlanking } from './emphasisFlanking'
 import { findHighlightRanges } from './highlight'
 import { renderMarkdown } from './markdown'
 import {
@@ -934,6 +937,67 @@ export const livePreviewLinkClickHandler = EditorView.domEventHandlers({
     return false
   },
 })
+
+const InkStrikethroughDelim = { resolve: 'Strikethrough', mark: 'StrikethroughMark' }
+
+/**
+ * Lezer Markdown extension overriding Emphasis (`*`/`_`) and GFM Strikethrough (`~~`)
+ * delimiter flanking with CJK-friendly and highlight/inline-markup-aware rules so
+ * Live Preview matches rendered Markdown without requiring surrounding spaces.
+ */
+export const inkMarkdownExtension: MarkdownConfig = {
+  parseInline: [
+    {
+      name: 'Emphasis',
+      parse(cx, next, start) {
+        if (next !== 95 /* _ */ && next !== 42 /* * */) return -1
+        let pos = start + 1
+        while (cx.char(pos) === next) {
+          pos += 1
+        }
+        const marker = next === 95 ? '_' : '*'
+        const { canOpen, canClose } = computeEmphasisFlanking(
+          cx.text,
+          start - cx.offset,
+          pos - cx.offset,
+          marker,
+        )
+        return cx.addDelimiter(
+          next === 95 ? InlineContext.emphasisUnderscore : InlineContext.emphasisAsterisk,
+          start,
+          pos,
+          canOpen,
+          canClose,
+        )
+      },
+    },
+    {
+      name: 'Strikethrough',
+      parse(cx, next, pos) {
+        if (
+          next !== 126 /* ~ */ ||
+          (pos > cx.offset && cx.char(pos - 1) === 126) ||
+          cx.char(pos + 1) !== 126 ||
+          cx.char(pos + 2) === 126
+        ) {
+          return -1
+        }
+        const { canOpen, canClose } = computeEmphasisFlanking(
+          cx.text,
+          pos - cx.offset,
+          pos + 2 - cx.offset,
+          '~',
+        )
+        return cx.addDelimiter(InkStrikethroughDelim, pos, pos + 2, canOpen, canClose)
+      },
+      after: 'Emphasis',
+    },
+  ],
+}
+
+export function createInkMarkdownLanguage() {
+  return markdown({ base: markdownLanguage, extensions: [inkMarkdownExtension] })
+}
 
 export function createLivePreviewExtension(liveEnabled: boolean): Extension {
   if (!liveEnabled) {

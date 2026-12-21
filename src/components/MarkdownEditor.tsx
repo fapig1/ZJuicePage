@@ -1,11 +1,11 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { Annotation, Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Bold, Eraser, ImageIcon, Italic } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  createInkMarkdownLanguage,
   createLivePreviewExtension,
   imageMapField,
   inkHighlightStyle,
@@ -313,7 +313,7 @@ export function MarkdownEditor({
       doc: contentRef.current,
       extensions: [
         history(),
-        markdown({ base: markdownLanguage }),
+        createInkMarkdownLanguage(),
         inkHighlightStyle,
         imageMapField,
         EditorView.lineWrapping,
