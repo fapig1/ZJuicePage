@@ -8,6 +8,7 @@ import {
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import { findHighlightRanges } from './highlight'
 import { renderMarkdown } from './markdown'
 import {
   type MathMatch,
@@ -408,8 +409,9 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
     }
   }
 
-  // Pass 1: collect excluded AST ranges before matching LaTeX formulas
+  // Pass 1: collect excluded AST ranges before matching LaTeX formulas and highlights
   const excludedRanges: TextRange[] = []
+  const highlightOnlyExcludedRanges: TextRange[] = []
   syntaxTree(state).iterate({
     enter(node) {
       const { from, to, name } = node
@@ -426,10 +428,21 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
         excludedRanges.push({ from, to })
         return false
       }
+      if (name === 'Image' || name === 'LinkTitle') {
+        highlightOnlyExcludedRanges.push({ from, to })
+      }
     },
   })
 
-  const mathRanges = findMathRanges(state.doc.toString(), excludedRanges)
+  const docText = state.doc.toString()
+  const mathRanges = findMathRanges(docText, excludedRanges)
+  const highlightExcludedRanges =
+    highlightOnlyExcludedRanges.length > 0
+      ? excludedRanges.concat(highlightOnlyExcludedRanges)
+      : excludedRanges
+  const highlightRanges = findHighlightRanges(docText, highlightExcludedRanges).filter(
+    (h) => !conflictsWithMath(h.from, h.to, h.innerFrom, h.innerTo, mathRanges),
+  )
 
   // Pass 2: math decorations
   for (const match of mathRanges) {
@@ -491,6 +504,34 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
             side: 1,
             block: true,
           }).range(endLine.to),
+        )
+      }
+    }
+  }
+
+  // Pass 2.5: multi-color highlight decorations
+  for (const match of highlightRanges) {
+    const inclusiveStart = mathRanges.some((m) => !m.isBlock && m.from === match.innerFrom)
+    const inclusiveEnd = mathRanges.some((m) => !m.isBlock && m.to === match.innerTo)
+    decos.push(
+      Decoration.mark({
+        class: `cm-md-hl cm-md-hl-${match.color}`,
+        inclusiveStart,
+        inclusiveEnd,
+      }).range(match.innerFrom, match.innerTo),
+    )
+    if (!selectionTouchesRange(state, match.from, match.to)) {
+      pushHidden(match.from, match.innerFrom)
+      pushHidden(match.innerTo, match.to)
+    } else {
+      if (match.from < match.innerFrom) {
+        decos.push(
+          Decoration.mark({ class: 'cm-md-hl-delim' }).range(match.from, match.innerFrom),
+        )
+      }
+      if (match.innerTo < match.to) {
+        decos.push(
+          Decoration.mark({ class: 'cm-md-hl-delim' }).range(match.innerTo, match.to),
         )
       }
     }

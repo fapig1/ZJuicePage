@@ -15,6 +15,18 @@ const THEME_TOKENS: Record<
     borderStrong: string
     codeBg: string
     bgHover: string
+    hlYellowBg: string
+    hlYellowLine: string
+    hlRedBg: string
+    hlRedLine: string
+    hlBlueBg: string
+    hlBlueLine: string
+    hlGreenBg: string
+    hlGreenLine: string
+    hlPurpleBg: string
+    hlPurpleLine: string
+    hlOrangeBg: string
+    hlOrangeLine: string
   }
 > = {
   light: {
@@ -27,6 +39,18 @@ const THEME_TOKENS: Record<
     borderStrong: 'rgba(35, 34, 31, 0.22)',
     codeBg: '#f1eee7',
     bgHover: 'rgba(35, 34, 31, 0.04)',
+    hlYellowBg: 'rgba(245, 210, 78, 0.42)',
+    hlYellowLine: 'rgba(217, 169, 22, 0.62)',
+    hlRedBg: 'rgba(242, 139, 130, 0.36)',
+    hlRedLine: 'rgba(214, 88, 76, 0.56)',
+    hlBlueBg: 'rgba(124, 183, 248, 0.36)',
+    hlBlueLine: 'rgba(66, 135, 219, 0.56)',
+    hlGreenBg: 'rgba(123, 216, 159, 0.38)',
+    hlGreenLine: 'rgba(54, 164, 98, 0.56)',
+    hlPurpleBg: 'rgba(185, 150, 246, 0.36)',
+    hlPurpleLine: 'rgba(132, 92, 209, 0.56)',
+    hlOrangeBg: 'rgba(247, 178, 103, 0.4)',
+    hlOrangeLine: 'rgba(217, 126, 38, 0.58)',
   },
   clean: {
     bgApp: '#ffffff',
@@ -38,6 +62,18 @@ const THEME_TOKENS: Record<
     borderStrong: 'rgba(15, 23, 42, 0.2)',
     codeBg: '#f3f5f8',
     bgHover: 'rgba(15, 23, 42, 0.04)',
+    hlYellowBg: 'rgba(250, 216, 76, 0.42)',
+    hlYellowLine: 'rgba(212, 166, 15, 0.58)',
+    hlRedBg: 'rgba(244, 137, 128, 0.34)',
+    hlRedLine: 'rgba(214, 84, 73, 0.54)',
+    hlBlueBg: 'rgba(116, 178, 250, 0.34)',
+    hlBlueLine: 'rgba(54, 126, 224, 0.54)',
+    hlGreenBg: 'rgba(110, 212, 150, 0.35)',
+    hlGreenLine: 'rgba(45, 158, 92, 0.54)',
+    hlPurpleBg: 'rgba(182, 146, 246, 0.33)',
+    hlPurpleLine: 'rgba(126, 86, 206, 0.54)',
+    hlOrangeBg: 'rgba(248, 176, 98, 0.37)',
+    hlOrangeLine: 'rgba(215, 120, 32, 0.56)',
   },
   nord: {
     bgApp: '#2e3440',
@@ -49,6 +85,18 @@ const THEME_TOKENS: Record<
     borderStrong: 'rgba(216, 222, 233, 0.24)',
     codeBg: '#252a34',
     bgHover: 'rgba(216, 222, 233, 0.06)',
+    hlYellowBg: 'rgba(235, 203, 139, 0.28)',
+    hlYellowLine: 'rgba(235, 203, 139, 0.58)',
+    hlRedBg: 'rgba(191, 97, 106, 0.32)',
+    hlRedLine: 'rgba(208, 114, 122, 0.62)',
+    hlBlueBg: 'rgba(129, 161, 193, 0.32)',
+    hlBlueLine: 'rgba(136, 192, 208, 0.62)',
+    hlGreenBg: 'rgba(163, 190, 140, 0.28)',
+    hlGreenLine: 'rgba(163, 190, 140, 0.58)',
+    hlPurpleBg: 'rgba(180, 142, 173, 0.3)',
+    hlPurpleLine: 'rgba(188, 152, 182, 0.6)',
+    hlOrangeBg: 'rgba(208, 135, 112, 0.3)',
+    hlOrangeLine: 'rgba(216, 146, 122, 0.6)',
   },
   dark: {
     bgApp: '#181715',
@@ -60,6 +108,18 @@ const THEME_TOKENS: Record<
     borderStrong: 'rgba(206, 205, 195, 0.22)',
     codeBg: '#1f1e1b',
     bgHover: 'rgba(206, 205, 195, 0.055)',
+    hlYellowBg: 'rgba(218, 182, 58, 0.28)',
+    hlYellowLine: 'rgba(224, 190, 74, 0.56)',
+    hlRedBg: 'rgba(214, 96, 86, 0.3)',
+    hlRedLine: 'rgba(224, 112, 102, 0.58)',
+    hlBlueBg: 'rgba(88, 156, 224, 0.28)',
+    hlBlueLine: 'rgba(108, 170, 232, 0.58)',
+    hlGreenBg: 'rgba(102, 184, 124, 0.27)',
+    hlGreenLine: 'rgba(118, 196, 138, 0.56)',
+    hlPurpleBg: 'rgba(158, 120, 224, 0.29)',
+    hlPurpleLine: 'rgba(174, 138, 234, 0.58)',
+    hlOrangeBg: 'rgba(222, 142, 64, 0.29)',
+    hlOrangeLine: 'rgba(232, 156, 82, 0.58)',
   },
 }
 
@@ -81,6 +141,18 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
       --border-strong: ${palette.borderStrong};
       --code-bg: ${palette.codeBg};
       --bg-hover: ${palette.bgHover};
+      --hl-yellow-bg: ${palette.hlYellowBg};
+      --hl-yellow-line: ${palette.hlYellowLine};
+      --hl-red-bg: ${palette.hlRedBg};
+      --hl-red-line: ${palette.hlRedLine};
+      --hl-blue-bg: ${palette.hlBlueBg};
+      --hl-blue-line: ${palette.hlBlueLine};
+      --hl-green-bg: ${palette.hlGreenBg};
+      --hl-green-line: ${palette.hlGreenLine};
+      --hl-purple-bg: ${palette.hlPurpleBg};
+      --hl-purple-line: ${palette.hlPurpleLine};
+      --hl-orange-bg: ${palette.hlOrangeBg};
+      --hl-orange-line: ${palette.hlOrangeLine};
     }
     * { box-sizing: border-box; }
     body {
@@ -120,6 +192,23 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
     .markdown-prose p { margin: 0.9em 0; }
     .markdown-prose a { color: var(--accent); text-decoration: underline; }
     .markdown-prose del { color: var(--text-muted); }
+    .markdown-prose mark {
+      --hl-bg: var(--hl-yellow-bg);
+      --hl-line: var(--hl-yellow-line);
+      color: inherit;
+      background: linear-gradient(180deg, transparent 10%, var(--hl-bg) 14%, var(--hl-bg) 94%, transparent 98%);
+      border-bottom: 1.5px solid var(--hl-line);
+      border-radius: 3px 4px 3px 3px;
+      padding: 0.04em 0.22em;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+    }
+    .markdown-prose mark[data-color="yellow"] { --hl-bg: var(--hl-yellow-bg); --hl-line: var(--hl-yellow-line); }
+    .markdown-prose mark[data-color="red"] { --hl-bg: var(--hl-red-bg); --hl-line: var(--hl-red-line); }
+    .markdown-prose mark[data-color="blue"] { --hl-bg: var(--hl-blue-bg); --hl-line: var(--hl-blue-line); }
+    .markdown-prose mark[data-color="green"] { --hl-bg: var(--hl-green-bg); --hl-line: var(--hl-green-line); }
+    .markdown-prose mark[data-color="purple"] { --hl-bg: var(--hl-purple-bg); --hl-line: var(--hl-purple-line); }
+    .markdown-prose mark[data-color="orange"] { --hl-bg: var(--hl-orange-bg); --hl-line: var(--hl-orange-line); }
     .markdown-prose blockquote {
       margin: 1.15em 0; padding: 0.25em 0 0.25em 1.05em;
       border-left: 3px solid var(--accent); color: var(--text-secondary);
@@ -164,6 +253,10 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
       forPrint
         ? `
     @page { size: auto; margin: 18mm 16mm; }
+    .markdown-prose mark {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     .markdown-prose pre, .markdown-prose blockquote, .markdown-prose table, .markdown-prose img, .markdown-prose .ink-math-block {
       break-inside: avoid;
       page-break-inside: avoid;

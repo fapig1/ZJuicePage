@@ -77,6 +77,55 @@
   text-decoration: line-through;
 }
 
+/* Multi-color Mildliner notebook highlight */
+.markdown-prose mark {
+  --hl-bg: var(--hl-yellow-bg);
+  --hl-line: var(--hl-yellow-line);
+  color: inherit;
+  background: linear-gradient(
+    180deg,
+    transparent 10%,
+    var(--hl-bg) 14%,
+    var(--hl-bg) 94%,
+    transparent 98%
+  );
+  border-bottom: 1.5px solid var(--hl-line);
+  border-radius: 3px 4px 3px 3px;
+  padding: 0.04em 0.22em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.markdown-prose mark[data-color="yellow"] {
+  --hl-bg: var(--hl-yellow-bg);
+  --hl-line: var(--hl-yellow-line);
+}
+
+.markdown-prose mark[data-color="red"] {
+  --hl-bg: var(--hl-red-bg);
+  --hl-line: var(--hl-red-line);
+}
+
+.markdown-prose mark[data-color="blue"] {
+  --hl-bg: var(--hl-blue-bg);
+  --hl-line: var(--hl-blue-line);
+}
+
+.markdown-prose mark[data-color="green"] {
+  --hl-bg: var(--hl-green-bg);
+  --hl-line: var(--hl-green-line);
+}
+
+.markdown-prose mark[data-color="purple"] {
+  --hl-bg: var(--hl-purple-bg);
+  --hl-line: var(--hl-purple-line);
+}
+
+.markdown-prose mark[data-color="orange"] {
+  --hl-bg: var(--hl-orange-bg);
+  --hl-line: var(--hl-orange-line);
+}
+
 .markdown-prose blockquote {
   margin: 1.15em 0;
   padding: 0.35em 0.9em 0.35em 1.05em;

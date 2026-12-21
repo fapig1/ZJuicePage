@@ -3,7 +3,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { Annotation, Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ImageIcon } from 'lucide-react'
+import { Bold, Eraser, ImageIcon, Italic } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createLivePreviewExtension,
@@ -11,13 +11,79 @@ import {
   inkHighlightStyle,
   setImageMapEffect,
 } from '../lib/cmLivePreview'
-import { computeFormatChange } from '../lib/editorFormatting'
+import {
+  computeFormatChange,
+  computeHighlightChange,
+  getActiveHighlightColor,
+} from '../lib/editorFormatting'
+import { HIGHLIGHT_PALETTE, type HighlightColor, isHighlightColor } from '../lib/highlight'
 import { resolveImageUrlMap } from '../lib/images'
 import { extractMarkdownImageRefs } from '../lib/markdown'
 import { EditorToolbar, type FormatAction } from './EditorToolbar'
 import { TagBar } from './TagBar'
 
 const externalSyncAnnotation = Annotation.define<boolean>()
+const LAST_HIGHLIGHT_COLOR_KEY = 'inkflow_last_highlight_color'
+const BUBBLE_HALF_WIDTH = 148
+const BUBBLE_HEIGHT = 40
+const BUBBLE_GAP = 10
+const BUBBLE_VIEWPORT_MARGIN = 8
+
+interface SelectionBubblePos {
+  top: number
+  left: number
+  placement: 'above' | 'below'
+}
+
+function loadLastHighlightColor(): HighlightColor {
+  try {
+    const raw = window.localStorage.getItem(LAST_HIGHLIGHT_COLOR_KEY)
+    if (raw && isHighlightColor(raw)) return raw
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+  return 'yellow'
+}
+
+function persistLastHighlightColor(color: HighlightColor): void {
+  try {
+    window.localStorage.setItem(LAST_HIGHLIGHT_COLOR_KEY, color)
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+function computeSelectionBubblePos(view: EditorView): SelectionBubblePos | null {
+  const sel = view.state.selection.main
+  if (sel.empty || !view.hasFocus || view.state.readOnly) return null
+
+  const startCoords = view.coordsAtPos(sel.from)
+  const endCoords = view.coordsAtPos(sel.to)
+  if (!startCoords || !endCoords) return null
+
+  const vw = window.innerWidth || 1024
+  const isMultiLine = Math.abs(endCoords.top - startCoords.top) > 4
+  const editorRect = view.contentDOM.getBoundingClientRect()
+  const rawCenterX = isMultiLine
+    ? editorRect.left + editorRect.width / 2
+    : (Math.min(startCoords.left, endCoords.left) +
+        Math.max(startCoords.right, endCoords.right)) /
+      2
+
+  const effectiveHalf = Math.min(BUBBLE_HALF_WIDTH, Math.max(0, vw / 2 - BUBBLE_VIEWPORT_MARGIN))
+  const left = Math.min(
+    Math.max(effectiveHalf + BUBBLE_VIEWPORT_MARGIN, rawCenterX),
+    Math.max(effectiveHalf + BUBBLE_VIEWPORT_MARGIN, vw - effectiveHalf - BUBBLE_VIEWPORT_MARGIN),
+  )
+
+  const topEdge = Math.min(startCoords.top, endCoords.top)
+  const bottomEdge = Math.max(startCoords.bottom, endCoords.bottom)
+  const canPlaceAbove = topEdge - BUBBLE_HEIGHT - BUBBLE_GAP >= BUBBLE_VIEWPORT_MARGIN
+
+  return canPlaceAbove
+    ? { top: topEdge - BUBBLE_GAP, left, placement: 'above' }
+    : { top: bottomEdge + BUBBLE_GAP, left, placement: 'below' }
+}
 
 interface MarkdownEditorProps {
   noteId: string
@@ -138,8 +204,36 @@ export function MarkdownEditor({
   readOnlyRef.current = readOnly
 
   const [isDraggingOver, setIsDraggingOver] = useState(false)
+  const [lastHighlightColor, setLastHighlightColor] = useState<HighlightColor>(
+    loadLastHighlightColor,
+  )
+  const lastHighlightColorRef = useRef<HighlightColor>(lastHighlightColor)
+  lastHighlightColorRef.current = lastHighlightColor
+  const [activeHighlightColor, setActiveHighlightColor] = useState<HighlightColor | null>(null)
+  const [selectionBubble, setSelectionBubble] = useState<SelectionBubblePos | null>(null)
   const dragDepthRef = useRef(0)
   const activeObjectUrlsRef = useRef<string[]>([])
+
+  const syncSelectionUi = useCallback((view: EditorView) => {
+    setActiveHighlightColor(getActiveHighlightColor(view.state))
+    if (readOnlyRef.current) {
+      setSelectionBubble(null)
+      return
+    }
+    const nextPos = computeSelectionBubblePos(view)
+    setSelectionBubble((prev) => {
+      if (!nextPos) return prev === null ? prev : null
+      if (
+        prev &&
+        prev.placement === nextPos.placement &&
+        Math.abs(prev.top - nextPos.top) < 1 &&
+        Math.abs(prev.left - nextPos.left) < 1
+      ) {
+        return prev
+      }
+      return nextPos
+    })
+  }, [])
 
   const insertTokenAtCursor = useCallback((token: string) => {
     const view = viewRef.current
@@ -173,6 +267,23 @@ export function MarkdownEditor({
     view.focus()
   }, [])
 
+  const applyHighlight = useCallback((color: HighlightColor | 'clear') => {
+    const view = viewRef.current
+    if (!view || readOnlyRef.current) return
+
+    if (color !== 'clear') {
+      lastHighlightColorRef.current = color
+      setLastHighlightColor(color)
+      persistLastHighlightColor(color)
+    }
+
+    const tr = computeHighlightChange(view.state, color)
+    if (tr) {
+      view.dispatch(tr)
+    }
+    view.focus()
+  }, [])
+
   const handleImageFiles = useCallback(
     (files: FileList | File[]) => {
       if (readOnlyRef.current) return
@@ -192,6 +303,8 @@ export function MarkdownEditor({
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0
     }
+    setActiveHighlightColor(null)
+    setSelectionBubble(null)
 
     const liveComp = liveCompartmentRef.current
     const readOnlyComp = readOnlyCompartmentRef.current
@@ -229,6 +342,14 @@ export function MarkdownEditor({
             key: 'Mod-k',
             run: () => {
               applyFormat('link')
+              return true
+            },
+          },
+          {
+            key: 'Mod-Shift-h',
+            run: () => {
+              if (readOnlyRef.current) return false
+              applyHighlight(lastHighlightColorRef.current)
               return true
             },
           },
@@ -273,6 +394,9 @@ export function MarkdownEditor({
           ) {
             onContentChangeRef.current(update.state.doc.toString())
           }
+          if (update.docChanged || update.selectionSet || update.focusChanged) {
+            syncSelectionUi(update.view)
+          }
         }),
       ],
     })
@@ -304,6 +428,9 @@ export function MarkdownEditor({
 
   // Instant readOnly toggling (Trash restore/delete)
   useEffect(() => {
+    if (readOnly) {
+      setSelectionBubble(null)
+    }
     const view = viewRef.current
     if (!view) return
     view.dispatch({
@@ -313,6 +440,12 @@ export function MarkdownEditor({
       ]),
     })
   }, [readOnly])
+
+  useEffect(() => {
+    const handleResize = () => setSelectionBubble(null)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
 
   // Sync external doc updates (preview checkbox toggle, cloud sync, etc.)
   useEffect(() => {
@@ -448,13 +581,17 @@ export function MarkdownEditor({
     >
       <EditorToolbar
         disabled={readOnly}
+        activeHighlightColor={activeHighlightColor}
+        lastHighlightColor={lastHighlightColor}
         onFormat={applyFormat}
+        onHighlight={applyHighlight}
         onPickImage={(file) => handleImageFiles([file])}
       />
 
       <div
         ref={scrollContainerRef}
         onScroll={(e) => {
+          setSelectionBubble(null)
           if (!onScrollRatioChange) return
           const target = e.currentTarget
           const maxScroll = target.scrollHeight - target.clientHeight
@@ -502,6 +639,91 @@ export function MarkdownEditor({
           />
         </div>
       </div>
+
+      {!readOnly && selectionBubble && (
+        <div
+          style={{
+            position: 'fixed',
+            top: `${selectionBubble.top}px`,
+            left: `${selectionBubble.left}px`,
+            transform:
+              selectionBubble.placement === 'above'
+                ? 'translate(-50%, -100%)'
+                : 'translate(-50%, 0)',
+            zIndex: 50,
+          }}
+        >
+          <div
+            role="toolbar"
+            aria-label="选区快捷高亮"
+            className={`flex items-center gap-1 px-2 py-1.5 max-w-[calc(100vw-16px)] overflow-x-auto ink-no-scrollbar rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[var(--shadow-soft)] select-none ${
+              selectionBubble.placement === 'above'
+                ? 'ink-popover-up-in'
+                : 'ink-dropdown-in'
+            }`}
+          >
+            <button
+              type="button"
+              title="加粗 (Ctrl/Cmd+B)"
+              aria-label="加粗"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyFormat('bold')}
+              className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+            >
+              <Bold className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="斜体 (Ctrl/Cmd+I)"
+              aria-label="斜体"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyFormat('italic')}
+              className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+            >
+              <Italic className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-px h-4 bg-[var(--border-subtle)] mx-0.5 shrink-0" />
+
+            {HIGHLIGHT_PALETTE.map((item) => {
+              const isActive = activeHighlightColor === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={`${item.label} · ${item.hint}`}
+                  aria-label={`高亮 ${item.label}`}
+                  aria-pressed={isActive}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applyHighlight(item.id)}
+                  style={{ backgroundColor: item.swatch }}
+                  className={`w-4 h-4 mx-0.5 rounded-full transition-transform hover:scale-110 cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'ring-2 ring-offset-2 ring-[var(--text-primary)] ring-offset-[var(--bg-surface)]'
+                      : 'ring-1 ring-black/15'
+                  }`}
+                />
+              )
+            })}
+
+            {activeHighlightColor && (
+              <>
+                <div className="w-px h-4 bg-[var(--border-subtle)] mx-0.5 shrink-0" />
+                <button
+                  type="button"
+                  title="清除高亮"
+                  aria-label="清除高亮"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applyHighlight('clear')}
+                  className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+                >
+                  <Eraser className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {isDraggingOver && (
         <div className="absolute inset-3 z-20 rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-app)]/90 backdrop-blur-xs flex flex-col items-center justify-center gap-2 pointer-events-none ink-fade-in">

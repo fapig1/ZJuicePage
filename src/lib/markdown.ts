@@ -1,6 +1,12 @@
 import DOMPurify from 'dompurify'
-import { Marked, Renderer, type TokenizerAndRendererExtension } from 'marked'
+import { Marked, Renderer, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import type { HeadingItem } from '../types/note'
+import {
+  findHighlightRanges,
+  findNextEqualsHighlightStart,
+  isHighlightColor,
+  scanEqualsHighlightAt,
+} from './highlight'
 import {
   type TextRange,
   findMathRanges,
@@ -46,6 +52,19 @@ export function ensureDomPurifyHooks(): void {
       if (src && !ALLOWED_URI_REGEXP.test(src)) {
         el.removeAttribute('src')
       }
+    }
+    if (el.tagName === 'MARK') {
+      const rawColor = el.getAttribute('data-color')
+      if (rawColor !== null) {
+        const normalized = rawColor.trim().toLowerCase()
+        if (isHighlightColor(normalized)) {
+          el.setAttribute('data-color', normalized)
+        } else {
+          el.removeAttribute('data-color')
+        }
+      }
+    } else if (el.hasAttribute('data-color')) {
+      el.removeAttribute('data-color')
     }
   })
 }
@@ -143,8 +162,35 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
     },
   }
 
+  const highlightExtension: TokenizerAndRendererExtension = {
+    name: 'inkHighlight',
+    level: 'inline',
+    start(src: string) {
+      const idx = findNextEqualsHighlightStart(src)
+      return idx >= 0 ? idx : undefined
+    },
+    tokenizer(src: string) {
+      if (src.charCodeAt(0) !== 61 /* = */) return undefined
+      const match = scanEqualsHighlightAt(src, 0)
+      if (!match) return undefined
+      const raw = src.slice(match.from, match.to)
+      const inner = src.slice(match.innerFrom, match.innerTo)
+      return {
+        type: 'inkHighlight',
+        raw,
+        tokens: this.lexer.inlineTokens(inner),
+      }
+    },
+    renderer(token) {
+      const tokens = (token as { tokens?: Tokens.Generic[] }).tokens || []
+      return `<mark data-color="yellow">${this.parser.parseInline(tokens)}</mark>`
+    },
+  }
+
   const markedInstance = new Marked({ gfm: true, breaks: true })
-  markedInstance.use({ extensions: [mathBlockExtension, mathInlineExtension] })
+  markedInstance.use({
+    extensions: [mathBlockExtension, mathInlineExtension, highlightExtension],
+  })
 
   const renderer = new Renderer()
   const renderTable = renderer.table.bind(renderer)
@@ -172,7 +218,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
 
   const sanitized = DOMPurify.sanitize(rawHtml, {
     ALLOWED_URI_REGEXP,
-    ADD_ATTR: ['data-checkbox-index', 'target', 'rel', 'data-ink-math-slot'],
+    ADD_ATTR: ['data-checkbox-index', 'target', 'rel', 'data-ink-math-slot', 'data-color'],
     ADD_URI_SAFE_ATTR: ['start'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],
     FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus'],
@@ -428,9 +474,40 @@ export function extractTags(content: string): string[] {
   return Array.from(tags)
 }
 
+function stripHighlightDelimiters(text: string): string {
+  let current = text
+  for (let pass = 0; pass < 4; pass += 1) {
+    const excluded = collectInlineCodeAndUrlRanges(current)
+    const matches = findHighlightRanges(current, excluded)
+    if (matches.length === 0) break
+    let out = ''
+    let last = 0
+    for (const m of matches) {
+      out += current.slice(last, m.from)
+      out += current.slice(m.innerFrom, m.innerTo)
+      last = m.to
+    }
+    out += current.slice(last)
+    current = out
+  }
+
+  // Strip any remaining multi-line or invalid <mark ...> / </mark> tags outside inline code/URLs
+  const excluded = collectInlineCodeAndUrlRanges(current)
+  let out = ''
+  let last = 0
+  for (const r of excluded) {
+    out += current.slice(last, r.from).replace(/<\/?mark(?:\s+[^>]*)?>/gi, '')
+    out += current.slice(r.from, r.to)
+    last = r.to
+  }
+  out += current.slice(last).replace(/<\/?mark(?:\s+[^>]*)?>/gi, '')
+  return out
+}
+
 export function extractExcerpt(content: string, maxLen = 110): string {
   const withoutFences = stripFencedCodeBlocks(content)
-  const withoutMathDelims = replaceMathRanges(withoutFences, (tex) => tex.trim())
+  const withoutHighlights = stripHighlightDelimiters(withoutFences)
+  const withoutMathDelims = replaceMathRanges(withoutHighlights, (tex) => tex.trim())
   const plain = withoutMathDelims
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '[图片]')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')

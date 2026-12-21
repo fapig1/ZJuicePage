@@ -26,6 +26,18 @@
   --blockquote-border: #c4503b;
   --shadow-soft: 0 10px 32px rgba(35, 34, 31, 0.08);
   --shadow-card: 0 2px 8px rgba(35, 34, 31, 0.045);
+  --hl-yellow-bg: rgba(245, 210, 78, 0.42);
+  --hl-yellow-line: rgba(217, 169, 22, 0.62);
+  --hl-red-bg: rgba(242, 139, 130, 0.36);
+  --hl-red-line: rgba(214, 88, 76, 0.56);
+  --hl-blue-bg: rgba(124, 183, 248, 0.36);
+  --hl-blue-line: rgba(66, 135, 219, 0.56);
+  --hl-green-bg: rgba(123, 216, 159, 0.38);
+  --hl-green-line: rgba(54, 164, 98, 0.56);
+  --hl-purple-bg: rgba(185, 150, 246, 0.36);
+  --hl-purple-line: rgba(132, 92, 209, 0.56);
+  --hl-orange-bg: rgba(247, 178, 103, 0.4);
+  --hl-orange-line: rgba(217, 126, 38, 0.58);
 }
 
 [data-theme="clean"] {
@@ -50,6 +62,18 @@
   --blockquote-border: #2563eb;
   --shadow-soft: 0 10px 32px rgba(15, 23, 42, 0.07);
   --shadow-card: 0 2px 8px rgba(15, 23, 42, 0.05);
+  --hl-yellow-bg: rgba(250, 216, 76, 0.42);
+  --hl-yellow-line: rgba(212, 166, 15, 0.58);
+  --hl-red-bg: rgba(244, 137, 128, 0.34);
+  --hl-red-line: rgba(214, 84, 73, 0.54);
+  --hl-blue-bg: rgba(116, 178, 250, 0.34);
+  --hl-blue-line: rgba(54, 126, 224, 0.54);
+  --hl-green-bg: rgba(110, 212, 150, 0.35);
+  --hl-green-line: rgba(45, 158, 92, 0.54);
+  --hl-purple-bg: rgba(182, 146, 246, 0.33);
+  --hl-purple-line: rgba(126, 86, 206, 0.54);
+  --hl-orange-bg: rgba(248, 176, 98, 0.37);
+  --hl-orange-line: rgba(215, 120, 32, 0.56);
 }
 
 [data-theme="nord"] {
@@ -74,6 +98,18 @@
   --blockquote-border: #81a1c1;
   --shadow-soft: 0 14px 40px rgba(15, 18, 24, 0.45);
   --shadow-card: 0 2px 10px rgba(15, 18, 24, 0.28);
+  --hl-yellow-bg: rgba(235, 203, 139, 0.28);
+  --hl-yellow-line: rgba(235, 203, 139, 0.58);
+  --hl-red-bg: rgba(191, 97, 106, 0.32);
+  --hl-red-line: rgba(208, 114, 122, 0.62);
+  --hl-blue-bg: rgba(129, 161, 193, 0.32);
+  --hl-blue-line: rgba(136, 192, 208, 0.62);
+  --hl-green-bg: rgba(163, 190, 140, 0.28);
+  --hl-green-line: rgba(163, 190, 140, 0.58);
+  --hl-purple-bg: rgba(180, 142, 173, 0.3);
+  --hl-purple-line: rgba(188, 152, 182, 0.6);
+  --hl-orange-bg: rgba(208, 135, 112, 0.3);
+  --hl-orange-line: rgba(216, 146, 122, 0.6);
 }
 
 [data-theme="dark"] {
@@ -98,6 +134,18 @@
   --blockquote-border: #da702c;
   --shadow-soft: 0 14px 40px rgba(0, 0, 0, 0.55);
   --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --hl-yellow-bg: rgba(218, 182, 58, 0.28);
+  --hl-yellow-line: rgba(224, 190, 74, 0.56);
+  --hl-red-bg: rgba(214, 96, 86, 0.3);
+  --hl-red-line: rgba(224, 112, 102, 0.58);
+  --hl-blue-bg: rgba(88, 156, 224, 0.28);
+  --hl-blue-line: rgba(108, 170, 232, 0.58);
+  --hl-green-bg: rgba(102, 184, 124, 0.27);
+  --hl-green-line: rgba(118, 196, 138, 0.56);
+  --hl-purple-bg: rgba(158, 120, 224, 0.29);
+  --hl-purple-line: rgba(174, 138, 234, 0.58);
+  --hl-orange-bg: rgba(222, 142, 64, 0.29);
+  --hl-orange-line: rgba(232, 156, 82, 0.58);
 }
 
 :root {
@@ -389,6 +437,62 @@ body,
 .ink-cm-host .cm-md-strike {
   text-decoration: line-through;
   color: var(--text-muted);
+}
+
+/* Multi-color Mildliner highlights (zero vertical margin to keep CM6 heightMap exact) */
+.ink-cm-host .cm-md-hl {
+  --hl-bg: var(--hl-yellow-bg);
+  --hl-line: var(--hl-yellow-line);
+  color: inherit;
+  background: linear-gradient(
+    180deg,
+    transparent 10%,
+    var(--hl-bg) 14%,
+    var(--hl-bg) 94%,
+    transparent 98%
+  );
+  border-bottom: 1.5px solid var(--hl-line);
+  border-radius: 3px 4px 3px 3px;
+  padding: 0.04em 0.22em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.ink-cm-host .cm-md-hl-yellow {
+  --hl-bg: var(--hl-yellow-bg);
+  --hl-line: var(--hl-yellow-line);
+}
+
+.ink-cm-host .cm-md-hl-red {
+  --hl-bg: var(--hl-red-bg);
+  --hl-line: var(--hl-red-line);
+}
+
+.ink-cm-host .cm-md-hl-blue {
+  --hl-bg: var(--hl-blue-bg);
+  --hl-line: var(--hl-blue-line);
+}
+
+.ink-cm-host .cm-md-hl-green {
+  --hl-bg: var(--hl-green-bg);
+  --hl-line: var(--hl-green-line);
+}
+
+.ink-cm-host .cm-md-hl-purple {
+  --hl-bg: var(--hl-purple-bg);
+  --hl-line: var(--hl-purple-line);
+}
+
+.ink-cm-host .cm-md-hl-orange {
+  --hl-bg: var(--hl-orange-bg);
+  --hl-line: var(--hl-orange-line);
+}
+
+.ink-cm-host .cm-md-hl-delim {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--text-muted);
+  opacity: 0.8;
 }
 
 .ink-cm-host .cm-md-inline-code {

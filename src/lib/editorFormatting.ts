@@ -1,5 +1,6 @@
 import type { EditorState } from '@codemirror/state'
 import type { FormatAction } from '../components/EditorToolbar'
+import { type HighlightColor, type HighlightMatch, findHighlightRanges } from './highlight'
 import { isEscaped, scanInlineMathAt } from './math'
 
 export interface FormatTransactionSpec {
@@ -1009,5 +1010,183 @@ export function computeFormatChange(
   return {
     changes: { from: sel.from, to: sel.to, insert: snippet },
     selection: { anchor: urlStart, head: urlStart + 8 },
+  }
+}
+
+function buildHighlightWrapper(
+  color: HighlightColor,
+  innerText: string,
+): { prefix: string; suffix: string } {
+  if (
+    color === 'yellow' &&
+    !innerText.startsWith('=') &&
+    !innerText.endsWith('=') &&
+    !innerText.includes('\n')
+  ) {
+    return { prefix: '==', suffix: '==' }
+  }
+  return { prefix: `<mark data-color="${color}">`, suffix: '</mark>' }
+}
+
+function findTargetHighlightMatch(
+  lineText: string,
+  startInLine: number,
+  endInLine: number,
+  isEmpty: boolean,
+): HighlightMatch | null {
+  const matches = findHighlightRanges(lineText)
+  if (isEmpty) {
+    return matches.find((m) => m.from < startInLine && startInLine < m.to) ?? null
+  }
+  return matches.find((m) => m.from <= startInLine && endInLine <= m.to) ?? null
+}
+
+/**
+ * Returns the highlight color enclosing/covering the current main selection on a single line,
+ * or `null` if no single balanced highlight span encloses it.
+ */
+export function getActiveHighlightColor(state: EditorState): HighlightColor | null {
+  const sel = state.selection.main
+  const lineStart = state.doc.lineAt(sel.from)
+  const lineEnd = state.doc.lineAt(sel.to)
+  if (lineStart.number !== lineEnd.number) return null
+
+  const match = findTargetHighlightMatch(
+    lineStart.text,
+    sel.from - lineStart.from,
+    sel.to - lineStart.from,
+    sel.empty,
+  )
+  return match?.color ?? null
+}
+
+/**
+ * Reversible highlight toggle and in-place color-switch state machine.
+ * Uses `==...==` for yellow (unless inner edges start/end with `=`) and
+ * `<mark data-color="...">...</mark>` for all other colors without nesting.
+ */
+export function computeHighlightChange(
+  state: EditorState,
+  color: HighlightColor | 'clear',
+): FormatTransactionSpec | null {
+  if (state.readOnly) return null
+
+  const sel = state.selection.main
+  const isReversed = sel.anchor > sel.head
+  const lineStart = state.doc.lineAt(sel.from)
+  const lineEnd = state.doc.lineAt(sel.to)
+  const isSingleLine = lineStart.number === lineEnd.number
+
+  if (!isSingleLine) {
+    if (color === 'clear') return null
+    const selected = state.doc.sliceString(sel.from, sel.to)
+    const { prefix, suffix } = buildHighlightWrapper(color, selected)
+    const newCoreFrom = sel.from + prefix.length
+    const newCoreTo = newCoreFrom + selected.length
+    return {
+      changes: { from: sel.from, to: sel.to, insert: `${prefix}${selected}${suffix}` },
+      selection: isReversed
+        ? { anchor: newCoreTo, head: newCoreFrom }
+        : { anchor: newCoreFrom, head: newCoreTo },
+    }
+  }
+
+  const line = lineStart
+  const lineText = line.text
+  const startInLine = sel.from - line.from
+  const endInLine = sel.to - line.from
+  const existing = findTargetHighlightMatch(lineText, startInLine, endInLine, sel.empty)
+
+  if (existing) {
+    const core = lineText.slice(existing.innerFrom, existing.innerTo)
+    const unwrap = color === 'clear' || color === existing.color
+
+    if (unwrap) {
+      if (sel.empty) {
+        const cursorInCore = Math.min(Math.max(0, startInLine - existing.innerFrom), core.length)
+        const nextCursor = line.from + existing.from + cursorInCore
+        return {
+          changes: {
+            from: line.from + existing.from,
+            to: line.from + existing.to,
+            insert: core,
+          },
+          selection: { anchor: nextCursor, head: nextCursor },
+        }
+      }
+
+      const newCoreFrom = line.from + existing.from
+      const newCoreTo = newCoreFrom + core.length
+      return {
+        changes: {
+          from: line.from + existing.from,
+          to: line.from + existing.to,
+          insert: core,
+        },
+        selection: isReversed
+          ? { anchor: newCoreTo, head: newCoreFrom }
+          : { anchor: newCoreFrom, head: newCoreTo },
+      }
+    }
+
+    const { prefix, suffix } = buildHighlightWrapper(color, core)
+    if (sel.empty) {
+      const cursorInCore = Math.min(Math.max(0, startInLine - existing.innerFrom), core.length)
+      const nextCursor = line.from + existing.from + prefix.length + cursorInCore
+      return {
+        changes: {
+          from: line.from + existing.from,
+          to: line.from + existing.to,
+          insert: `${prefix}${core}${suffix}`,
+        },
+        selection: { anchor: nextCursor, head: nextCursor },
+      }
+    }
+
+    const newCoreFrom = line.from + existing.from + prefix.length
+    const newCoreTo = newCoreFrom + core.length
+    return {
+      changes: {
+        from: line.from + existing.from,
+        to: line.from + existing.to,
+        insert: `${prefix}${core}${suffix}`,
+      },
+      selection: isReversed
+        ? { anchor: newCoreTo, head: newCoreFrom }
+        : { anchor: newCoreFrom, head: newCoreTo },
+    }
+  }
+
+  if (color === 'clear') return null
+
+  if (sel.empty) {
+    const placeholder = '高亮文本'
+    const { prefix, suffix } = buildHighlightWrapper(color, placeholder)
+    return {
+      changes: {
+        from: sel.from,
+        to: sel.to,
+        insert: `${prefix}${placeholder}${suffix}`,
+      },
+      selection: {
+        anchor: sel.from + prefix.length,
+        head: sel.from + prefix.length + placeholder.length,
+      },
+    }
+  }
+
+  const selected = lineText.slice(startInLine, endInLine)
+  const { prefix, suffix } = buildHighlightWrapper(color, selected)
+  const newCoreFrom = sel.from + prefix.length
+  const newCoreTo = newCoreFrom + selected.length
+  return {
+    changes: {
+      from: sel.from,
+      to: sel.to,
+      insert: `${prefix}${selected}${suffix}`,
+    },
+    selection: isReversed
+      ? { anchor: newCoreTo, head: newCoreFrom }
+      : { anchor: newCoreFrom, head: newCoreTo },
   }
 }
