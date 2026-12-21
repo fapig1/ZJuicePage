@@ -9,6 +9,8 @@ import {
   Italic,
   Link as LinkIcon,
   Quote,
+  Sigma,
+  SquareSigma,
 } from 'lucide-react'
 import { useRef } from 'react'
 
@@ -20,6 +22,8 @@ export type FormatAction =
   | 'quote'
   | 'code'
   | 'codeblock'
+  | 'math'
+  | 'mathblock'
   | 'task'
   | 'link'
 
@@ -48,6 +52,8 @@ export function EditorToolbar({
     { action: 'quote', title: '引用块', icon: <Quote className="w-3.5 h-3.5" /> },
     { action: 'code', title: '行内代码', icon: <Code className="w-3.5 h-3.5" /> },
     { action: 'codeblock', title: '代码块', icon: <FileCode2 className="w-3.5 h-3.5" /> },
+    { action: 'math', title: '行内公式 ($...$)', icon: <Sigma className="w-3.5 h-3.5" /> },
+    { action: 'mathblock', title: '公式块 ($$...$$)', icon: <SquareSigma className="w-3.5 h-3.5" /> },
     { action: 'task', title: '任务清单', icon: <CheckSquare className="w-3.5 h-3.5" /> },
     { action: 'link', title: '插入链接 (Ctrl/Cmd+K)', icon: <LinkIcon className="w-3.5 h-3.5" /> },
   ]

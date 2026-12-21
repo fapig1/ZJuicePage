@@ -9,6 +9,12 @@ import {
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { renderMarkdown } from './markdown'
+import {
+  type MathMatch,
+  type TextRange,
+  findMathRanges,
+  renderKatexHtml,
+} from './math'
 
 export const setImageMapEffect = StateEffect.define<Map<string, string>>()
 
@@ -296,6 +302,102 @@ class RenderedTableWidget extends WidgetType {
   }
 }
 
+class InlineMathWidget extends WidgetType {
+  constructor(
+    private readonly tex: string,
+    private readonly from: number,
+    private readonly delimLen: 1 | 2,
+    private readonly displayMode: boolean,
+  ) {
+    super()
+  }
+
+  eq(other: InlineMathWidget): boolean {
+    return (
+      other.tex === this.tex &&
+      other.from === this.from &&
+      other.delimLen === this.delimLen &&
+      other.displayMode === this.displayMode
+    )
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'cm-md-math-inline'
+    span.title = '点击编辑公式'
+    span.innerHTML = renderKatexHtml(this.tex, this.displayMode)
+    span.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      view.dispatch({
+        selection: { anchor: this.from + this.delimLen },
+        scrollIntoView: true,
+      })
+      view.focus()
+    })
+    return span
+  }
+}
+
+class BlockMathWidget extends WidgetType {
+  constructor(
+    private readonly tex: string,
+    private readonly editPos: number,
+    private readonly isPreview: boolean,
+  ) {
+    super()
+  }
+
+  eq(other: BlockMathWidget): boolean {
+    return (
+      other.tex === this.tex &&
+      other.editPos === this.editPos &&
+      other.isPreview === this.isPreview
+    )
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const div = document.createElement('div')
+    div.className = this.isPreview ? 'cm-md-math-block-preview' : 'cm-md-math-block'
+    div.title = '点击编辑公式'
+    div.innerHTML = renderKatexHtml(this.tex, true)
+    div.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      view.dispatch({
+        selection: { anchor: this.editPos },
+        scrollIntoView: true,
+      })
+      view.focus()
+    })
+    return div
+  }
+}
+
+function overlapsAnyMathRange(from: number, to: number, mathRanges: MathMatch[]): boolean {
+  for (const r of mathRanges) {
+    if (from < r.to && to > r.from) return true
+  }
+  return false
+}
+
+function conflictsWithMath(
+  from: number,
+  to: number,
+  innerFrom: number,
+  innerTo: number,
+  mathRanges: MathMatch[],
+): boolean {
+  for (const r of mathRanges) {
+    if (from < r.to && to > r.from) {
+      if (r.isBlock || r.from < innerFrom || r.to > innerTo) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 function buildLiveDecorations(state: EditorState): DecorationSet {
   const decos: Range<Decoration>[] = []
   const imageMap = state.field(imageMapField, false) || new Map<string, string>()
@@ -306,6 +408,95 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
     }
   }
 
+  // Pass 1: collect excluded AST ranges before matching LaTeX formulas
+  const excludedRanges: TextRange[] = []
+  syntaxTree(state).iterate({
+    enter(node) {
+      const { from, to, name } = node
+      if (
+        name === 'FencedCode' ||
+        name === 'CodeBlock' ||
+        name === 'InlineCode' ||
+        name === 'URL'
+      ) {
+        excludedRanges.push({ from, to })
+        return false
+      }
+      if (name === 'Table' && !selectionTouchesLines(state, from, to)) {
+        excludedRanges.push({ from, to })
+        return false
+      }
+    },
+  })
+
+  const mathRanges = findMathRanges(state.doc.toString(), excludedRanges)
+
+  // Pass 2: math decorations
+  for (const match of mathRanges) {
+    if (!match.isBlock) {
+      if (!selectionTouchesRange(state, match.from, match.to)) {
+        decos.push(
+          Decoration.replace({
+            widget: new InlineMathWidget(
+              match.tex,
+              match.from,
+              match.delimLen,
+              match.displayMode,
+            ),
+          }).range(match.from, match.to),
+        )
+      } else {
+        const innerFrom = match.from + match.delimLen
+        const innerTo = match.to - match.delimLen
+        decos.push(
+          Decoration.mark({ class: 'cm-md-math-delim' }).range(match.from, innerFrom),
+        )
+        if (innerFrom < innerTo) {
+          decos.push(
+            Decoration.mark({ class: 'cm-md-math-source' }).range(innerFrom, innerTo),
+          )
+        }
+        decos.push(
+          Decoration.mark({ class: 'cm-md-math-delim' }).range(innerTo, match.to),
+        )
+      }
+    } else {
+      const startLine = state.doc.lineAt(match.from)
+      const endLine = state.doc.lineAt(match.to)
+      const editPos =
+        endLine.number > startLine.number
+          ? state.doc.line(startLine.number + 1).from
+          : match.from +
+            Math.max(0, state.doc.sliceString(match.from, match.to).indexOf('$$')) +
+            2
+
+      if (!selectionTouchesLines(state, match.from, match.to)) {
+        decos.push(
+          Decoration.replace({
+            widget: new BlockMathWidget(match.tex, editPos, false),
+            block: true,
+          }).range(match.from, match.to),
+        )
+      } else {
+        for (let ln = startLine.number; ln <= endLine.number; ln += 1) {
+          const lineObj = state.doc.line(ln)
+          const classes = ['cm-md-math-block-source']
+          if (ln === startLine.number) classes.push('cm-md-math-block-source-start')
+          if (ln === endLine.number) classes.push('cm-md-math-block-source-end')
+          decos.push(Decoration.line({ class: classes.join(' ') }).range(lineObj.from))
+        }
+        decos.push(
+          Decoration.widget({
+            widget: new BlockMathWidget(match.tex, editPos, true),
+            side: 1,
+            block: true,
+          }).range(endLine.to),
+        )
+      }
+    }
+  }
+
+  // Pass 3: Markdown syntax decorations (skipping ranges overlapping math)
   syntaxTree(state).iterate({
     enter(node) {
       const { from, to, name } = node
@@ -319,6 +510,9 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
         name === 'ATXHeading5' ||
         name === 'ATXHeading6'
       ) {
+        if (overlapsAnyMathRange(from, to, mathRanges.filter((m) => m.isBlock))) {
+          return false
+        }
         const level = Number(name.slice(-1))
         const line = state.doc.lineAt(from)
         decos.push(Decoration.line({ class: `cm-md-h${level}` }).range(line.from))
@@ -326,6 +520,7 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
       }
 
       if (name === 'HeaderMark') {
+        if (overlapsAnyMathRange(from, to, mathRanges)) return false
         const line = state.doc.lineAt(from)
         if (!selectionTouchesLines(state, line.from, line.to)) {
           const after = state.doc.sliceString(to, to + 1)
@@ -337,20 +532,32 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // Inline formatting
       if (name === 'StrongEmphasis') {
+        const text = state.doc.sliceString(from, to)
+        const markerLen = text.startsWith('**') || text.startsWith('__') ? 2 : 0
+        if (
+          markerLen > 0 && to - from > markerLen * 2
+            ? conflictsWithMath(from, to, from + markerLen, to - markerLen, mathRanges)
+            : overlapsAnyMathRange(from, to, mathRanges)
+        ) {
+          return
+        }
         decos.push(Decoration.mark({ class: 'cm-md-strong' }).range(from, to))
         const active = selectionTouchesRange(state, from, to)
-        if (!active) {
-          const text = state.doc.sliceString(from, to)
-          const markerLen = text.startsWith('**') || text.startsWith('__') ? 2 : 0
-          if (markerLen > 0 && to - from > markerLen * 2) {
-            pushHidden(from, from + markerLen)
-            pushHidden(to - markerLen, to)
-          }
+        if (!active && markerLen > 0 && to - from > markerLen * 2) {
+          pushHidden(from, from + markerLen)
+          pushHidden(to - markerLen, to)
         }
         return
       }
 
       if (name === 'Emphasis') {
+        if (
+          to - from > 2
+            ? conflictsWithMath(from, to, from + 1, to - 1, mathRanges)
+            : overlapsAnyMathRange(from, to, mathRanges)
+        ) {
+          return
+        }
         decos.push(Decoration.mark({ class: 'cm-md-em' }).range(from, to))
         const active = selectionTouchesRange(state, from, to)
         if (!active && to - from > 2) {
@@ -361,6 +568,13 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
       }
 
       if (name === 'Strikethrough') {
+        if (
+          to - from > 4
+            ? conflictsWithMath(from, to, from + 2, to - 2, mathRanges)
+            : overlapsAnyMathRange(from, to, mathRanges)
+        ) {
+          return
+        }
         decos.push(Decoration.mark({ class: 'cm-md-strike' }).range(from, to))
         const active = selectionTouchesRange(state, from, to)
         if (!active && to - from > 4) {
@@ -400,6 +614,7 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
       }
 
       if (name === 'QuoteMark') {
+        if (overlapsAnyMathRange(from, to, mathRanges)) return false
         const line = state.doc.lineAt(from)
         if (!selectionTouchesLines(state, line.from, line.to)) {
           const after = state.doc.sliceString(to, to + 1)
@@ -411,6 +626,7 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // Horizontal Rule
       if (name === 'HorizontalRule') {
+        if (overlapsAnyMathRange(from, to, mathRanges)) return false
         const line = state.doc.lineAt(from)
         if (!selectionTouchesLines(state, line.from, line.to)) {
           decos.push(Decoration.replace({ widget: new HrWidget() }).range(from, to))
@@ -420,6 +636,7 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // Task list checkbox
       if (name === 'TaskMarker') {
+        if (overlapsAnyMathRange(from, to, mathRanges)) return false
         const line = state.doc.lineAt(from)
         const markerText = state.doc.sliceString(from, to)
         const checked = /^\[[xX]\]$/.test(markerText)
@@ -465,6 +682,7 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // Unordered bullet mark (non-task)
       if (name === 'ListMark') {
+        if (overlapsAnyMathRange(from, to, mathRanges)) return false
         const line = state.doc.lineAt(from)
         if (!selectionTouchesLines(state, line.from, line.to)) {
           const markText = state.doc.sliceString(from, to)
@@ -519,6 +737,7 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
       // Image: Typora inline rendering
       if (name === 'Image') {
+        if (overlapsAnyMathRange(from, to, mathRanges)) return false
         const raw = state.doc.sliceString(from, to)
         const match = raw.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/)
         if (!match) return false
@@ -573,11 +792,13 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
         const href = match[2]
         const labelFrom = from + 1
         const labelTo = labelFrom + label.length
+        if (conflictsWithMath(from, to, labelFrom, labelTo, mathRanges)) return false
         const isSafeHref = /^(?:https?:\/\/|mailto:|#)/i.test(href)
 
         decos.push(
           Decoration.mark({
             class: 'cm-md-link',
+            inclusive: true,
             attributes: isSafeHref ? { 'data-href': href, title: `${href} (点击打开)` } : {},
           }).range(labelFrom, labelTo),
         )

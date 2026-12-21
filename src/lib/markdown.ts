@@ -1,6 +1,15 @@
 import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import { Marked, Renderer, type TokenizerAndRendererExtension } from 'marked'
 import type { HeadingItem } from '../types/note'
+import {
+  type TextRange,
+  findMathRanges,
+  findNextBlockMathStart,
+  findNextInlineMathStart,
+  matchBlockMathAt,
+  renderKatexHtml,
+  scanInlineMathAt,
+} from './math'
 
 const ALLOWED_URI_REGEXP =
   /^(?:(?:https?|mailto|tel|blob):|data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,|\/(?!\/)|#)/i
@@ -43,6 +52,19 @@ export function ensureDomPurifyHooks(): void {
 
 ensureDomPurifyHooks()
 
+interface MathSlotEntry {
+  tex: string
+  displayMode: boolean
+  isBlock: boolean
+}
+
+function createMathNonce(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID().replace(/-/g, '')
+  }
+  return `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`
+}
+
 export interface RenderMarkdownOptions {
   interactiveCheckboxes?: boolean
 }
@@ -50,7 +72,81 @@ export interface RenderMarkdownOptions {
 export function renderMarkdown(markdown: string, options: RenderMarkdownOptions = {}): string {
   const { interactiveCheckboxes = false } = options
   let checkboxIndex = 0
-  const renderer = new marked.Renderer()
+  const nonce = createMathNonce()
+  const mathSlots = new Map<string, MathSlotEntry>()
+  const abortedCurrencySuffixes = new Set<string>()
+
+  const registerSlot = (entry: MathSlotEntry): string => {
+    const key = `${nonce}-${mathSlots.size}`
+    mathSlots.set(key, entry)
+    return key
+  }
+
+  const mathBlockExtension: TokenizerAndRendererExtension = {
+    name: 'inkMathBlock',
+    level: 'block',
+    start(src: string) {
+      const idx = findNextBlockMathStart(src)
+      return idx >= 0 ? idx : undefined
+    },
+    tokenizer(src: string) {
+      const match = matchBlockMathAt(src, 0, { allowBlockquote: false })
+      if (!match) return undefined
+      return {
+        type: 'inkMathBlock',
+        raw: src.slice(0, match.rawEnd),
+        tex: match.tex,
+      }
+    },
+    renderer(token) {
+      const key = registerSlot({
+        tex: String((token as { tex?: string }).tex ?? ''),
+        displayMode: true,
+        isBlock: true,
+      })
+      return `<div data-ink-math-slot="${key}"></div>\n`
+    },
+  }
+
+  const mathInlineExtension: TokenizerAndRendererExtension = {
+    name: 'inkMathInline',
+    level: 'inline',
+    start(src: string) {
+      const idx = findNextInlineMathStart(src, abortedCurrencySuffixes)
+      return idx >= 0 ? idx : undefined
+    },
+    tokenizer(src: string) {
+      if (src.charCodeAt(0) !== 36 /* $ */) return undefined
+      if (abortedCurrencySuffixes.has(src)) return undefined
+      const scan = scanInlineMathAt(src, 0)
+      if (!scan.match) {
+        if (scan.currencyAt !== undefined) {
+          abortedCurrencySuffixes.add(src.slice(scan.currencyAt))
+        }
+        return undefined
+      }
+      return {
+        type: 'inkMathInline',
+        raw: src.slice(scan.match.from, scan.match.to),
+        tex: scan.match.tex,
+        displayMode: scan.match.displayMode,
+      }
+    },
+    renderer(token) {
+      const t = token as { tex?: string; displayMode?: boolean }
+      const key = registerSlot({
+        tex: String(t.tex ?? ''),
+        displayMode: Boolean(t.displayMode),
+        isBlock: false,
+      })
+      return `<span data-ink-math-slot="${key}"></span>`
+    },
+  }
+
+  const markedInstance = new Marked({ gfm: true, breaks: true })
+  markedInstance.use({ extensions: [mathBlockExtension, mathInlineExtension] })
+
+  const renderer = new Renderer()
   const renderTable = renderer.table.bind(renderer)
 
   renderer.table = function (token) {
@@ -69,20 +165,42 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
     return `<input type="checkbox"${checkedAttr} disabled="" /> `
   }
 
-  const rawHtml = marked.parse(markdown || '', {
-    gfm: true,
-    breaks: true,
+  const rawHtml = markedInstance.parse(markdown || '', {
     async: false,
     renderer,
   }) as string
 
-  return DOMPurify.sanitize(rawHtml, {
+  const sanitized = DOMPurify.sanitize(rawHtml, {
     ALLOWED_URI_REGEXP,
-    ADD_ATTR: ['data-checkbox-index', 'target', 'rel'],
+    ADD_ATTR: ['data-checkbox-index', 'target', 'rel', 'data-ink-math-slot'],
     ADD_URI_SAFE_ATTR: ['start'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],
     FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus'],
   })
+
+  // Strip any forged or unmatched data-ink-math-slot attributes before inserting KaTeX HTML
+  const cleaned = sanitized.replace(/\sdata-ink-math-slot="([^"]*)"/g, (full, key: string) => {
+    return mathSlots.has(key) ? full : ''
+  })
+
+  if (mathSlots.size === 0) {
+    return cleaned
+  }
+
+  return cleaned.replace(
+    /<(div|span) data-ink-math-slot="([^"]+)"><\/\1>/g,
+    (full, tag: string, key: string) => {
+      const entry = mathSlots.get(key)
+      if (!entry) return full
+      if (entry.isBlock && tag === 'div') {
+        return `<div class="ink-math-block">${renderKatexHtml(entry.tex, true)}</div>`
+      }
+      if (!entry.isBlock && tag === 'span') {
+        return `<span class="ink-math-inline">${renderKatexHtml(entry.tex, entry.displayMode)}</span>`
+      }
+      return full
+    },
+  )
 }
 
 interface FenceState {
@@ -109,13 +227,101 @@ function isFenceClose(line: string, fence: FenceState): boolean {
   return seq[0] === fence.char && seq.length >= fence.length
 }
 
+function collectBlockMathLineIndices(markdown: string): Set<number> {
+  const lines = markdown.split('\n')
+  const excludedRanges: TextRange[] = []
+  let fence: FenceState | null = null
+  let offset = 0
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    const strippedForFence = line.replace(/^(?:\s*>\s?)+/, '')
+    const lineEnd = offset + line.length
+
+    if (fence) {
+      excludedRanges.push({ from: offset, to: lineEnd })
+      if (isFenceClose(strippedForFence, fence)) {
+        fence = null
+      }
+    } else {
+      const openFence = parseFenceOpen(strippedForFence)
+      if (openFence) {
+        fence = openFence
+        excludedRanges.push({ from: offset, to: lineEnd })
+      }
+    }
+
+    offset = lineEnd + 1
+  }
+
+  const mathRanges = findMathRanges(markdown, excludedRanges)
+  const blockMathLines = new Set<number>()
+  const lineStarts: number[] = []
+  let pos = 0
+  for (const line of lines) {
+    lineStarts.push(pos)
+    pos += line.length + 1
+  }
+
+  const lineIndexAt = (index: number): number => {
+    let lo = 0
+    let hi = lineStarts.length - 1
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      if (lineStarts[mid] <= index) {
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    return Math.max(0, hi)
+  }
+
+  for (const m of mathRanges) {
+    if (!m.isBlock) continue
+    const startLn = lineIndexAt(m.from)
+    const endLn = lineIndexAt(m.to)
+    for (let ln = startLn; ln <= endLn; ln += 1) {
+      blockMathLines.add(ln)
+    }
+  }
+
+  return blockMathLines
+}
+
+function collectInlineCodeAndUrlRanges(text: string): TextRange[] {
+  const ranges: TextRange[] = []
+  const re = /`[^`\n]+`|https?:\/\/\S+/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text)) !== null) {
+    ranges.push({ from: match.index, to: match.index + match[0].length })
+  }
+  return ranges
+}
+
+function replaceMathRanges(text: string, replacer: (tex: string) => string): string {
+  const excluded = collectInlineCodeAndUrlRanges(text)
+  const matches = findMathRanges(text, excluded)
+  if (matches.length === 0) return text
+  let out = ''
+  let last = 0
+  for (const m of matches) {
+    out += text.slice(last, m.from)
+    out += replacer(m.tex)
+    last = m.to
+  }
+  out += text.slice(last)
+  return out
+}
+
 /**
  * Toggles the N-th GFM task list checkbox while ignoring fenced code blocks
- * and supporting optional blockquote (`> `) prefixes.
+ * and multi-line `$$ ... $$` math blocks, and supporting optional blockquote (`> `) prefixes.
  */
 export function toggleCheckboxAtIndex(markdown: string, targetIndex: number): string {
   if (targetIndex < 0) return markdown
   const lines = markdown.split('\n')
+  const blockMathLines = collectBlockMathLineIndices(markdown)
   let fence: FenceState | null = null
   let currentIndex = 0
 
@@ -133,6 +339,10 @@ export function toggleCheckboxAtIndex(markdown: string, targetIndex: number): st
     const openFence = parseFenceOpen(strippedForFence)
     if (openFence) {
       fence = openFence
+      continue
+    }
+
+    if (blockMathLines.has(i)) {
       continue
     }
 
@@ -194,8 +404,9 @@ export function normalizeTags(raw: unknown): string[] {
 
 export function extractTags(content: string): string[] {
   const withoutFences = stripFencedCodeBlocks(content)
-  // Remove inline code spans and URLs so `#anchor` or `#hex` in code aren't treated as tags
-  const cleaned = withoutFences
+  // Remove math spans, inline code spans, and URLs so `#` inside LaTeX/code/URLs aren't treated as tags
+  const withoutMath = replaceMathRanges(withoutFences, () => ' ')
+  const cleaned = withoutMath
     .replace(/`[^`\n]+`/g, ' ')
     .replace(/https?:\/\/\S+/g, ' ')
 
@@ -218,7 +429,9 @@ export function extractTags(content: string): string[] {
 }
 
 export function extractExcerpt(content: string, maxLen = 110): string {
-  const plain = stripFencedCodeBlocks(content)
+  const withoutFences = stripFencedCodeBlocks(content)
+  const withoutMathDelims = replaceMathRanges(withoutFences, (tex) => tex.trim())
+  const plain = withoutMathDelims
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '[图片]')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')
@@ -279,7 +492,9 @@ export function extractMarkdownImageRefs(content: string): {
 }
 
 export function extractOutlineHeadings(markdown: string): HeadingItem[] {
-  const lines = (markdown || '').split('\n')
+  const source = markdown || ''
+  const lines = source.split('\n')
+  const blockMathLines = collectBlockMathLineIndices(source)
   const headings: HeadingItem[] = []
   let fence: FenceState | null = null
 
@@ -294,6 +509,9 @@ export function extractOutlineHeadings(markdown: string): HeadingItem[] {
     const openFence = parseFenceOpen(line)
     if (openFence) {
       fence = openFence
+      continue
+    }
+    if (blockMathLines.has(i)) {
       continue
     }
 

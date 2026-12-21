@@ -194,6 +194,19 @@ export function MarkdownEditor({
         changes: { from: sel.from, to: sel.to, insert: block },
         selection: { anchor: sel.from + 7, head: sel.from + 7 + inner.length },
       })
+    } else if (action === 'math') {
+      const inner = selected || 'a + b'
+      view.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: `$${inner}$` },
+        selection: { anchor: sel.from + 1, head: sel.from + 1 + inner.length },
+      })
+    } else if (action === 'mathblock') {
+      const inner = selected || 'E = mc^2'
+      const block = `\n$$\n${inner}\n$$\n`
+      view.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: block },
+        selection: { anchor: sel.from + 4, head: sel.from + 4 + inner.length },
+      })
     } else if (action === 'link') {
       const label = selected || '链接描述'
       const snippet = `[${label}](https://)`
