@@ -1,9 +1,18 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import katexCssUrl from 'katex/dist/katex.min.css?url'
 import { buildExportCss } from '../styles/exportCss'
 import type { FontMode, Note, ThemeMode } from '../types/note'
 import { resolveExportImages } from './images'
 import { renderMarkdown } from './markdown'
 import { escapeHtml, sanitizeFilename } from './utils'
+
+function resolveKatexStylesheetUrl(): string {
+  try {
+    return new URL(katexCssUrl, window.location.href).href
+  } catch {
+    return katexCssUrl
+  }
+}
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
@@ -110,6 +119,7 @@ export async function exportAsPdf(
   const safeTitle = escapeHtml(note.title.trim() || '无标题笔记')
   const updatedStr = escapeHtml(new Date(note.updatedAt).toLocaleString('zh-CN'))
   const css = buildExportCss('light', font, true)
+  const katexHref = resolveKatexStylesheetUrl()
 
   const printDoc = `<!doctype html>
 <html lang="zh-CN">
@@ -117,6 +127,7 @@ export async function exportAsPdf(
   <meta charset="UTF-8" />
   <meta name="referrer" content="no-referrer" />
   <title>${safeTitle}</title>
+  <link rel="stylesheet" href="${escapeHtml(katexHref)}" />
   <style>${css}</style>
 </head>
 <body>
@@ -151,20 +162,28 @@ export async function exportAsPdf(
 
   const doc = iframe.contentDocument
   if (doc) {
+    const pending: Promise<unknown>[] = []
     const imgs = Array.from(doc.querySelectorAll('img'))
     if (imgs.length > 0) {
-      const imagesSettled = Promise.all(
-        imgs.map((img) =>
-          img.complete
-            ? Promise.resolve()
-            : new Promise<void>((res) => {
-                img.addEventListener('load', () => res(), { once: true })
-                img.addEventListener('error', () => res(), { once: true })
-              }),
+      pending.push(
+        Promise.all(
+          imgs.map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise<void>((res) => {
+                  img.addEventListener('load', () => res(), { once: true })
+                  img.addEventListener('error', () => res(), { once: true })
+                }),
+          ),
         ),
       )
+    }
+    if (doc.fonts?.ready) {
+      pending.push(doc.fonts.ready.catch(() => {}))
+    }
+    if (pending.length > 0) {
       const timeout = new Promise<void>((res) => setTimeout(res, 5000))
-      await Promise.race([imagesSettled, timeout])
+      await Promise.race([Promise.all(pending), timeout])
     }
   }
 

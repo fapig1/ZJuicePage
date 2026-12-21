@@ -1,4 +1,7 @@
+import katexCssRaw from 'katex/dist/katex.min.css?raw'
 import type { FontMode, ThemeMode } from '../types/note'
+
+const KATEX_EXPORT_CSS = katexCssRaw.replace(/@font-face\s*\{[^}]*\}/g, '')
 
 const THEME_TOKENS: Record<
   ThemeMode,
@@ -149,11 +152,19 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
     .markdown-prose th, .markdown-prose td { border: 1px solid var(--border-subtle); padding: 0.55em 0.85em; text-align: left; }
     .markdown-prose th { font-weight: 600; background: var(--bg-hover); }
     .markdown-prose img { display: block; max-width: 100%; height: auto; margin: 1.3em auto; border-radius: 8px; }
+    ${KATEX_EXPORT_CSS}
+    .markdown-prose .ink-math-inline { display: inline; max-width: 100%; padding: 0 0.08em; }
+    .markdown-prose .ink-math-inline .katex-display { display: inline; margin: 0; }
+    .markdown-prose .ink-math-block { display: block; text-align: center; overflow-x: auto; overflow-y: hidden; max-width: 100%; margin: 1.15em 0; padding: 0.35em 0; }
+    .markdown-prose .katex { font-size: 1.05em; color: inherit; }
+    .markdown-prose .katex-display { margin: 0; }
+    .markdown-prose .katex-display > .katex { display: inline-block; text-align: initial; }
+    .markdown-prose .katex-error { color: var(--accent) !important; font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
     ${
       forPrint
         ? `
     @page { size: auto; margin: 18mm 16mm; }
-    .markdown-prose pre, .markdown-prose blockquote, .markdown-prose table, .markdown-prose img {
+    .markdown-prose pre, .markdown-prose blockquote, .markdown-prose table, .markdown-prose img, .markdown-prose .ink-math-block {
       break-inside: avoid;
       page-break-inside: avoid;
     }

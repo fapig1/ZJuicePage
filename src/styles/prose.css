@@ -229,3 +229,49 @@
   border-radius: 10px;
   box-shadow: var(--shadow-soft);
 }
+
+/* LaTeX math (KaTeX) */
+.markdown-prose .ink-math-inline {
+  display: inline;
+  max-width: 100%;
+  padding: 0 0.08em;
+}
+
+.markdown-prose .ink-math-inline .katex-display {
+  display: inline;
+  margin: 0;
+}
+
+.markdown-prose .ink-math-block {
+  display: block;
+  text-align: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  margin: 1.15em 0;
+  padding: 0.35em 0;
+}
+
+.markdown-prose blockquote > .ink-math-block {
+  margin: 0.6em 0;
+}
+
+.markdown-prose .katex {
+  font-size: 1.05em;
+  color: inherit;
+}
+
+.markdown-prose .katex-display {
+  margin: 0;
+}
+
+.markdown-prose .katex-display > .katex {
+  display: inline-block;
+  text-align: initial;
+}
+
+.markdown-prose .katex-error {
+  color: var(--accent) !important;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
