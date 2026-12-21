@@ -11,6 +11,7 @@ import {
   inkHighlightStyle,
   setImageMapEffect,
 } from '../lib/cmLivePreview'
+import { computeFormatChange } from '../lib/editorFormatting'
 import { resolveImageUrlMap } from '../lib/images'
 import { extractMarkdownImageRefs } from '../lib/markdown'
 import { EditorToolbar, type FormatAction } from './EditorToolbar'
@@ -165,69 +166,9 @@ export function MarkdownEditor({
     const view = viewRef.current
     if (!view || readOnlyRef.current) return
 
-    const { state } = view
-    const sel = state.selection.main
-    const selected = state.doc.sliceString(sel.from, sel.to)
-
-    if (action === 'bold') {
-      const inner = selected || '加粗文本'
-      view.dispatch({
-        changes: { from: sel.from, to: sel.to, insert: `**${inner}**` },
-        selection: { anchor: sel.from + 2, head: sel.from + 2 + inner.length },
-      })
-    } else if (action === 'italic') {
-      const inner = selected || '斜体文本'
-      view.dispatch({
-        changes: { from: sel.from, to: sel.to, insert: `*${inner}*` },
-        selection: { anchor: sel.from + 1, head: sel.from + 1 + inner.length },
-      })
-    } else if (action === 'code') {
-      const inner = selected || 'code'
-      view.dispatch({
-        changes: { from: sel.from, to: sel.to, insert: `\`${inner}\`` },
-        selection: { anchor: sel.from + 1, head: sel.from + 1 + inner.length },
-      })
-    } else if (action === 'codeblock') {
-      const inner = selected || '// 在此输入代码'
-      const block = `\n\`\`\`ts\n${inner}\n\`\`\`\n`
-      view.dispatch({
-        changes: { from: sel.from, to: sel.to, insert: block },
-        selection: { anchor: sel.from + 7, head: sel.from + 7 + inner.length },
-      })
-    } else if (action === 'math') {
-      const inner = selected || 'a + b'
-      view.dispatch({
-        changes: { from: sel.from, to: sel.to, insert: `$${inner}$` },
-        selection: { anchor: sel.from + 1, head: sel.from + 1 + inner.length },
-      })
-    } else if (action === 'mathblock') {
-      const inner = selected || 'E = mc^2'
-      const block = `\n$$\n${inner}\n$$\n`
-      view.dispatch({
-        changes: { from: sel.from, to: sel.to, insert: block },
-        selection: { anchor: sel.from + 4, head: sel.from + 4 + inner.length },
-      })
-    } else if (action === 'link') {
-      const label = selected || '链接描述'
-      const snippet = `[${label}](https://)`
-      const urlStart = sel.from + label.length + 3
-      view.dispatch({
-        changes: { from: sel.from, to: sel.to, insert: snippet },
-        selection: { anchor: urlStart, head: urlStart + 8 },
-      })
-    } else {
-      const prefixMap: Record<'h1' | 'h2' | 'quote' | 'task', string> = {
-        h1: '# ',
-        h2: '## ',
-        quote: '> ',
-        task: '- [ ] ',
-      }
-      const prefix = prefixMap[action]
-      const line = state.doc.lineAt(sel.from)
-      view.dispatch({
-        changes: { from: line.from, to: line.from, insert: prefix },
-        selection: { anchor: sel.from + prefix.length, head: sel.to + prefix.length },
-      })
+    const tr = computeFormatChange(view.state, action)
+    if (tr) {
+      view.dispatch(tr)
     }
     view.focus()
   }, [])
