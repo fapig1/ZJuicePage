@@ -20,6 +20,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Share2,
   Sparkles,
   Trash2,
 } from 'lucide-react'
@@ -47,6 +48,7 @@ interface TopBarProps {
   onRestoreFromTrash: () => void
   onPermanentDelete: () => void
   onSyncNow: () => void
+  onOpenShare: () => void
   onExport: (format: 'md' | 'html' | 'pdf') => void
 }
 
@@ -71,6 +73,7 @@ export function TopBar({
   onRestoreFromTrash,
   onPermanentDelete,
   onSyncNow,
+  onOpenShare,
   onExport,
 }: TopBarProps) {
   const [exportOpen, setExportOpen] = useState(false)
@@ -381,6 +384,23 @@ export function TopBar({
                     <span>{focusMode ? '退出专注模式' : '专注模式'}</span>
                   </button>
 
+                  {note && !note.isDeleted && (
+                    <>
+                      <div className="my-1 border-t border-[var(--border-subtle)]" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeMobileMenu()
+                          onOpenShare()
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>分享笔记</span>
+                      </button>
+                    </>
+                  )}
+
                   {note && (
                     <>
                       <div className="my-1 border-t border-[var(--border-subtle)]" />
@@ -627,6 +647,18 @@ export function TopBar({
               <Maximize2 className="w-4 h-4" />
             )}
           </button>
+
+          {note && !note.isDeleted && (
+            <button
+              type="button"
+              onClick={onOpenShare}
+              title="分享笔记"
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+            >
+              <Share2 className="w-4 h-4" />
+              <span className="hidden lg:inline">分享</span>
+            </button>
+          )}
 
           {note && (
             <div ref={exportRef} className="relative shrink-0">

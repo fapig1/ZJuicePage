@@ -329,6 +329,38 @@ async function resolveStorageBlob(
   return downloadTask
 }
 
+export async function resolveNoteImageBlob(
+  ref: { kind: 'local' | 'sb'; value: string },
+  supabase: SupabaseClient | null,
+  isOnline: boolean,
+): Promise<{ blob: Blob; mimeType: string; ext: string } | null> {
+  if (ref.kind === 'local') {
+    try {
+      const record = await getLocalImage(ref.value)
+      if (!record) return null
+      const mimeType = inferImageMime(
+        record.fileName || '',
+        record.mimeType || record.blob.type,
+      )
+      return {
+        blob: record.blob,
+        mimeType,
+        ext: mimeToExt(mimeType),
+      }
+    } catch {
+      return null
+    }
+  }
+
+  const resolved = await resolveStorageBlob(ref.value, supabase, isOnline)
+  if (!resolved) return null
+  return {
+    blob: resolved.blob,
+    mimeType: resolved.mimeType,
+    ext: mimeToExt(resolved.mimeType),
+  }
+}
+
 export async function resolveImageUrlMap(
   markdown: string,
   supabase: SupabaseClient | null,

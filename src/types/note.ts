@@ -114,3 +114,30 @@ export interface AccountSwitchConflict {
   pendingNotesCount: number
   pendingDeletesCount: number
 }
+
+export interface SharedNoteSnapshot {
+  mode: 'cloud' | 'local'
+  shareToken?: string
+  title: string
+  content: string
+  tags: string[]
+  authorLabel: string
+  forkCount?: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface OwnedShareRecord {
+  id: string
+  shareToken: string
+  sourceNoteId: string
+  title: string
+  content: string
+  tags: string[]
+  authorLabel: string
+  sharedImagePaths: string[]
+  isActive: boolean
+  forkCount: number
+  createdAt: string
+  updatedAt: string
+}
