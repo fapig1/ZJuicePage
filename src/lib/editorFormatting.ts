@@ -1,5 +1,6 @@
 import type { EditorState } from '@codemirror/state'
 import type { FormatAction } from '../components/EditorToolbar'
+import { computeEmphasisFlanking } from './emphasisFlanking'
 import { type HighlightColor, type HighlightMatch, findHighlightRanges } from './highlight'
 import { isEscaped, scanInlineMathAt } from './math'
 
@@ -44,18 +45,9 @@ interface InlineSpan {
   innerTo: number
 }
 
-const PUNCT_OR_SYMBOL_RE = /[\p{P}\p{S}]/u
 const ASCII_WORD_RE = /[a-zA-Z0-9]/
 const ATX_HEADING_RE = /^(#{1,6} )/
 const TASK_PREFIX_RE = /^- \[[ xX]\] /
-
-function isWhitespace(ch: string): boolean {
-  return ch === '' || /\s/.test(ch)
-}
-
-function isPunct(ch: string): boolean {
-  return ch !== '' && PUNCT_OR_SYMBOL_RE.test(ch)
-}
 
 function isAsciiWord(ch: string): boolean {
   return ch !== '' && ASCII_WORD_RE.test(ch)
@@ -113,24 +105,7 @@ function computeDelimiterFlanking(
   len: number,
   marker: EmphasisMarker,
 ): { canOpen: boolean; canClose: boolean } {
-  const prev = start > 0 ? line[start - 1] : ''
-  const next = start + len < line.length ? line[start + len] : ''
-  const prevIsWs = isWhitespace(prev)
-  const nextIsWs = isWhitespace(next)
-  const prevIsPunct = isPunct(prev)
-  const nextIsPunct = isPunct(next)
-
-  const rawLeft = !nextIsWs && (!nextIsPunct || prevIsWs || prevIsPunct)
-  const rawRight = !prevIsWs && (!prevIsPunct || nextIsWs || nextIsPunct)
-
-  if (marker === '*') {
-    return { canOpen: rawLeft, canClose: rawRight }
-  }
-
-  return {
-    canOpen: rawLeft && (!rawRight || prevIsPunct) && !isAsciiWord(prev),
-    canClose: rawRight && (!rawLeft || nextIsPunct) && !isAsciiWord(next),
-  }
+  return computeEmphasisFlanking(line, start, start + len, marker)
 }
 
 function analyzeEmphasisMatches(line: string, marker: EmphasisMarker): DelimiterMatch[] {
@@ -1016,11 +991,15 @@ export function computeFormatChange(
 function buildHighlightWrapper(
   color: HighlightColor,
   innerText: string,
+  adjacentLeft = '',
+  adjacentRight = '',
 ): { prefix: string; suffix: string } {
   if (
     color === 'yellow' &&
     !innerText.startsWith('=') &&
     !innerText.endsWith('=') &&
+    adjacentLeft !== '=' &&
+    adjacentRight !== '=' &&
     !innerText.includes('\n')
   ) {
     return { prefix: '==', suffix: '==' }
@@ -1129,7 +1108,9 @@ export function computeHighlightChange(
       }
     }
 
-    const { prefix, suffix } = buildHighlightWrapper(color, core)
+    const adjacentLeft = existing.from > 0 ? lineText[existing.from - 1] : ''
+    const adjacentRight = existing.to < lineText.length ? lineText[existing.to] : ''
+    const { prefix, suffix } = buildHighlightWrapper(color, core, adjacentLeft, adjacentRight)
     if (sel.empty) {
       const cursorInCore = Math.min(Math.max(0, startInLine - existing.innerFrom), core.length)
       const nextCursor = line.from + existing.from + prefix.length + cursorInCore
@@ -1159,9 +1140,12 @@ export function computeHighlightChange(
 
   if (color === 'clear') return null
 
+  const adjacentLeft = startInLine > 0 ? lineText[startInLine - 1] : ''
+  const adjacentRight = endInLine < lineText.length ? lineText[endInLine] : ''
+
   if (sel.empty) {
     const placeholder = '高亮文本'
-    const { prefix, suffix } = buildHighlightWrapper(color, placeholder)
+    const { prefix, suffix } = buildHighlightWrapper(color, placeholder, adjacentLeft, adjacentRight)
     return {
       changes: {
         from: sel.from,
@@ -1176,7 +1160,7 @@ export function computeHighlightChange(
   }
 
   const selected = lineText.slice(startInLine, endInLine)
-  const { prefix, suffix } = buildHighlightWrapper(color, selected)
+  const { prefix, suffix } = buildHighlightWrapper(color, selected, adjacentLeft, adjacentRight)
   const newCoreFrom = sel.from + prefix.length
   const newCoreTo = newCoreFrom + selected.length
   return {

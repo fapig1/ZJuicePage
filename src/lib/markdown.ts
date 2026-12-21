@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify'
 import { Marked, Renderer, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import type { HeadingItem } from '../types/note'
+import { codePointBefore, scanAsteriskEmphasisFromStart } from './emphasisFlanking'
 import {
   findHighlightRanges,
   findNextEqualsHighlightStart,
@@ -169,8 +170,10 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
       const idx = findNextEqualsHighlightStart(src)
       return idx >= 0 ? idx : undefined
     },
-    tokenizer(src: string) {
+    tokenizer(src: string, tokens) {
       if (src.charCodeAt(0) !== 61 /* = */) return undefined
+      const prevToken = tokens[tokens.length - 1]
+      if (prevToken?.raw?.endsWith('=')) return undefined
       const match = scanEqualsHighlightAt(src, 0)
       if (!match) return undefined
       const raw = src.slice(match.from, match.to)
@@ -190,6 +193,69 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   const markedInstance = new Marked({ gfm: true, breaks: true })
   markedInstance.use({
     extensions: [mathBlockExtension, mathInlineExtension, highlightExtension],
+    tokenizer: {
+      emStrong(src: string, maskedSrc: string, prevChar = '') {
+        if (!src || src.charCodeAt(0) !== 42 /* * */) {
+          return false
+        }
+
+        let effectivePrev = prevChar
+        if (
+          effectivePrev.length === 1 &&
+          effectivePrev.charCodeAt(0) >= 0xdc00 &&
+          effectivePrev.charCodeAt(0) <= 0xdfff
+        ) {
+          const posInMasked = maskedSrc.length - src.length
+          effectivePrev = codePointBefore(maskedSrc, posInMasked) || effectivePrev
+        }
+
+        const result = scanAsteriskEmphasisFromStart(src, effectivePrev)
+        if (!result) return false
+
+        if (!result.match) {
+          const raw = src.slice(0, result.unmatchedPrefix)
+          return {
+            type: 'text',
+            raw,
+            text: raw,
+          } as unknown as Tokens.Strong
+        }
+
+        const { openStart, closeEnd, size } = result.match
+        const matchRaw = src.slice(openStart, closeEnd)
+        const inner = src.slice(openStart + size, closeEnd - size)
+        const emphasisToken: Tokens.Strong | Tokens.Em =
+          size === 2
+            ? {
+                type: 'strong',
+                raw: matchRaw,
+                text: inner,
+                tokens: this.lexer.inlineTokens(inner),
+              }
+            : {
+                type: 'em',
+                raw: matchRaw,
+                text: inner,
+                tokens: this.lexer.inlineTokens(inner),
+              }
+
+        if (result.unmatchedPrefix > 0) {
+          const prefix = src.slice(0, result.unmatchedPrefix)
+          const fullRaw = src.slice(0, closeEnd)
+          return {
+            type: 'text',
+            raw: fullRaw,
+            text: `${prefix}${inner}`,
+            tokens: [
+              { type: 'text', raw: prefix, text: prefix },
+              emphasisToken,
+            ],
+          } as unknown as Tokens.Strong
+        }
+
+        return emphasisToken
+      },
+    },
   })
 
   const renderer = new Renderer()
