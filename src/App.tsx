@@ -7,6 +7,8 @@ import { MarkdownPreview } from './components/MarkdownPreview'
 import { OutlinePanel } from './components/OutlinePanel'
 import { ResizeHandle, clampNumber } from './components/ResizeHandle'
 import { ScratchpadWidget } from './components/ScratchpadWidget'
+import { SharedNoteView } from './components/SharedNoteView'
+import { ShareModal } from './components/ShareModal'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { ToastList } from './components/Toast'
@@ -43,6 +45,13 @@ import {
   normalizeTag,
 } from './lib/markdown'
 import {
+  forkSharedNoteToLocalNote,
+  incrementSharedNoteForkBestEffort,
+  parseShareFromLocation,
+  stripShareParamsFromUrl,
+  type ShareTarget,
+} from './lib/share'
+import {
   getSupabaseClient,
   getSupabaseConfig,
   resetSupabaseClient,
@@ -62,6 +71,7 @@ import type {
   EditorLineHeight,
   HeadingItem,
   Note,
+  SharedNoteSnapshot,
   SidebarFilter,
   SyncConnectionState,
   SyncStatusSummary,
@@ -202,6 +212,10 @@ export function App() {
   const [scrollRatio, setScrollRatio] = useState<number | undefined>(undefined)
 
   const [syncModalOpen, setSyncModalOpen] = useState(false)
+  const [shareModalOpen, setShareModalOpen] = useState(false)
+  const [activeShareTarget, setActiveShareTarget] = useState<ShareTarget | null>(() =>
+    typeof window !== 'undefined' ? parseShareFromLocation(window.location.search) : null,
+  )
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(() =>
     getSupabaseClient(),
   )
@@ -698,6 +712,15 @@ export function App() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
+  // Keep share view in sync with browser history navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveShareTarget(parseShareFromLocation(window.location.search))
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
   const scheduleCloudPush = useCallback(() => {
     if (!supabaseClient || !userId || !isOnline || accountConflict) return
     if (cloudPushTimerRef.current !== null) {
@@ -1186,6 +1209,89 @@ export function App() {
     [isOnline, pushToast, supabaseClient, updateNoteWithDebounce, userId],
   )
 
+  const handleOpenShare = useCallback(() => {
+    if (!activeNote || activeNote.isDeleted) return
+    void flushDirtyNoteNow(activeNote.id).then(() => {
+      setShareModalOpen(true)
+    })
+  }, [activeNote, flushDirtyNoteNow])
+
+  const handleExitShareView = useCallback(() => {
+    const cleanUrl = stripShareParamsFromUrl(window.location.href)
+    window.history.replaceState({}, '', cleanUrl)
+    setActiveShareTarget(null)
+  }, [])
+
+  const handleForkSharedNote = useCallback(
+    async (snapshot: SharedNoteSnapshot) => {
+      try {
+        const { note: forkedNote, clonedImages, failedImages } =
+          await forkSharedNoteToLocalNote({
+            snapshot,
+            ownerId: userId,
+            isOnline,
+            allowedOrigin: getSupabaseConfig()?.url,
+          })
+
+        await putNote(forkedNote)
+        notesRef.current = sortNotes([forkedNote, ...notesRef.current])
+        setNotes((prev) => sortNotes([forkedNote, ...prev]))
+        notifyOtherTabs(forkedNote.id)
+        setActiveNoteId(forkedNote.id)
+        setFilter('all')
+        setSelectedFolder(null)
+        setSelectedTag(null)
+        setSearchQuery('')
+        if (viewMode === 'preview') setViewMode('live')
+
+        window.history.replaceState(
+          {},
+          '',
+          stripShareParamsFromUrl(window.location.href),
+        )
+        setActiveShareTarget(null)
+        scheduleCloudPush()
+
+        if (
+          snapshot.mode === 'cloud' &&
+          snapshot.shareToken &&
+          supabaseClient &&
+          isOnline
+        ) {
+          void incrementSharedNoteForkBestEffort(supabaseClient, snapshot.shareToken)
+        }
+
+        if (failedImages > 0) {
+          pushToast(
+            `已移植为独立副本（成功转存 ${clonedImages} 张图片，${failedImages} 张图片未能加载）`,
+            'warning',
+          )
+        } else if (clonedImages > 0) {
+          pushToast(
+            `已移植到${userId ? '你的账号' : '本地笔记'}（已独立转存 ${clonedImages} 张图片）`,
+            'success',
+          )
+        } else {
+          pushToast(
+            `已移植到${userId ? '你的账号' : '本地笔记'}，可自由修改且不会影响原作者`,
+            'success',
+          )
+        }
+      } catch {
+        pushToast('移植笔记失败，请稍后重试', 'error')
+      }
+    },
+    [
+      isOnline,
+      notifyOtherTabs,
+      pushToast,
+      scheduleCloudPush,
+      supabaseClient,
+      userId,
+      viewMode,
+    ],
+  )
+
   const handleExport = useCallback(
     async (format: 'md' | 'html' | 'pdf') => {
       if (!activeNote) return
@@ -1232,6 +1338,7 @@ export function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
+      if (activeShareTarget) return
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
 
@@ -1277,7 +1384,7 @@ export function App() {
 
     window.addEventListener('keydown', handleGlobalKey)
     return () => window.removeEventListener('keydown', handleGlobalKey)
-  }, [flushAllDirtyNotes, isOnline, pushToast, supabaseClient, triggerFullSync, userId])
+  }, [activeShareTarget, flushAllDirtyNotes, isOnline, pushToast, supabaseClient, triggerFullSync, userId])
 
   const handleConfigChanged = useCallback(async () => {
     await resetSupabaseClient()
@@ -1437,6 +1544,38 @@ export function App() {
     )
   }
 
+  if (activeShareTarget) {
+    return (
+      <>
+        <SharedNoteView
+          target={activeShareTarget}
+          supabase={supabaseClient}
+          isCloudConfigured={Boolean(getSupabaseConfig())}
+          userId={userId}
+          userEmail={userEmail}
+          isOnline={isOnline}
+          onBackToNotes={handleExitShareView}
+          onOpenCloudSync={() => setSyncModalOpen(true)}
+          onForkNote={handleForkSharedNote}
+        />
+
+        <CloudSyncModal
+          isOpen={syncModalOpen}
+          syncSummary={syncSummary}
+          accountConflict={accountConflict}
+          onClose={() => setSyncModalOpen(false)}
+          onConfigChanged={handleConfigChanged}
+          onAuthSuccess={handleAuthSuccess}
+          onSyncNow={() => triggerFullSync()}
+          onSignOut={handleSignOut}
+          onResolveAccountConflict={handleResolveAccountConflict}
+        />
+
+        <ToastList toasts={toasts} onDismiss={dismissToast} />
+      </>
+    )
+  }
+
   return (
     <div className="h-[100dvh] w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {!focusMode && (
@@ -1532,6 +1671,7 @@ export function App() {
           onRestoreFromTrash={handleRestoreFromTrash}
           onPermanentDelete={handlePermanentDeleteCurrent}
           onSyncNow={() => void triggerFullSync()}
+          onOpenShare={handleOpenShare}
           onExport={(fmt) => void handleExport(fmt)}
         />
 
@@ -1700,6 +1840,17 @@ export function App() {
         onSyncNow={() => triggerFullSync()}
         onSignOut={handleSignOut}
         onResolveAccountConflict={handleResolveAccountConflict}
+      />
+
+      <ShareModal
+        isOpen={shareModalOpen}
+        note={activeNote}
+        supabase={supabaseClient}
+        userId={userId}
+        isOnline={isOnline}
+        isCloudConfigured={Boolean(getSupabaseConfig())}
+        onClose={() => setShareModalOpen(false)}
+        onOpenCloudSync={() => setSyncModalOpen(true)}
       />
 
       <ScratchpadWidget

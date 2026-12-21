@@ -144,3 +144,207 @@ create policy "note_images_delete_own"
     bucket_id = 'note-images'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+-- 8. 笔记分享快照表（仅作者可直连读写；他人仅能通过防枚举 RPC get_shared_note 按高熵 token 读取）
+create table if not exists public.shared_notes (
+  id uuid primary key default gen_random_uuid(),
+  share_token text not null unique,
+  source_note_id uuid not null,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  title text not null default '',
+  content text not null default '',
+  tags text[] not null default '{}',
+  author_label text not null default '',
+  shared_image_paths text[] not null default '{}',
+  is_active boolean not null default true,
+  fork_count bigint not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_shared_notes_owner_source
+  on public.shared_notes (owner_id, source_note_id);
+
+-- 9. 分享快照写入触发器（防篡改 owner_id/share_token/created_at/fork_count）
+create or replace function public.handle_shared_notes_write()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.owner_id := coalesce(new.owner_id, auth.uid());
+    new.created_at := coalesce(new.created_at, now());
+    new.updated_at := now();
+    new.fork_count := coalesce(new.fork_count, 0);
+  elsif tg_op = 'UPDATE' then
+    if new.owner_id <> old.owner_id then
+      raise exception 'cannot change owner_id';
+    end if;
+    if new.share_token <> old.share_token then
+      raise exception 'cannot change share_token';
+    end if;
+    new.created_at := old.created_at;
+    if current_setting('inkflow.allow_fork_increment', true) = '1' then
+      new.updated_at := old.updated_at;
+    else
+      new.updated_at := now();
+      new.fork_count := old.fork_count;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_shared_notes_handle_write on public.shared_notes;
+create trigger trg_shared_notes_handle_write
+  before insert or update on public.shared_notes
+  for each row
+  execute function public.handle_shared_notes_write();
+
+-- 10. 分享表严格权限与作者专属 RLS（严禁 anon 直接 SELECT 表）
+revoke select, insert, update, delete on table public.shared_notes from anon;
+grant select, insert, update, delete on table public.shared_notes to authenticated;
+grant execute on function public.handle_shared_notes_write() to authenticated;
+
+alter table public.shared_notes enable row level security;
+
+drop policy if exists "shared_notes_select_own" on public.shared_notes;
+create policy "shared_notes_select_own"
+  on public.shared_notes for select
+  to authenticated
+  using (auth.uid() = owner_id);
+
+drop policy if exists "shared_notes_insert_own" on public.shared_notes;
+create policy "shared_notes_insert_own"
+  on public.shared_notes for insert
+  to authenticated
+  with check (auth.uid() = owner_id);
+
+drop policy if exists "shared_notes_update_own" on public.shared_notes;
+create policy "shared_notes_update_own"
+  on public.shared_notes for update
+  to authenticated
+  using (auth.uid() = owner_id)
+  with check (auth.uid() = owner_id);
+
+drop policy if exists "shared_notes_delete_own" on public.shared_notes;
+create policy "shared_notes_delete_own"
+  on public.shared_notes for delete
+  to authenticated
+  using (auth.uid() = owner_id);
+
+-- 11. 防枚举公开读取 RPC（永不暴露 owner_id / source_note_id）
+create or replace function public.get_shared_note(p_token text)
+returns table (
+  share_token text,
+  title text,
+  content text,
+  tags text[],
+  author_label text,
+  fork_count bigint,
+  created_at timestamptz,
+  updated_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_token text := trim(coalesce(p_token, ''));
+begin
+  if p_token is null or length(v_token) < 16 then
+    return;
+  end if;
+
+  return query
+    select
+      s.share_token,
+      s.title,
+      s.content,
+      s.tags,
+      s.author_label,
+      s.fork_count,
+      s.created_at,
+      s.updated_at
+    from public.shared_notes s
+    where s.share_token = v_token
+      and s.is_active = true
+    limit 1;
+end;
+$$;
+
+grant execute on function public.get_shared_note(text) to anon, authenticated;
+
+-- 12. 移植计数自增 RPC（通过事务级 GUC 标记保留 updated_at）
+create or replace function public.increment_shared_note_fork(p_token text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_token text := trim(coalesce(p_token, ''));
+begin
+  if p_token is null or length(v_token) < 16 then
+    return;
+  end if;
+
+  perform set_config('inkflow.allow_fork_increment', '1', true);
+
+  update public.shared_notes
+  set fork_count = fork_count + 1
+  where share_token = v_token
+    and is_active = true;
+end;
+$$;
+
+grant execute on function public.increment_shared_note_fork(text) to anon, authenticated;
+
+-- 13. 分享快照专用公开读取图床桶 shared-images（私有 note-images 桶保持不变）
+-- 对象路径采用不可猜测的 {owner_id}/{share_token}/{idx}-{imgId}.{ext}；
+-- storage.objects 仍仅授权作者本人在自己 UID 目录下读写/列举/删除。
+insert into storage.buckets (id, name, public)
+values ('shared-images', 'shared-images', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "shared_images_select_own" on storage.objects;
+create policy "shared_images_select_own"
+  on storage.objects for select
+  to authenticated
+  using (
+    bucket_id = 'shared-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "shared_images_insert_own" on storage.objects;
+create policy "shared_images_insert_own"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'shared-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "shared_images_update_own" on storage.objects;
+create policy "shared_images_update_own"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'shared-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'shared-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "shared_images_delete_own" on storage.objects;
+create policy "shared_images_delete_own"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'shared-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );

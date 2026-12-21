@@ -65,6 +65,7 @@ describe('TopBar mobile header and action menu', () => {
       onRestoreFromTrash: vi.fn(),
       onPermanentDelete: vi.fn(),
       onSyncNow: vi.fn(),
+      onOpenShare: vi.fn(),
       onExport: vi.fn(),
     }
 
@@ -198,6 +199,14 @@ describe('TopBar mobile header and action menu', () => {
       })
       expect(callbacks.onExport).toHaveBeenCalledWith(fmt)
     }
+
+    act(() => {
+      moreBtn?.click()
+    })
+    act(() => {
+      findMenuButton('分享笔记')?.click()
+    })
+    expect(callbacks.onOpenShare).toHaveBeenCalledTimes(1)
 
     act(() => {
       moreBtn?.click()
