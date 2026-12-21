@@ -1673,6 +1673,7 @@ export function App() {
           {activeNote && !focusMode && (
             <OutlinePanel
               isOpen={outlineOpen}
+              noteId={activeNote.id}
               headings={outlineHeadings}
               onSelectHeading={handleSelectOutlineHeading}
               onClose={() => setOutlineOpen(false)}

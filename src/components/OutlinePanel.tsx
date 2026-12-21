@@ -1,19 +1,71 @@
-import { ListTree, X } from 'lucide-react'
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ListTree, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { getFoldableOutlineKeys, getVisibleOutlineRows } from '../lib/outline'
 import type { HeadingItem } from '../types/note'
 
 interface OutlinePanelProps {
   isOpen: boolean
+  noteId?: string
   headings: HeadingItem[]
   onSelectHeading: (heading: HeadingItem, index: number) => void
   onClose: () => void
 }
 
+const DEFAULT_NOTE_KEY = '__default__'
+const EMPTY_COLLAPSED: ReadonlySet<string> = new Set()
+
 export function OutlinePanel({
   isOpen,
+  noteId,
   headings,
   onSelectHeading,
   onClose,
 }: OutlinePanelProps) {
+  const noteKey = noteId ?? DEFAULT_NOTE_KEY
+  const [collapsedByNote, setCollapsedByNote] = useState<Map<string, ReadonlySet<string>>>(
+    () => new Map(),
+  )
+
+  const collapsedSet = collapsedByNote.get(noteKey) ?? EMPTY_COLLAPSED
+  const foldableKeys = useMemo(() => getFoldableOutlineKeys(headings), [headings])
+  const visibleRows = useMemo(
+    () => getVisibleOutlineRows(headings, collapsedSet),
+    [headings, collapsedSet],
+  )
+  const visibleFoldableRows = visibleRows.filter((row) => row.canFold)
+  const allCollapsed =
+    visibleFoldableRows.length > 0 && visibleFoldableRows.every((row) => row.isCollapsed)
+
+  const toggleFold = (foldKey: string) => {
+    setCollapsedByNote((prev) => {
+      const next = new Map(prev)
+      const current = new Set(prev.get(noteKey))
+      if (current.has(foldKey)) {
+        current.delete(foldKey)
+      } else {
+        current.add(foldKey)
+      }
+      if (current.size === 0) {
+        next.delete(noteKey)
+      } else {
+        next.set(noteKey, current)
+      }
+      return next
+    })
+  }
+
+  const handleToggleAll = () => {
+    setCollapsedByNote((prev) => {
+      const next = new Map(prev)
+      if (allCollapsed) {
+        next.delete(noteKey)
+      } else {
+        next.set(noteKey, new Set(foldableKeys))
+      }
+      return next
+    })
+  }
+
   if (!isOpen) return null
 
   const body = (
@@ -23,14 +75,31 @@ export function OutlinePanel({
           <ListTree className="w-3.5 h-3.5 text-[var(--accent)]" />
           <span>文档大纲</span>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          aria-label="关闭大纲"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-0.5">
+          {foldableKeys.length > 0 && (
+            <button
+              type="button"
+              onClick={handleToggleAll}
+              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              aria-label={allCollapsed ? '全部展开' : '全部折叠'}
+              title={allCollapsed ? '全部展开' : '全部折叠'}
+            >
+              {allCollapsed ? (
+                <ChevronsUpDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronsDownUp className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            aria-label="关闭大纲"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-2.5 space-y-0.5">
@@ -41,24 +110,61 @@ export function OutlinePanel({
             使用 <code className="font-mono-code"># 标题</code> 自动生成目录
           </div>
         ) : (
-          headings.map((h, idx) => (
-            <button
-              key={h.id}
-              type="button"
-              onClick={() => onSelectHeading(h, idx)}
-              style={{ paddingLeft: `${(h.level - 1) * 12 + 10}px` }}
-              className={`w-full text-left pr-2.5 py-1.5 rounded-lg text-xs truncate transition-colors cursor-pointer hover:bg-[var(--bg-hover)] ${
-                h.level === 1
-                  ? 'font-semibold text-[var(--text-primary)]'
-                  : h.level === 2
-                    ? 'font-medium text-[var(--text-secondary)]'
-                    : 'text-[var(--text-muted)]'
-              }`}
-              title={h.text}
-            >
-              {h.text}
-            </button>
-          ))
+          visibleRows.map((row) => {
+            const { heading, originalIndex, foldKey, canFold, descendantCount, isCollapsed } =
+              row
+            return (
+              <div
+                key={foldKey}
+                className="flex items-center group rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                style={{ paddingLeft: `${(heading.level - 1) * 12 + 4}px` }}
+              >
+                {canFold ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggleFold(foldKey)
+                    }}
+                    aria-expanded={!isCollapsed}
+                    aria-label={isCollapsed ? `展开 ${heading.text}` : `折叠 ${heading.text}`}
+                    title={isCollapsed ? '展开子标题' : '折叠子标题'}
+                    className="w-5 h-5 shrink-0 flex items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <ChevronRight
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        isCollapsed ? '' : 'rotate-90'
+                      }`}
+                    />
+                  </button>
+                ) : (
+                  <span aria-hidden="true" className="w-5 h-5 shrink-0" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => onSelectHeading(heading, originalIndex)}
+                  className={`flex-1 min-w-0 flex items-center text-left pl-0.5 pr-2 py-1.5 rounded-lg text-xs cursor-pointer ${
+                    heading.level === 1
+                      ? 'font-semibold text-[var(--text-primary)]'
+                      : heading.level === 2
+                        ? 'font-medium text-[var(--text-secondary)]'
+                        : 'text-[var(--text-muted)]'
+                  }`}
+                  title={heading.text}
+                >
+                  <span className="truncate flex-1 min-w-0">{heading.text}</span>
+                  {isCollapsed && (
+                    <span
+                      className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] leading-none font-normal tabular-nums bg-[var(--bg-hover)] text-[var(--text-muted)] shrink-0"
+                      aria-label={`已折叠 ${descendantCount} 个子标题`}
+                    >
+                      {descendantCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )
+          })
         )}
       </div>
     </aside>
