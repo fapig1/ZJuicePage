@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify'
 import { Marked, Renderer, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import type { HeadingItem } from '../types/note'
 import { codePointBefore, scanAsteriskEmphasisFromStart } from './emphasisFlanking'
+import { normalizeCodeLanguage, renderHighlightedCode } from './codeHighlight'
 import {
   findHighlightRanges,
   findNextEqualsHighlightStart,
@@ -259,7 +260,20 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   })
 
   const renderer = new Renderer()
+  const defaultCode = renderer.code.bind(renderer)
   const renderTable = renderer.table.bind(renderer)
+
+  renderer.code = function (token) {
+    const language = normalizeCodeLanguage(token.lang)
+    if (!language) {
+      return defaultCode(token)
+    }
+    const code = token.text.replace(/\n$/, '') + '\n'
+    return `<pre><code class="language-${language}">${renderHighlightedCode(
+      code,
+      language,
+    )}</code></pre>\n`
+  }
 
   renderer.table = function (token) {
     // Wrap tables in a scroll container so wide tables scroll without
