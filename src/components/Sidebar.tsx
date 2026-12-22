@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronRight,
@@ -166,6 +167,16 @@ export function Sidebar({
         <>
           <CloudOff className="w-3.5 h-3.5 text-amber-500" />
           <span>登录已过期 · 点此重登</span>
+        </>
+      )
+    }
+    if (syncSummary.state === 'error') {
+      return (
+        <>
+          <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
+          <span className="truncate text-rose-600 dark:text-rose-400">
+            同步异常 · 点击查看
+          </span>
         </>
       )
     }

@@ -78,9 +78,95 @@ interface InkFlowDBSchema extends DBSchema {
 
 let dbPromise: Promise<IDBPDatabase<InkFlowDBSchema>> | null = null
 
+export class LocalDbError extends Error {
+  readonly code: 'connection_closed' | 'storage_error'
+  readonly causeError: unknown
+
+  constructor(
+    message: string,
+    code: 'connection_closed' | 'storage_error',
+    causeError?: unknown,
+  ) {
+    super(message)
+    this.name = 'LocalDbError'
+    this.code = code
+    this.causeError = causeError
+  }
+}
+
+export function isLocalDbError(err: unknown): err is LocalDbError {
+  return err instanceof LocalDbError
+}
+
+export function isRetriableDbConnectionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const name = 'name' in err && typeof err.name === 'string' ? err.name : ''
+  const message =
+    'message' in err && typeof err.message === 'string' ? err.message : ''
+  if (name === 'InvalidStateError') {
+    return /clos|transaction|database/i.test(message) || message === ''
+  }
+  if (
+    /database connection is clos|database has been closed|connection to indexed database server lost/i.test(
+      message,
+    )
+  ) {
+    return true
+  }
+  if (name === 'UnknownError' && /indexed database/i.test(message)) {
+    return true
+  }
+  return false
+}
+
+export function formatLocalDbErrorMessage(err: unknown, action?: string): string {
+  if (isLocalDbError(err)) {
+    return err.message
+  }
+  const raw =
+    err instanceof Error && err.message
+      ? err.message
+      : String(err || '未知本地存储错误')
+  const prefix = action ? `${action}失败（本地浏览器数据库）` : '本地浏览器数据库异常'
+  if (isRetriableDbConnectionError(err)) {
+    return `${prefix}：本地连接已关闭且自动重连未成功（${raw}）。请先复制备份未保存内容，再刷新页面重试。`
+  }
+  if (err instanceof Error && err.name === 'QuotaExceededError') {
+    return `${prefix}：浏览器本地存储空间不足（${raw}），请清理缓存或释放磁盘空间。`
+  }
+  return `${prefix}：${raw}`
+}
+
+function clearDbPromiseIfCurrent(
+  target: Promise<IDBPDatabase<InkFlowDBSchema>> | null,
+): void {
+  if (!target || dbPromise === target) {
+    dbPromise = null
+  }
+}
+
+export function resetDbConnection(): void {
+  const existing = dbPromise
+  dbPromise = null
+  if (existing) {
+    void existing
+      .then((db) => {
+        try {
+          db.close()
+        } catch {
+          // Ignore close errors
+        }
+      })
+      .catch(() => {
+        // Ignore rejected open promise
+      })
+  }
+}
+
 export function getDb(): Promise<IDBPDatabase<InkFlowDBSchema>> {
   if (!dbPromise) {
-    dbPromise = openDB<InkFlowDBSchema>(DB_NAME, DB_VERSION, {
+    let currentPromise: Promise<IDBPDatabase<InkFlowDBSchema>> | null = null
+    const opening = openDB<InkFlowDBSchema>(DB_NAME, DB_VERSION, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('notes')) {
           const noteStore = db.createObjectStore('notes', { keyPath: 'id' })
@@ -99,165 +185,249 @@ export function getDb(): Promise<IDBPDatabase<InkFlowDBSchema>> {
           db.createObjectStore('meta', { keyPath: 'key' })
         }
       },
+      blocking(_currentVersion, _blockedVersion, event) {
+        try {
+          ;(event.target as IDBDatabase | null)?.close()
+        } catch {
+          // Ignore close errors
+        }
+        clearDbPromiseIfCurrent(currentPromise)
+      },
+      terminated() {
+        clearDbPromiseIfCurrent(currentPromise)
+      },
     })
+
+    currentPromise = opening.catch((err) => {
+      clearDbPromiseIfCurrent(currentPromise)
+      throw err
+    })
+    dbPromise = currentPromise
   }
   return dbPromise
 }
 
+async function withDbRetry<T>(
+  action: string,
+  operation: (db: IDBPDatabase<InkFlowDBSchema>) => Promise<T>,
+): Promise<T> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const currentPromise = getDb()
+    let db: IDBPDatabase<InkFlowDBSchema>
+    try {
+      db = await currentPromise
+    } catch (openErr) {
+      lastError = openErr
+      clearDbPromiseIfCurrent(currentPromise)
+      if (attempt === 0 && isRetriableDbConnectionError(openErr)) {
+        continue
+      }
+      throw new LocalDbError(
+        formatLocalDbErrorMessage(openErr, action),
+        isRetriableDbConnectionError(openErr) ? 'connection_closed' : 'storage_error',
+        openErr,
+      )
+    }
+
+    try {
+      return await operation(db)
+    } catch (opErr) {
+      lastError = opErr
+      if (isRetriableDbConnectionError(opErr)) {
+        try {
+          db.close()
+        } catch {
+          // Ignore close errors on already-closing connection
+        }
+        clearDbPromiseIfCurrent(currentPromise)
+        if (attempt === 0) {
+          continue
+        }
+      }
+      throw new LocalDbError(
+        formatLocalDbErrorMessage(opErr, action),
+        isRetriableDbConnectionError(opErr) ? 'connection_closed' : 'storage_error',
+        opErr,
+      )
+    }
+  }
+
+  throw new LocalDbError(
+    formatLocalDbErrorMessage(lastError, action),
+    isRetriableDbConnectionError(lastError) ? 'connection_closed' : 'storage_error',
+    lastError,
+  )
+}
+
 export async function getAllNotes(): Promise<Note[]> {
-  const db = await getDb()
-  const rows = await db.getAll('notes')
-  return rows.map(normalizeNoteRecord)
+  return withDbRetry('读取本地笔记', async (db) => {
+    const rows = await db.getAll('notes')
+    return rows.map(normalizeNoteRecord)
+  })
 }
 
 export async function getNote(id: string): Promise<Note | undefined> {
-  const db = await getDb()
-  const row = await db.get('notes', id)
-  return row ? normalizeNoteRecord(row) : undefined
+  return withDbRetry('读取本地笔记', async (db) => {
+    const row = await db.get('notes', id)
+    return row ? normalizeNoteRecord(row) : undefined
+  })
 }
 
 export async function putNote(note: Note): Promise<void> {
-  const db = await getDb()
-  await db.put('notes', note)
+  await withDbRetry('保存本地笔记', async (db) => {
+    await db.put('notes', note)
+  })
 }
 
 export async function putNotes(notes: Note[]): Promise<void> {
   if (notes.length === 0) return
-  const db = await getDb()
-  const tx = db.transaction('notes', 'readwrite')
-  for (const note of notes) {
-    await tx.store.put(note)
-  }
-  await tx.done
+  await withDbRetry('批量保存本地笔记', async (db) => {
+    const tx = db.transaction('notes', 'readwrite')
+    for (const note of notes) {
+      await tx.store.put(note)
+    }
+    await tx.done
+  })
 }
 
 export async function hardDeleteNote(id: string): Promise<void> {
-  const db = await getDb()
-  await db.delete('notes', id)
+  await withDbRetry('删除本地笔记', async (db) => {
+    await db.delete('notes', id)
+  })
 }
 
 export async function hardDeleteNotes(ids: string[]): Promise<void> {
   if (ids.length === 0) return
-  const db = await getDb()
-  const tx = db.transaction('notes', 'readwrite')
-  for (const id of ids) {
-    await tx.store.delete(id)
-  }
-  await tx.done
+  await withDbRetry('批量删除本地笔记', async (db) => {
+    const tx = db.transaction('notes', 'readwrite')
+    for (const id of ids) {
+      await tx.store.delete(id)
+    }
+    await tx.done
+  })
 }
 
 export async function deleteNotesByOwner(ownerId: string): Promise<void> {
-  const db = await getDb()
-  const all = await db.getAll('notes')
+  const all = await withDbRetry('读取待清理笔记', (db) => db.getAll('notes'))
   const toDelete = all.filter((n) => n.ownerId === ownerId).map((n) => n.id)
   await hardDeleteNotes(toDelete)
 }
 
 export async function saveLocalImage(record: LocalImageRecord): Promise<void> {
-  const db = await getDb()
-  await db.put('local_images', record)
+  await withDbRetry('保存本地图片', async (db) => {
+    await db.put('local_images', record)
+  })
 }
 
 export async function getLocalImage(id: string): Promise<LocalImageRecord | undefined> {
-  const db = await getDb()
-  return db.get('local_images', id)
+  return withDbRetry('读取本地图片', (db) => db.get('local_images', id))
 }
 
 export async function markLocalImageUploaded(id: string, uploadedPath: string): Promise<void> {
-  const db = await getDb()
-  const existing = await db.get('local_images', id)
-  if (!existing) return
-  await db.put('local_images', { ...existing, uploadedPath })
+  await withDbRetry('更新图片上传记录', async (db) => {
+    const existing = await db.get('local_images', id)
+    if (!existing) return
+    await db.put('local_images', { ...existing, uploadedPath })
+  })
 }
 
 export async function deleteLocalImage(id: string): Promise<void> {
-  const db = await getDb()
-  await db.delete('local_images', id)
+  await withDbRetry('删除本地图片', async (db) => {
+    await db.delete('local_images', id)
+  })
 }
 
 export async function getAllLocalImages(): Promise<LocalImageRecord[]> {
-  const db = await getDb()
-  return db.getAll('local_images')
+  return withDbRetry('读取本地图片列表', (db) => db.getAll('local_images'))
 }
 
 export async function getCachedImage(path: string): Promise<CachedImageRecord | undefined> {
-  const db = await getDb()
-  const record = await db.get('image_cache', path)
-  if (record) {
-    // Refresh LRU timestamp asynchronously without blocking read
-    void db.put('image_cache', { ...record, cachedAt: new Date().toISOString() })
-  }
-  return record
+  return withDbRetry('读取图片缓存', async (db) => {
+    const record = await db.get('image_cache', path)
+    if (record) {
+      // Refresh LRU timestamp asynchronously without blocking read or leaking rejections
+      void db
+        .put('image_cache', { ...record, cachedAt: new Date().toISOString() })
+        .catch(() => {})
+    }
+    return record
+  })
 }
 
 export async function putCachedImage(record: CachedImageRecord): Promise<void> {
-  const db = await getDb()
-  await db.put('image_cache', record)
+  await withDbRetry('写入图片缓存', async (db) => {
+    await db.put('image_cache', record)
 
-  // Enforce 150 MB LRU eviction
-  const all = await db.getAll('image_cache')
-  let totalBytes = all.reduce((sum, item) => sum + item.sizeBytes, 0)
-  if (totalBytes <= IMAGE_CACHE_MAX_BYTES) return
+    // Enforce 150 MB LRU eviction
+    const all = await db.getAll('image_cache')
+    let totalBytes = all.reduce((sum, item) => sum + item.sizeBytes, 0)
+    if (totalBytes <= IMAGE_CACHE_MAX_BYTES) return
 
-  const sortedOldestFirst = all
-    .filter((item) => item.path !== record.path)
-    .sort((a, b) => a.cachedAt.localeCompare(b.cachedAt))
+    const sortedOldestFirst = all
+      .filter((item) => item.path !== record.path)
+      .sort((a, b) => a.cachedAt.localeCompare(b.cachedAt))
 
-  const tx = db.transaction('image_cache', 'readwrite')
-  for (const item of sortedOldestFirst) {
-    if (totalBytes <= IMAGE_CACHE_MAX_BYTES) break
-    await tx.store.delete(item.path)
-    totalBytes -= item.sizeBytes
-  }
-  await tx.done
+    const tx = db.transaction('image_cache', 'readwrite')
+    for (const item of sortedOldestFirst) {
+      if (totalBytes <= IMAGE_CACHE_MAX_BYTES) break
+      await tx.store.delete(item.path)
+      totalBytes -= item.sizeBytes
+    }
+    await tx.done
+  })
 }
 
 export async function clearImageCache(): Promise<void> {
-  const db = await getDb()
-  await db.clear('image_cache')
+  await withDbRetry('清理图片缓存', (db) => db.clear('image_cache'))
 }
 
 export async function getPendingHardDeletes(): Promise<PendingHardDelete[]> {
-  const db = await getDb()
-  return db.getAll('pending_hard_deletes')
+  return withDbRetry('读取待同步删除队列', (db) => db.getAll('pending_hard_deletes'))
 }
 
 export async function putPendingHardDelete(record: PendingHardDelete): Promise<void> {
-  const db = await getDb()
-  await db.put('pending_hard_deletes', record)
+  await withDbRetry('记录待同步删除', async (db) => {
+    await db.put('pending_hard_deletes', record)
+  })
 }
 
 export async function deletePendingHardDeletes(ids: string[]): Promise<void> {
   if (ids.length === 0) return
-  const db = await getDb()
-  const tx = db.transaction('pending_hard_deletes', 'readwrite')
-  for (const id of ids) {
-    await tx.store.delete(id)
-  }
-  await tx.done
+  await withDbRetry('清理待同步删除队列', async (db) => {
+    const tx = db.transaction('pending_hard_deletes', 'readwrite')
+    for (const id of ids) {
+      await tx.store.delete(id)
+    }
+    await tx.done
+  })
 }
 
 export async function clearPendingHardDeletesByOwner(ownerId: string): Promise<void> {
-  const db = await getDb()
-  const all = await db.getAll('pending_hard_deletes')
+  const all = await withDbRetry('读取待同步删除队列', (db) =>
+    db.getAll('pending_hard_deletes'),
+  )
   const ids = all.filter((d) => d.ownerId === ownerId).map((d) => d.id)
   await deletePendingHardDeletes(ids)
 }
 
 export async function getMeta(key: string): Promise<string | null> {
-  const db = await getDb()
-  const row = await db.get('meta', key)
-  return row ? row.value : null
+  return withDbRetry('读取本地配置元数据', async (db) => {
+    const row = await db.get('meta', key)
+    return row ? row.value : null
+  })
 }
 
 export async function setMeta(key: string, value: string): Promise<void> {
-  const db = await getDb()
-  await db.put('meta', { key, value })
+  await withDbRetry('写入本地配置元数据', async (db) => {
+    await db.put('meta', { key, value })
+  })
 }
 
 export async function deleteMeta(key: string): Promise<void> {
-  const db = await getDb()
-  await db.delete('meta', key)
+  await withDbRetry('删除本地配置元数据', async (db) => {
+    await db.delete('meta', key)
+  })
 }
 
 // Synchronous multi-note crash recovery buffer in localStorage
@@ -317,8 +487,8 @@ export async function flushRecoveryDraftsToDb(): Promise<number> {
       await putNote(draft)
       restored += 1
     }
+    removeRecoveryDraft(draft.id)
   }
-  writeRecoveryMap({})
   return restored
 }
 
