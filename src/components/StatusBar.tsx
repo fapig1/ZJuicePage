@@ -1,4 +1,4 @@
-import { Cloud, CloudOff, Loader2, WifiOff } from 'lucide-react'
+import { AlertTriangle, Cloud, CloudOff, Loader2, WifiOff } from 'lucide-react'
 import { useMemo } from 'react'
 import { countWords } from '../lib/markdown'
 import type { Note, SyncStatusSummary } from '../types/note'
@@ -7,6 +7,7 @@ interface StatusBarProps {
   note: Note | null
   isOnline: boolean
   isSavingLocally: boolean
+  localSaveError?: string | null
   isUploadingImage: boolean
   syncSummary: SyncStatusSummary
 }
@@ -15,6 +16,7 @@ export function StatusBar({
   note,
   isOnline,
   isSavingLocally,
+  localSaveError = null,
   isUploadingImage,
   syncSummary,
 }: StatusBarProps) {
@@ -41,13 +43,23 @@ export function StatusBar({
       </div>
 
       <div className="flex items-center gap-2 sm:gap-3 shrink-0 whitespace-nowrap">
-        <span>
-          {isSavingLocally
-            ? '正在保存…'
-            : note?.syncStatus === 'pending' && syncSummary.mode === 'cloud'
-              ? '已存本地 · 待同步'
-              : '已保存'}
-        </span>
+        {localSaveError ? (
+          <span
+            title={localSaveError}
+            className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-medium"
+          >
+            <AlertTriangle className="w-3 h-3 shrink-0" />
+            本地保存失败
+          </span>
+        ) : (
+          <span>
+            {isSavingLocally
+              ? '正在保存…'
+              : note?.syncStatus === 'pending' && syncSummary.mode === 'cloud'
+                ? '已存本地 · 待同步'
+                : '已保存'}
+          </span>
+        )}
 
         {!isOnline ? (
           <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
@@ -68,6 +80,14 @@ export function StatusBar({
           <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
             <CloudOff className="w-3 h-3" />
             登录已过期
+          </span>
+        ) : syncSummary.state === 'error' ? (
+          <span
+            title={syncSummary.errorMessage || '云端同步异常'}
+            className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400"
+          >
+            <AlertTriangle className="w-3 h-3" />
+            同步异常
           </span>
         ) : (
           <span className="inline-flex items-center gap-1">

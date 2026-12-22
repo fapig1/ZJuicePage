@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { FilePlus2 } from 'lucide-react'
+import { AlertTriangle, FilePlus2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CloudSyncModal } from './components/CloudSyncModal'
 import { MarkdownEditor } from './components/MarkdownEditor'
@@ -18,15 +18,18 @@ import {
   clearImageCache,
   deleteMeta,
   flushRecoveryDraftsToDb,
+  formatLocalDbErrorMessage,
   getAllNotes,
   getCustomFolders,
   getMeta,
   getPendingHardDeletes,
   hardDeleteNotes,
+  isLocalDbError,
   putNote,
   putNotes,
   putPendingHardDelete,
   removeRecoveryDraft,
+  resetDbConnection,
   saveCustomFolders,
   saveRecoveryDrafts,
   seedInitialNotesIfNeeded,
@@ -207,7 +210,10 @@ export function App() {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   )
+  const [bootError, setBootError] = useState<string | null>(null)
+  const [bootAttempt, setBootAttempt] = useState(0)
   const [isSavingLocally, setIsSavingLocally] = useState(false)
+  const [localSaveError, setLocalSaveError] = useState<string | null>(null)
   const [isUploadingImage, setIsUploadingImage] = useState(false)
   const [scrollRatio, setScrollRatio] = useState<number | undefined>(undefined)
 
@@ -247,6 +253,7 @@ export function App() {
   const accountConflictRef = useRef<AccountSwitchConflict | null>(null)
   accountConflictRef.current = accountConflict
   const lastWakeSyncAtRef = useRef<number>(0)
+  const lastLocalSaveToastAtRef = useRef<number>(0)
   const editorReplaceCursorRef = useRef<((fromUrl: string, toUrl: string) => void) | null>(
     null,
   )
@@ -327,20 +334,24 @@ export function App() {
         if (msg.noteId && dirtyNotesRef.current.has(msg.noteId)) {
           return
         }
-        void getAllNotes().then((fresh) => {
-          setNotes((prev) => {
-            const byId = new Map(fresh.map((n) => [n.id, n]))
-            for (const [dirtyId, dirtyNote] of dirtyNotesRef.current.entries()) {
-              byId.set(dirtyId, dirtyNote)
-            }
-            for (const existing of prev) {
-              if (!byId.has(existing.id) && dirtyNotesRef.current.has(existing.id)) {
-                byId.set(existing.id, existing)
+        void getAllNotes()
+          .then((fresh) => {
+            setNotes((prev) => {
+              const byId = new Map(fresh.map((n) => [n.id, n]))
+              for (const [dirtyId, dirtyNote] of dirtyNotesRef.current.entries()) {
+                byId.set(dirtyId, dirtyNote)
               }
-            }
-            return sortNotes(Array.from(byId.values()))
+              for (const existing of prev) {
+                if (!byId.has(existing.id) && dirtyNotesRef.current.has(existing.id)) {
+                  byId.set(existing.id, existing)
+                }
+              }
+              return sortNotes(Array.from(byId.values()))
+            })
           })
-        })
+          .catch(() => {
+            // Ignore transient cross-tab reload failure
+          })
       }
     }
 
@@ -357,6 +368,28 @@ export function App() {
       // Ignore closed channel
     }
   }, [])
+
+  const handleLocalSaveFailure = useCallback(
+    (failedNote: Note, err: unknown, opts?: { forceToast?: boolean }) => {
+      const currentDirty = dirtyNotesRef.current.get(failedNote.id)
+      if (!currentDirty || failedNote.localRevision >= currentDirty.localRevision) {
+        dirtyNotesRef.current.set(failedNote.id, failedNote)
+      }
+      const latestToBackUp = dirtyNotesRef.current.get(failedNote.id) ?? failedNote
+      saveRecoveryDrafts([latestToBackUp])
+
+      const msg = formatLocalDbErrorMessage(err, '保存本地笔记')
+      setLocalSaveError(msg)
+      setIsSavingLocally(false)
+
+      const now = Date.now()
+      if (opts?.forceToast || now - lastLocalSaveToastAtRef.current >= 4000) {
+        lastLocalSaveToastAtRef.current = now
+        pushToast(`草稿已暂存恢复区：${msg}`, 'error')
+      }
+    },
+    [pushToast],
+  )
 
   const persistNoteToDb = useCallback((note: Note): Promise<void> => {
     const writePromise = putNote(note).finally(() => {
@@ -377,25 +410,45 @@ export function App() {
       if (!dirty) return
 
       dirtyNotesRef.current.delete(noteId)
-      await persistNoteToDb(dirty)
+      try {
+        await persistNoteToDb(dirty)
+      } catch (err) {
+        handleLocalSaveFailure(dirty, err)
+        throw err
+      }
       if (!dirtyNotesRef.current.has(noteId)) {
         removeRecoveryDraft(noteId)
       }
       notifyOtherTabs(noteId)
       if (dirtyNotesRef.current.size === 0) {
         setIsSavingLocally(false)
+        setLocalSaveError(null)
       }
     },
-    [notifyOtherTabs, persistNoteToDb],
+    [handleLocalSaveFailure, notifyOtherTabs, persistNoteToDb],
   )
 
   const flushAllDirtyNotes = useCallback(async () => {
     const ids = Array.from(dirtyNotesRef.current.keys())
+    let firstError: unknown = null
     for (const id of ids) {
-      await flushDirtyNoteNow(id)
+      try {
+        await flushDirtyNoteNow(id)
+      } catch (err) {
+        if (firstError === null) firstError = err
+      }
     }
     if (pendingWritesRef.current.size > 0) {
-      await Promise.all(Array.from(pendingWritesRef.current))
+      const settled = await Promise.allSettled(Array.from(pendingWritesRef.current))
+      if (firstError === null) {
+        const rejected = settled.find(
+          (res): res is PromiseRejectedResult => res.status === 'rejected',
+        )
+        if (rejected) firstError = rejected.reason
+      }
+    }
+    if (firstError !== null) {
+      throw firstError
     }
   }, [flushDirtyNoteNow])
 
@@ -416,11 +469,11 @@ export function App() {
       const client = supabaseClient
       if (!client || !userId || !isOnline || accountConflict) return
 
-      await flushAllDirtyNotes()
       setSyncError(null)
       setSyncState('syncing')
 
       try {
+        await flushAllDirtyNotes()
         const outcome = await coordinatorRef.current.fullSync({
           supabase: client,
           userId,
@@ -484,11 +537,20 @@ export function App() {
           pushToast('云端同步完成', 'success')
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : '同步失败，请稍后重试'
-        setSyncError(msg)
+        const isLocal = isLocalDbError(err)
+        const rawMsg = err instanceof Error ? err.message : '同步失败，请稍后重试'
+        const displayMsg = isLocal
+          ? rawMsg
+          : /云端|同步/.test(rawMsg)
+            ? rawMsg
+            : `云端同步失败：${rawMsg}`
+        if (isLocal) {
+          setLocalSaveError(rawMsg)
+        }
+        setSyncError(displayMsg)
         setSyncState('error')
         if (!opts?.silent) {
-          pushToast(`同步失败：${msg}`, 'error')
+          pushToast(isLocal ? displayMsg : `同步失败：${displayMsg}`, 'error')
         }
       }
     },
@@ -553,47 +615,55 @@ export function App() {
   useEffect(() => {
     let mounted = true
     const boot = async () => {
-      await flushRecoveryDraftsToDb()
-      const initial = sortNotes(await seedInitialNotesIfNeeded())
-      if (!mounted) return
+      setLoading(true)
+      setBootError(null)
+      try {
+        await flushRecoveryDraftsToDb()
+        const initial = sortNotes(await seedInitialNotesIfNeeded())
+        if (!mounted) return
 
-      setNotes(initial)
-      const firstActive = initial.find((n) => !n.isDeleted) || initial[0]
-      setActiveNoteId(firstActive ? firstActive.id : null)
+        setNotes(initial)
+        const firstActive = initial.find((n) => !n.isDeleted) || initial[0]
+        setActiveNoteId(firstActive ? firstActive.id : null)
 
-      const lastSynced = await getMeta('lastSyncedAt')
-      if (mounted && lastSynced) setLastSyncedAt(lastSynced)
+        const lastSynced = await getMeta('lastSyncedAt')
+        if (mounted && lastSynced) setLastSyncedAt(lastSynced)
 
-      const client = getSupabaseClient()
-      if (client) {
-        try {
-          const { data } = await client.auth.getSession()
-          const session = data.session
-          if (mounted && session?.user) {
-            await handleAccountSessionDetected(
-              session.user.id,
-              session.user.email ?? null,
-            )
-            setSyncState(navigator.onLine ? 'synced' : 'offline')
-          } else if (mounted) {
-            const lastOwner = await getMeta('lastOwnerId')
-            setSyncState(lastOwner ? 'expired' : 'local')
-          }
-        } catch {
-          if (mounted) {
-            setSyncState(navigator.onLine ? 'local' : 'offline')
+        const client = getSupabaseClient()
+        if (client) {
+          try {
+            const { data } = await client.auth.getSession()
+            const session = data.session
+            if (mounted && session?.user) {
+              await handleAccountSessionDetected(
+                session.user.id,
+                session.user.email ?? null,
+              )
+              setSyncState(navigator.onLine ? 'synced' : 'offline')
+            } else if (mounted) {
+              const lastOwner = await getMeta('lastOwnerId')
+              setSyncState(lastOwner ? 'expired' : 'local')
+            }
+          } catch {
+            if (mounted) {
+              setSyncState(navigator.onLine ? 'local' : 'offline')
+            }
           }
         }
+      } catch (err) {
+        if (mounted) {
+          setBootError(formatLocalDbErrorMessage(err, '打开本地笔记库'))
+        }
+      } finally {
+        if (mounted) setLoading(false)
       }
-
-      if (mounted) setLoading(false)
     }
 
     void boot()
     return () => {
       mounted = false
     }
-  }, [handleAccountSessionDetected])
+  }, [bootAttempt, handleAccountSessionDetected])
 
   // Subscribe to Supabase Auth state changes
   useEffect(() => {
@@ -633,7 +703,7 @@ export function App() {
       userId,
       coordinator: coordinatorRef.current,
       onDataChanged: () => {
-        void reloadNotesFromDb()
+        void reloadNotesFromDb().catch(() => {})
       },
       onReconnect: () => {
         void triggerFullSync({ silent: true })
@@ -662,7 +732,7 @@ export function App() {
       triggerWakeSync()
     }
     const handleBlur = () => {
-      void flushAllDirtyNotes()
+      void flushAllDirtyNotes().catch(() => {})
     }
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -672,7 +742,7 @@ export function App() {
         if (dirtyList.length > 0) {
           saveRecoveryDrafts(dirtyList)
         }
-        void flushAllDirtyNotes()
+        void flushAllDirtyNotes().catch(() => {})
       }
     }
     const handlePageHide = () => {
@@ -762,27 +832,32 @@ export function App() {
         if (!latest) return
         dirtyNotesRef.current.delete(noteId)
 
-        void persistNoteToDb(latest).then(() => {
-          if (!dirtyNotesRef.current.has(noteId)) {
-            removeRecoveryDraft(noteId)
-          }
-          notifyOtherTabs(noteId)
-          if (dirtyNotesRef.current.size === 0) {
-            setIsSavingLocally(false)
-          }
-          scheduleCloudPush()
-        })
+        void persistNoteToDb(latest)
+          .then(() => {
+            if (!dirtyNotesRef.current.has(noteId)) {
+              removeRecoveryDraft(noteId)
+            }
+            notifyOtherTabs(noteId)
+            if (dirtyNotesRef.current.size === 0) {
+              setIsSavingLocally(false)
+              setLocalSaveError(null)
+            }
+            scheduleCloudPush()
+          })
+          .catch((err) => {
+            handleLocalSaveFailure(latest, err)
+          })
       }, 250)
 
       saveTimersRef.current.set(noteId, timer)
     },
-    [notifyOtherTabs, persistNoteToDb, scheduleCloudPush],
+    [handleLocalSaveFailure, notifyOtherTabs, persistNoteToDb, scheduleCloudPush],
   )
 
   const handleSelectNote = useCallback(
     (nextId: string) => {
       if (activeNoteIdRef.current && activeNoteIdRef.current !== nextId) {
-        void flushDirtyNoteNow(activeNoteIdRef.current)
+        void flushDirtyNoteNow(activeNoteIdRef.current).catch(() => {})
       }
       setActiveNoteId(nextId)
     },
@@ -790,41 +865,48 @@ export function App() {
   )
 
   const handleCreateNote = useCallback(async () => {
-    if (activeNoteIdRef.current) {
-      await flushDirtyNoteNow(activeNoteIdRef.current)
+    try {
+      if (activeNoteIdRef.current) {
+        await flushDirtyNoteNow(activeNoteIdRef.current)
+      }
+      const now = new Date().toISOString()
+      const targetFolder = selectedFolder && selectedFolder !== '' ? selectedFolder : ''
+      const newNote: Note = {
+        id: generateId(),
+        title: '',
+        content: '',
+        folder: targetFolder,
+        tags: filter !== 'trash' && selectedTag ? [selectedTag] : [],
+        isPinned: filter === 'pinned',
+        isDeleted: false,
+        createdAt: now,
+        updatedAt: now,
+        localRevision: 1,
+        serverVersion: null,
+        serverUpdatedAt: null,
+        ownerId: userId,
+        isSeed: false,
+        syncStatus: 'pending',
+        lastSyncedAt: null,
+      }
+      await putNote(newNote)
+      notifyOtherTabs(newNote.id)
+      notesRef.current = sortNotes([newNote, ...notesRef.current])
+      setNotes((prev) => sortNotes([newNote, ...prev]))
+      if (filter === 'trash') setFilter('all')
+      setActiveNoteId(newNote.id)
+      if (viewMode === 'preview') setViewMode('live')
+      scheduleCloudPush()
+    } catch (err) {
+      const msg = formatLocalDbErrorMessage(err, '新建笔记')
+      setLocalSaveError(msg)
+      pushToast(msg, 'error')
     }
-    const now = new Date().toISOString()
-    const targetFolder = selectedFolder && selectedFolder !== '' ? selectedFolder : ''
-    const newNote: Note = {
-      id: generateId(),
-      title: '',
-      content: '',
-      folder: targetFolder,
-      tags: filter !== 'trash' && selectedTag ? [selectedTag] : [],
-      isPinned: filter === 'pinned',
-      isDeleted: false,
-      createdAt: now,
-      updatedAt: now,
-      localRevision: 1,
-      serverVersion: null,
-      serverUpdatedAt: null,
-      ownerId: userId,
-      isSeed: false,
-      syncStatus: 'pending',
-      lastSyncedAt: null,
-    }
-    await putNote(newNote)
-    notifyOtherTabs(newNote.id)
-    notesRef.current = sortNotes([newNote, ...notesRef.current])
-    setNotes((prev) => sortNotes([newNote, ...prev]))
-    if (filter === 'trash') setFilter('all')
-    setActiveNoteId(newNote.id)
-    if (viewMode === 'preview') setViewMode('live')
-    scheduleCloudPush()
   }, [
     filter,
     flushDirtyNoteNow,
     notifyOtherTabs,
+    pushToast,
     scheduleCloudPush,
     selectedFolder,
     selectedTag,
@@ -1211,9 +1293,11 @@ export function App() {
 
   const handleOpenShare = useCallback(() => {
     if (!activeNote || activeNote.isDeleted) return
-    void flushDirtyNoteNow(activeNote.id).then(() => {
-      setShareModalOpen(true)
-    })
+    void flushDirtyNoteNow(activeNote.id)
+      .catch(() => {})
+      .finally(() => {
+        setShareModalOpen(true)
+      })
   }, [activeNote, flushDirtyNoteNow])
 
   const handleExitShareView = useCallback(() => {
@@ -1372,13 +1456,17 @@ export function App() {
         })
       } else if (e.key.toLowerCase() === 's') {
         e.preventDefault()
-        void flushAllDirtyNotes().then(() => {
-          if (supabaseClient && userId && isOnline) {
-            void triggerFullSync()
-          } else {
-            pushToast('已保存至本地浏览器', 'success')
-          }
-        })
+        void flushAllDirtyNotes()
+          .then(() => {
+            if (supabaseClient && userId && isOnline) {
+              void triggerFullSync()
+            } else {
+              pushToast('已保存至本地浏览器', 'success')
+            }
+          })
+          .catch(() => {
+            // handleLocalSaveFailure already preserved the draft and notified the user
+          })
       }
     }
 
@@ -1420,22 +1508,28 @@ export function App() {
       await resetSupabaseClient()
       setSupabaseClient(getSupabaseClient())
     }
-    if (oldUid) {
-      await purgeAccountLocalCache(oldUid)
-    } else {
-      await clearImageCache()
+    try {
+      if (oldUid) {
+        await purgeAccountLocalCache(oldUid)
+      } else {
+        await clearImageCache()
+      }
+      await deleteMeta('lastOwnerId')
+      await deleteMeta('lastSyncedAt')
+    } catch (err) {
+      const msg = formatLocalDbErrorMessage(err, '清理本地缓存')
+      setLocalSaveError(msg)
+      pushToast(msg, 'error')
     }
-    await deleteMeta('lastOwnerId')
-    await deleteMeta('lastSyncedAt')
     setUserId(null)
     setUserEmail(null)
     setLastSyncedAt(null)
     setSyncError(null)
     setAccountConflict(null)
     setSyncState('local')
-    await reloadNotesFromDb()
+    await reloadNotesFromDb().catch(() => {})
     notifyOtherTabs()
-  }, [notifyOtherTabs, reloadNotesFromDb, supabaseClient, userId])
+  }, [notifyOtherTabs, pushToast, reloadNotesFromDb, supabaseClient, userId])
 
   const handleResolveAccountConflict = useCallback(
     async (action: 'discard_old' | 'cancel_switch') => {
@@ -1540,6 +1634,47 @@ export function App() {
     return (
       <div className="h-[100dvh] w-full flex items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)] text-sm">
         正在唤醒本地笔记库…
+      </div>
+    )
+  }
+
+  if (bootError) {
+    return (
+      <div className="h-[100dvh] w-full flex items-center justify-center p-4 bg-[var(--bg-app)] text-[var(--text-primary)]">
+        <div className="max-w-md w-full p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm space-y-4">
+          <div className="flex items-start gap-2.5 text-rose-600 dark:text-rose-400">
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h1 className="text-base font-semibold">无法打开本地浏览器数据库</h1>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)] break-words">
+                {bootError}
+              </p>
+            </div>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+            常见原因包括隐私/无痕模式存储受限、站点数据被清理或浏览器存储连接异常。可先点击重试；如仍失败请刷新页面或改用常规浏览器窗口。
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                resetDbConnection()
+                setBootAttempt((n) => n + 1)
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>重试连接本地库</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] cursor-pointer"
+            >
+              刷新页面
+            </button>
+          </div>
+        </div>
       </div>
     )
   }
@@ -1825,6 +1960,7 @@ export function App() {
           note={activeNote}
           isOnline={isOnline}
           isSavingLocally={isSavingLocally}
+          localSaveError={localSaveError}
           isUploadingImage={isUploadingImage}
           syncSummary={syncSummary}
         />
