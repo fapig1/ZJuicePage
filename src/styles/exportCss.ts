@@ -14,6 +14,11 @@ const THEME_TOKENS: Record<
     borderSubtle: string
     borderStrong: string
     codeBg: string
+    codeKeyword: string
+    codeString: string
+    codeComment: string
+    codeNumber: string
+    codeMeta: string
     bgHover: string
     hlYellowBg: string
     hlYellowLine: string
@@ -38,6 +43,11 @@ const THEME_TOKENS: Record<
     borderSubtle: 'rgba(35, 34, 31, 0.12)',
     borderStrong: 'rgba(35, 34, 31, 0.22)',
     codeBg: '#f1eee7',
+    codeKeyword: '#a8442f',
+    codeString: '#3f7d55',
+    codeComment: '#8f8a82',
+    codeNumber: '#9a6a1f',
+    codeMeta: '#7a5ea8',
     bgHover: 'rgba(35, 34, 31, 0.04)',
     hlYellowBg: 'rgba(245, 210, 78, 0.42)',
     hlYellowLine: 'rgba(217, 169, 22, 0.62)',
@@ -61,6 +71,11 @@ const THEME_TOKENS: Record<
     borderSubtle: 'rgba(15, 23, 42, 0.1)',
     borderStrong: 'rgba(15, 23, 42, 0.2)',
     codeBg: '#f3f5f8',
+    codeKeyword: '#cf222e',
+    codeString: '#0a3069',
+    codeComment: '#6e7781',
+    codeNumber: '#0550ae',
+    codeMeta: '#8250df',
     bgHover: 'rgba(15, 23, 42, 0.04)',
     hlYellowBg: 'rgba(250, 216, 76, 0.42)',
     hlYellowLine: 'rgba(212, 166, 15, 0.58)',
@@ -84,6 +99,11 @@ const THEME_TOKENS: Record<
     borderSubtle: 'rgba(216, 222, 233, 0.12)',
     borderStrong: 'rgba(216, 222, 233, 0.24)',
     codeBg: '#252a34',
+    codeKeyword: '#81a1c1',
+    codeString: '#a3be8c',
+    codeComment: '#7f8b9f',
+    codeNumber: '#d08770',
+    codeMeta: '#b48ead',
     bgHover: 'rgba(216, 222, 233, 0.06)',
     hlYellowBg: 'rgba(235, 203, 139, 0.28)',
     hlYellowLine: 'rgba(235, 203, 139, 0.58)',
@@ -107,6 +127,11 @@ const THEME_TOKENS: Record<
     borderSubtle: 'rgba(206, 205, 195, 0.12)',
     borderStrong: 'rgba(206, 205, 195, 0.22)',
     codeBg: '#1f1e1b',
+    codeKeyword: '#e58344',
+    codeString: '#9cc27a',
+    codeComment: '#75736c',
+    codeNumber: '#e0b05a',
+    codeMeta: '#b18cde',
     bgHover: 'rgba(206, 205, 195, 0.055)',
     hlYellowBg: 'rgba(218, 182, 58, 0.28)',
     hlYellowLine: 'rgba(224, 190, 74, 0.56)',
@@ -140,6 +165,11 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
       --border-subtle: ${palette.borderSubtle};
       --border-strong: ${palette.borderStrong};
       --code-bg: ${palette.codeBg};
+      --code-keyword: ${palette.codeKeyword};
+      --code-string: ${palette.codeString};
+      --code-comment: ${palette.codeComment};
+      --code-number: ${palette.codeNumber};
+      --code-meta: ${palette.codeMeta};
       --bg-hover: ${palette.bgHover};
       --hl-yellow-bg: ${palette.hlYellowBg};
       --hl-yellow-line: ${palette.hlYellowLine};
@@ -234,6 +264,11 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
       white-space: pre-wrap; word-break: break-word;
     }
     .markdown-prose pre code { padding: 0; background: transparent; color: var(--text-primary); }
+    .markdown-prose pre code .ink-code-keyword { color: var(--code-keyword); font-weight: 600; }
+    .markdown-prose pre code .ink-code-string { color: var(--code-string); }
+    .markdown-prose pre code .ink-code-comment { color: var(--code-comment); font-style: italic; }
+    .markdown-prose pre code .ink-code-number { color: var(--code-number); }
+    .markdown-prose pre code .ink-code-meta { color: var(--code-meta); }
     .markdown-prose hr { border: none; border-top: 1px solid var(--border-subtle); margin: 1.8em 0; }
     .markdown-prose .ink-table-scroll { max-width: 100%; overflow-x: auto; margin: 1.25em 0; }
     .markdown-prose table { width: 100%; border-collapse: collapse; margin: 1.25em 0; font-size: 0.94em; }

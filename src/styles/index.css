@@ -22,6 +22,11 @@
   --accent-fg: #ffffff;
   --accent-soft: rgba(196, 80, 59, 0.11);
   --code-bg: #f1eee7;
+  --code-keyword: #a8442f;
+  --code-string: #3f7d55;
+  --code-comment: #8f8a82;
+  --code-number: #9a6a1f;
+  --code-meta: #7a5ea8;
   --blockquote-bg: rgba(196, 80, 59, 0.04);
   --blockquote-border: #c4503b;
   --shadow-soft: 0 10px 32px rgba(35, 34, 31, 0.08);
@@ -58,6 +63,11 @@
   --accent-fg: #ffffff;
   --accent-soft: rgba(37, 99, 235, 0.1);
   --code-bg: #f3f5f8;
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-comment: #6e7781;
+  --code-number: #0550ae;
+  --code-meta: #8250df;
   --blockquote-bg: rgba(37, 99, 235, 0.04);
   --blockquote-border: #2563eb;
   --shadow-soft: 0 10px 32px rgba(15, 23, 42, 0.07);
@@ -94,6 +104,11 @@
   --accent-fg: #1e232c;
   --accent-soft: rgba(136, 192, 208, 0.15);
   --code-bg: #252a34;
+  --code-keyword: #81a1c1;
+  --code-string: #a3be8c;
+  --code-comment: #7f8b9f;
+  --code-number: #d08770;
+  --code-meta: #b48ead;
   --blockquote-bg: rgba(136, 192, 208, 0.07);
   --blockquote-border: #81a1c1;
   --shadow-soft: 0 14px 40px rgba(15, 18, 24, 0.45);
@@ -130,6 +145,11 @@
   --accent-fg: #141311;
   --accent-soft: rgba(218, 112, 44, 0.15);
   --code-bg: #1f1e1b;
+  --code-keyword: #e58344;
+  --code-string: #9cc27a;
+  --code-comment: #75736c;
+  --code-number: #e0b05a;
+  --code-meta: #b18cde;
   --blockquote-bg: rgba(218, 112, 44, 0.065);
   --blockquote-border: #da702c;
   --shadow-soft: 0 14px 40px rgba(0, 0, 0, 0.55);
@@ -551,6 +571,36 @@ body,
   letter-spacing: 0.06em;
   color: var(--text-muted);
   user-select: none;
+}
+
+/* Code syntax highlighting tokens */
+/* CodeMirror wraps highlighted code text in syntax spans (e.g. monospace
+   tokens with their own accent color), so target descendants as well. */
+.ink-cm-host .ink-code-keyword,
+.ink-cm-host .ink-code-keyword * {
+  color: var(--code-keyword);
+  font-weight: 600;
+}
+
+.ink-cm-host .ink-code-string,
+.ink-cm-host .ink-code-string * {
+  color: var(--code-string);
+}
+
+.ink-cm-host .ink-code-comment,
+.ink-cm-host .ink-code-comment * {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+.ink-cm-host .ink-code-number,
+.ink-cm-host .ink-code-number * {
+  color: var(--code-number);
+}
+
+.ink-cm-host .ink-code-meta,
+.ink-cm-host .ink-code-meta * {
+  color: var(--code-meta);
 }
 
 /* Task list & bullets */

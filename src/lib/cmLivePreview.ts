@@ -11,6 +11,7 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemir
 import { tags } from '@lezer/highlight'
 import { InlineContext, type MarkdownConfig } from '@lezer/markdown'
 import { computeEmphasisFlanking } from './emphasisFlanking'
+import { normalizeCodeLanguage, tokenizeCode } from './codeHighlight'
 import { findHighlightRanges } from './highlight'
 import { renderMarkdown } from './markdown'
 import {
@@ -866,6 +867,85 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
           if (ln === startLine.number) classes.push('cm-md-codeblock-start')
           if (ln === endLine.number) classes.push('cm-md-codeblock-end')
           decos.push(Decoration.line({ class: classes.join(' ') }).range(lineObj.from))
+        }
+
+        // Syntax-highlight C / Python code block body lines (excluding fence lines)
+        if (endLine.number > startLine.number) {
+          const fenceMatch = startLine.text.match(/^\s{0,3}(`{3,}|~{3,})\s*([^\s`~]*)/)
+          const rawLang = fenceMatch ? fenceMatch[2] : ''
+          const normalizedLang = normalizeCodeLanguage(rawLang)
+          if (normalizedLang) {
+            const fenceChar = fenceMatch ? fenceMatch[1][0] : '`'
+            const fenceLen = fenceMatch ? fenceMatch[1].length : 3
+            const closeRe = new RegExp(`^\\s{0,3}${fenceChar}{${fenceLen},}\\s*$`)
+            let innerEndLineNumber = endLine.number
+            for (let ln = startLine.number + 1; ln <= endLine.number; ln += 1) {
+              if (closeRe.test(state.doc.line(ln).text)) {
+                innerEndLineNumber = ln - 1
+                break
+              }
+            }
+
+            const innerStartLineNumber = startLine.number + 1
+            if (innerEndLineNumber >= innerStartLineNumber) {
+              const innerFrom = state.doc.line(innerStartLineNumber).from
+              const innerTo = state.doc.line(innerEndLineNumber).to
+              if (innerFrom < innerTo) {
+                const codeText = state.doc.sliceString(innerFrom, innerTo)
+                const tokens = tokenizeCode(codeText, normalizedLang)
+                const lineInfos: Array<{
+                  docFrom: number
+                  docTo: number
+                  relFrom: number
+                  relTo: number
+                }> = []
+                for (let ln = innerStartLineNumber; ln <= innerEndLineNumber; ln += 1) {
+                  const lineObj = state.doc.line(ln)
+                  lineInfos.push({
+                    docFrom: lineObj.from,
+                    docTo: lineObj.to,
+                    relFrom: lineObj.from - innerFrom,
+                    relTo: lineObj.to - innerFrom,
+                  })
+                }
+                let lineIdx = 0
+                for (const token of tokens) {
+                  while (
+                    lineIdx < lineInfos.length &&
+                    lineInfos[lineIdx].relTo <= token.from
+                  ) {
+                    lineIdx += 1
+                  }
+                  let idx = lineIdx
+                  while (idx < lineInfos.length && lineInfos[idx].relFrom < token.to) {
+                    const info = lineInfos[idx]
+                    const segFrom = Math.max(token.from, info.relFrom)
+                    const segTo = Math.min(token.to, info.relTo)
+                    if (segFrom < segTo) {
+                      const docFrom = innerFrom + segFrom
+                      const docTo = innerFrom + segTo
+                      if (
+                        docFrom >= info.docFrom &&
+                        docTo <= info.docTo &&
+                        docFrom >= 0 &&
+                        docTo <= state.doc.length
+                      ) {
+                        decos.push(
+                          Decoration.mark({ class: `ink-code-${token.kind}` }).range(
+                            docFrom,
+                            docTo,
+                          ),
+                        )
+                      }
+                    }
+                    if (info.relTo >= token.to) break
+                    idx += 1
+                  }
+                  lineIdx = idx
+                }
+              }
+            }
+          }
         }
 
         if (!active && endLine.number > startLine.number) {
