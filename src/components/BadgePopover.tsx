@@ -1,6 +1,7 @@
 import { ChevronUp, Pencil, Trash2 } from 'lucide-react'
 import { HIGHLIGHT_PALETTE } from '../lib/highlight'
-import { useState } from 'react'
+import { renderMarkdown } from '../lib/markdown'
+import { useMemo, useState } from 'react'
 import type { Badge, HighlightColor } from '../lib/highlight'
 import { BadgeIcon } from './BadgeIcon'
 
@@ -31,6 +32,9 @@ export function BadgePopover({ word, external, badge, color, revealed = false, o
   const gloss = badge.mode === 'gloss'
   const open = answer ? revealed : external || pinned || (gloss && hover)
 
+  const html = useMemo(() => open ? renderMarkdown(badge.body, { badgeBody: true }).trim() : '',
+    [open, badge.body])
+
   function toggle() {
     if (answer) return onToggleReveal()
     setHover(false)
@@ -60,7 +64,9 @@ export function BadgePopover({ word, external, badge, color, revealed = false, o
         {onEdit && <button aria-label="编辑" onClick={onEdit}><Pencil size={14} /><span className="sr-only">编辑</span></button>}
         {onDelete && <button aria-label="删除" onClick={onDelete}><Trash2 size={14} /></button>}
       </span>
-      <span className="block max-h-[min(40vh,15rem)] overflow-auto whitespace-pre-wrap break-words">{badge.body}</span>
+      <span className="markdown-prose badge-body"
+        onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}
+        onClick={e => e.stopPropagation()} dangerouslySetInnerHTML={{ __html: html }} />
     </span>}
   </span>
 }
