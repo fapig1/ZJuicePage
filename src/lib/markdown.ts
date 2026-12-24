@@ -39,13 +39,15 @@ export function ensureDomPurifyHooks(): void {
     }
   })
 
-  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  DOMPurify.addHook('afterSanitizeAttributes', (node, _, config) => {
     const el = node as Element
+    const inCard = config.FORBID_ATTR?.includes('data-shape')
+    if (inCard) el.classList.remove('ink-badge-target', 'ink-badge', 'ink-gloss')
     if (el.tagName === 'A') {
       const href = el.getAttribute('href') || ''
       if (href && !ALLOWED_URI_REGEXP.test(href)) {
         el.removeAttribute('href')
-      } else if (/^https?:\/\//i.test(href)) {
+      } else if ((inCard && href) || /^https?:\/\//i.test(href)) {
         el.setAttribute('target', '_blank')
         el.setAttribute('rel', 'noopener noreferrer')
       }
@@ -99,6 +101,7 @@ function createMathNonce(): string {
 
 export interface RenderMarkdownOptions {
   interactiveCheckboxes?: boolean
+  badgeBody?: boolean
 }
 
 export function renderMarkdown(markdown: string, options: RenderMarkdownOptions = {}): string {
@@ -312,7 +315,8 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
     ADD_ATTR: ['data-checkbox-index', 'target', 'rel', 'data-ink-math-slot', 'data-color', 'data-shape', 'data-mode', 'data-id', 'data-body'],
     ADD_URI_SAFE_ATTR: ['start'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],
-    FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus'],
+    FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus',
+      ...(options.badgeBody ? ['data-shape', 'data-mode', 'data-id', 'data-body'] : [])],
   })
 
   // Strip any forged or unmatched data-ink-math-slot attributes before inserting KaTeX HTML

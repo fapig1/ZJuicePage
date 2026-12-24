@@ -1040,7 +1040,26 @@ body,
   line-height: 1.65;
 }
 .badge-card.dictionary { width: min(208px, 90vw); border-left-width: 1px; font-size: 13px; padding: 10px 12px; }
-.dictionary strong { background: var(--accent-soft); padding: 0 4px; border-radius: 4px; color: var(--accent); }
+.badge-body.markdown-prose {
+  display: block;
+  max-height: min(40dvh, 15rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: inherit;
+  line-height: 1.55;
+  user-select: text;
+}
+.badge-body.markdown-prose :is(p, ul, ol, blockquote, pre, .ink-math-block, .katex-display) { margin-block: .45em; }
+.badge-body.markdown-prose :is(h1, h2, h3, h4, h5, h6) { font-size: 1.08em; margin-block: .65em .3em; }
+.badge-body.markdown-prose :is(ul, ol) { padding-left: 1.45em; }
+.badge-body.markdown-prose li { margin-block: .15em; }
+.badge-body.markdown-prose blockquote { padding: .1em .65em; }
+.badge-body.markdown-prose pre { padding: .6em; font-size: .9em; }
+.badge-body :is(pre, .ink-math-block, .ink-math-inline) { max-width: 100%; overflow-x: auto; }
+.badge-body .ink-math-inline { display: inline-block; vertical-align: middle; }
+.badge-body.markdown-prose > :first-child { margin-top: 0; }
+.badge-body.markdown-prose > :last-child { margin-bottom: 0; }
+.dictionary > span:first-child strong { background: var(--accent-soft); padding: 0 4px; border-radius: 4px; color: var(--accent); }
 .badge-card button { width: 26px; height: 26px; border-radius: 50%; color: var(--text-muted); }
 .badge-card button:hover { background: var(--bg-hover); color: var(--accent); }
 @keyframes badge-in {

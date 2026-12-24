@@ -100,19 +100,19 @@ it('previews on hover, pins on click and keeps answer externally controlled', ()
   render('gloss')
   const button = div.querySelector('button')!
   act(() => button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
-  expect(div.textContent).toBe(badge.body)
+  expect(div.textContent).toBe(badge.body.replace('\n', ''))
   act(() => button.click())
   act(() => button.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })))
-  expect(div.textContent).toBe(badge.body)
+  expect(div.textContent).toBe(badge.body.replace('\n', ''))
   act(() => button.click())
   render('note')
   act(() => button.click())
-  expect(div.textContent).toBe(badge.body)
+  expect(div.textContent).toBe(badge.body.replace('\n', ''))
   render('answer')
   expect(div.textContent).toBe('')
   button.click()
   render('answer', true)
-  expect(div.textContent).toBe(badge.body)
+  expect(div.textContent).toBe(badge.body.replace('\n', ''))
   button.click()
   expect(toggle).toHaveBeenCalledTimes(2)
   act(() => root.unmount())
@@ -143,4 +143,26 @@ it('allows color on anchors without exposing an empty decoration', () => {
   const next = s.update(spec).state
   expect(next.doc.toString()).toBe('词' + markPrefix('purple', badge) + '</mark>')
   expect(computeBadgeChange(next, { type: 'delete', from: 1 })?.changes.insert).toBe('')
+})
+
+it.each(['note', 'gloss', 'answer'] as const)('renders safe Markdown in %s cards', mode => {
+  const body = '**重点**\n第二行\n\n- `code`\n- $x^2$\n\n[链接](https://example.org)\n\n' +
+    wrap('nested') + '<script>alert(1)</script><svg onload="bad()"></svg><img onerror="bad()">' +
+    '<a href="javascript:bad()">unsafe</a><span class="ink-badge">fake</span>'
+  const saved = findHighlightRanges(markPrefix(undefined, { ...badge, mode, body }) + 'word</mark>')[0].badge!
+  expect(saved.body).toBe(body)
+  const div = document.createElement('div')
+  const root = createRoot(div)
+  act(() => root.render(<BadgePopover external revealed badge={saved} onToggleReveal={vi.fn()} />))
+  const card = div.querySelector('.badge-body')!
+  expect(card.querySelector('strong')?.textContent).toBe('重点')
+  expect(card.querySelector('br')).toBeTruthy()
+  expect(card.querySelectorAll('ul li')).toHaveLength(2)
+  expect(card.querySelector('code')?.textContent).toBe('code')
+  expect(card.querySelector('.katex')).toBeTruthy()
+  expect(card.querySelector('a')?.target).toBe('_blank')
+  expect(card.querySelector('a')?.rel).toBe('noopener noreferrer')
+  expect(card.querySelector('mark')?.textContent).toBe('nested')
+  expect(card.querySelector('script,svg,[onerror],[onload],a[href^="javascript:"],.ink-badge-target,.ink-badge,[data-shape],[data-body]')).toBeNull()
+  act(() => root.unmount())
 })
