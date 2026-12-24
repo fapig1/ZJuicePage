@@ -7,6 +7,7 @@ import {
   findHighlightRanges,
   findNextEqualsHighlightStart,
   isHighlightColor,
+  BADGE_SHAPES, BADGE_MODES,
   scanEqualsHighlightAt,
 } from './highlight'
 import {
@@ -55,6 +56,16 @@ export function ensureDomPurifyHooks(): void {
         el.removeAttribute('src')
       }
     }
+    const shape = el.getAttribute('data-shape')
+    const mode = el.getAttribute('data-mode')
+    const id = el.getAttribute('data-id')
+    if (el.tagName === 'MARK' && BADGE_SHAPES.some(v => v === shape) &&
+      BADGE_MODES.some(v => v === mode) && (id === null || /^[\w-]{1,64}$/.test(id))) {
+      el.classList.add('ink-badge-target')
+    } else {
+      for (const attr of ['data-shape','data-mode','data-id','data-body']) el.removeAttribute(attr)
+    }
+    for (const attr of ['data-badge-id','data-badge-mode','data-badge-from']) el.removeAttribute(attr)
     if (el.tagName === 'MARK') {
       const rawColor = el.getAttribute('data-color')
       if (rawColor !== null) {
@@ -298,7 +309,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
 
   const sanitized = DOMPurify.sanitize(rawHtml, {
     ALLOWED_URI_REGEXP,
-    ADD_ATTR: ['data-checkbox-index', 'target', 'rel', 'data-ink-math-slot', 'data-color'],
+    ADD_ATTR: ['data-checkbox-index', 'target', 'rel', 'data-ink-math-slot', 'data-color', 'data-shape', 'data-mode', 'data-id', 'data-body'],
     ADD_URI_SAFE_ATTR: ['start'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],
     FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus'],

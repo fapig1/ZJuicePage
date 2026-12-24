@@ -907,3 +907,22 @@ body,
     opacity: 0.78;
   }
 }
+
+.ink-badge-word, .markdown-prose mark.ink-badge-target {
+  text-decoration: underline dotted var(--accent);
+  text-underline-offset: .2em;
+}
+.markdown-prose mark.ink-badge-target:not([data-color]) { background: transparent; box-shadow: none; }
+.ink-badge {
+  display: inline-flex;
+  width: 1.15em;
+  height: 1.15em;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  cursor: pointer;
+  border-radius: .25em;
+}
+.ink-badge svg { width: 1em; height: 1em; pointer-events: none; }
+.ink-badge-tail { font-size: .78em; vertical-align: super; }
+.ink-badge:hover, .ink-badge:focus-visible { background: var(--bg-hover); }

@@ -1,3 +1,4 @@
+import { staticBadges } from './badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Note, OwnedShareRecord, SharedNoteSnapshot } from '../types/note'
 import { saveLocalImage } from './db'
@@ -306,7 +307,7 @@ export async function encodeLocalSharePayload(input: {
   const payload: LocalSharePayloadV1 = {
     v: 1,
     t: input.title ?? '',
-    c: stripped.content,
+    c: staticBadges(stripped.content),
     g: normalizeTags(input.tags),
     a: (input.authorLabel ?? '').trim(),
     d: input.createdAt || new Date().toISOString(),
@@ -503,7 +504,7 @@ export async function publishOrUpdateCloudShare(params: {
   const newlyUploadedPaths: string[] = []
   const previousPathSet = new Set(existingShare?.sharedImagePaths ?? [])
   let skippedImages = 0
-  let snapshotContent = note.content
+  let snapshotContent = staticBadges(note.content)
 
   const replaceOutsideFences = (
     content: string,

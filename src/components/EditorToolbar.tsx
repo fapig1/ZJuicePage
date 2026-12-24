@@ -35,6 +35,7 @@ interface EditorToolbarProps {
   activeHighlightColor?: HighlightColor | null
   lastHighlightColor?: HighlightColor
   onFormat: (action: FormatAction) => void
+  onBadge?: () => void
   onHighlight: (color: HighlightColor | 'clear') => void
   onPickImage: (file: File) => void
 }
@@ -67,7 +68,7 @@ export function EditorToolbar({
   activeHighlightColor = null,
   lastHighlightColor = 'yellow',
   onFormat,
-  onHighlight,
+  onBadge, onHighlight,
   onPickImage,
 }: EditorToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -148,6 +149,9 @@ export function EditorToolbar({
 
   return (
     <div className="flex items-center gap-0.5 px-2 sm:px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-app)] overflow-x-auto ink-no-scrollbar select-none shrink-0">
+      {onBadge && <button disabled={disabled} type="button" title="插标记 (Ctrl/Cmd+Shift+M)"
+        className="shrink-0 rounded px-2 py-1 text-xs hover:bg-[var(--bg-hover)]"
+        onMouseDown={e => e.preventDefault()} onClick={onBadge}>插标记</button>}
       {buttons.map((btn) => (
         <Fragment key={btn.action}>
           <button

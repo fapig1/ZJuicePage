@@ -1,10 +1,10 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import {
-  type EditorState,
+  EditorState,
   type Extension,
   type Range,
-  StateEffect,
+  Prec, StateEffect,
   StateField,
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
@@ -12,6 +12,8 @@ import { tags } from '@lezer/highlight'
 import { InlineContext, type MarkdownConfig } from '@lezer/markdown'
 import { computeEmphasisFlanking } from './emphasisFlanking'
 import { normalizeCodeLanguage, tokenizeCode } from './codeHighlight'
+import { badgeButton, type BadgeMatch } from './badges'
+import { computeBadgeChange } from './editorFormatting'
 import { findHighlightRanges } from './highlight'
 import { renderMarkdown } from './markdown'
 import {
@@ -403,6 +405,20 @@ function conflictsWithMath(
   return false
 }
 
+export class BadgeWidget extends WidgetType {
+  constructor(readonly match: BadgeMatch) { super() }
+  eq(other: BadgeWidget) {
+    return this.match.from === other.match.from && this.match.to === other.match.to &&
+      this.match.innerFrom === other.match.innerFrom && this.match.color === other.match.color &&
+      this.match.explicitColor === other.match.explicitColor &&
+      JSON.stringify(this.match.badge) === JSON.stringify(other.match.badge)
+  }
+  toDOM() {
+    const m = this.match
+    return badgeButton(m.badge, m.explicitColor ? m.color : undefined, m.from, m.innerFrom !== m.innerTo)
+  }
+}
+
 function buildLiveDecorations(state: EditorState): DecorationSet {
   const decos: Range<Decoration>[] = []
   const imageMap = state.field(imageMapField, false) || new Map<string, string>()
@@ -515,6 +531,17 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 
   // Pass 2.5: multi-color highlight decorations
   for (const match of highlightRanges) {
+    if (match.badge) {
+      const attached = match.innerFrom < match.innerTo
+      if (attached) {
+        decos.push(Decoration.replace({ badgeAtom: match }).range(match.from, match.innerFrom))
+        const tint = match.explicitColor ? ' cm-md-hl cm-md-hl-' + match.color : ''
+        decos.push(Decoration.mark({ class: 'ink-badge-word' + tint }).range(match.innerFrom, match.innerTo))
+      }
+      decos.push(Decoration.replace({ widget: new BadgeWidget(match as BadgeMatch), badgeAtom: match })
+        .range(attached ? match.innerTo : match.from, match.to))
+      continue
+    }
     const inclusiveStart = mathRanges.some((m) => !m.isBlock && m.from === match.innerFrom)
     const inclusiveEnd = mathRanges.some((m) => !m.isBlock && m.to === match.innerTo)
     decos.push(
@@ -1079,9 +1106,54 @@ export function createInkMarkdownLanguage() {
   return markdown({ base: markdownLanguage, extensions: [inkMarkdownExtension] })
 }
 
+// Delete either hidden delimiter through the same transaction as the popover.
+// Leaving the editable word behind must never leave an unmatched opening tag.
+const badgeDelete = EditorView.domEventHandlers({
+  keydown(event, view) {
+    if (view.state.readOnly || event.isComposing || !['Backspace', 'Delete'].includes(event.key)) return false
+    const sel = view.state.selection.main
+    if (!sel.empty) return false
+    let hit: BadgeMatch | undefined
+    view.state.field(livePreviewField).between(sel.head, sel.head, (from, to, deco) => {
+      if (deco.spec.badgeAtom && (event.key === 'Backspace' ? to : from) === sel.head)
+        hit = deco.spec.badgeAtom
+    })
+    if (!hit) return false
+    const spec = computeBadgeChange(view.state, { type: 'delete', from: hit.from })
+    if (spec) view.dispatch({ ...spec, userEvent: 'delete.badge' })
+    return true
+  },
+})
+
+// Atomic ranges guide cursor motion, but a drag selection can still include
+// just one delimiter. Reject partial replacement instead of corrupting markup.
+const protectBadgeEdges = EditorState.changeFilter.of(tr => {
+  if (!tr.docChanged || !(tr.isUserEvent('input') || tr.isUserEvent('delete'))) return true
+  const decorations = tr.startState.field(livePreviewField)
+  let safe = true
+  tr.changes.iterChanges((from, to, _a, _b, inserted) => {
+    decorations.between(from, to, (a, b, deco) => {
+      const m: BadgeMatch | undefined = deco.spec.badgeAtom
+      if (!m || (from <= m.from && to >= m.to)) return
+      if (from < b && to > a) safe = false
+    })
+    if (inserted.lines > 1 || /<mark\b/i.test(inserted.toString())) {
+      decorations.between(from, to, (a, b, deco) => {
+        if (deco.spec.class?.startsWith('ink-badge-word') &&
+          from <= b && to >= a && !(from < a && to > b)) safe = false
+      })
+    }
+  })
+  return safe
+})
+
 export function createLivePreviewExtension(liveEnabled: boolean): Extension {
   if (!liveEnabled) {
     return []
   }
-  return [imageMapField, livePreviewField, livePreviewLinkClickHandler]
+  return [imageMapField, livePreviewField, protectBadgeEdges, Prec.highest(badgeDelete), livePreviewLinkClickHandler,
+    EditorView.atomicRanges.of(view => view.state.field(livePreviewField).update({
+      filter: (_from, _to, d) => !!d.spec.badgeAtom,
+    })),
+  ]
 }

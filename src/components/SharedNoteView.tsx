@@ -1,3 +1,4 @@
+import { staticBadges } from '../lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   AlertCircle,
@@ -122,7 +123,7 @@ export function SharedNoteView({
 
   const renderedHtml = useMemo(() => {
     if (!snapshot) return ''
-    return renderMarkdown(snapshot.content, { interactiveCheckboxes: false })
+    return renderMarkdown(staticBadges(snapshot.content), { interactiveCheckboxes: false })
   }, [snapshot])
 
   const handleForkClick = async () => {
