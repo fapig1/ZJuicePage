@@ -1,7 +1,8 @@
+import { Check } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { BADGE_MODES, BADGE_SHAPES, HIGHLIGHT_PALETTE, type Badge, type HighlightColor } from '../lib/highlight'
 import { BadgeIcon } from './BadgeIcon'
-import { modeNames } from './BadgePopover'
+import { animateBadgeExit, modeNames } from './BadgePopover'
 
 interface Props {
   attached: boolean
@@ -19,35 +20,52 @@ export function BadgeEditorModal({ attached, initial, color, onSave, onClose, on
   const [tint, setTint] = useState(color)
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal?.() }, [])
-  return <dialog ref={ref} aria-label={initial ? '编辑标记' : '新建标记'} onCancel={onClose}
-    className="m-auto w-80 max-w-[94vw] rounded-xl bg-[var(--bg-sidebar)] p-4 text-inherit shadow-xl backdrop:bg-black/30">
-    <form className="grid gap-3 text-sm" onSubmit={e => {
+  const cancel = () => animateBadgeExit(ref.current, onClose)
+  const gloss = draft.mode === 'gloss'
+  const swatch = HIGHLIGHT_PALETTE.find(p => p.id === tint)?.swatch ?? 'var(--accent)'
+  const title = initial ? '编辑标记' : '新建标记'
+  const hints = {
+    gloss: attached ? '悬停在词上查看释义，点击可固定' : '在光标处插入可悬停查看的词解',
+    note: '点击行末的悬浮球，展开便签',
+    answer: '答案默认折叠，点击行末的悬浮球揭晓',
+  }
+  return <dialog ref={ref} aria-label={title} onCancel={e => { e.preventDefault(); cancel() }} className="badge-modal">
+    <form className="grid gap-5 text-sm" onSubmit={e => {
       e.preventDefault()
       onSave(draft, tint)
     }}>
-      <strong>{initial ? '编辑标记' : '新建标记'}</strong>
-      <div className="flex justify-between">
+      <header className="flex items-center justify-between h-8">
+        <strong className="text-lg">{title}</strong>
+        {gloss ? <span className="ink-gloss rounded px-1" style={{ background: `color-mix(in srgb, ${swatch} 24%, transparent)` }}>示例词</span> :
+          <span className="badge-sample"><BadgeIcon shape={draft.shape} color={tint} /></span>}
+      </header>
+      <div>
+        <div className="badge-modes">
+          <span style={{ transform: `translateX(${BADGE_MODES.indexOf(draft.mode) * 100}%)` }} />
+          {BADGE_MODES.map(mode => <button key={mode} type="button" aria-pressed={draft.mode === mode}
+            onClick={() => setDraft({ ...draft, mode })}>{modeNames[mode]}</button>)}
+        </div>
+        <p className="text-xs text-[var(--text-muted)] mt-2 px-1">{hints[draft.mode]}</p>
+      </div>
+      {!gloss && <div className="badge-shapes">
         {BADGE_SHAPES.map(shape => <button key={shape} type="button" aria-label={shape}
-          className="rounded p-2 aria-pressed:ring-1" aria-pressed={draft.shape === shape}
-          onClick={() => setDraft({ ...draft, shape })}><BadgeIcon shape={shape} color={tint} /></button>)}
-      </div>
-      <div className="flex justify-between">
+          aria-pressed={draft.shape === shape} onClick={() => setDraft({ ...draft, shape })}>
+          <BadgeIcon shape={shape} /></button>)}
+      </div>}
+      <div className="badge-colors">
         {HIGHLIGHT_PALETTE.map(p => <button key={p.id} type="button" aria-label={p.label}
-          className="size-5 rounded-full aria-pressed:ring-2 ring-offset-2" aria-pressed={p.id === tint}
-          style={{ backgroundColor: p.swatch }} onClick={() => setTint(tint === p.id ? undefined : p.id)} />)}
+          aria-pressed={p.id === tint} style={{ backgroundColor: p.swatch, outlineColor: p.swatch }}
+          onClick={() => setTint(tint === p.id ? undefined : p.id)}>
+          {p.id === tint && <Check size={15} strokeWidth={3.5} />}</button>)}
       </div>
-      <div className="flex justify-between">
-        {BADGE_MODES.map(mode => <button key={mode} type="button" aria-pressed={draft.mode === mode}
-          className="rounded px-3 py-1 aria-pressed:underline" onClick={() => setDraft({ ...draft, mode })}>
-          {modeNames[mode]}</button>)}
-      </div>
-      <textarea aria-label="正文" className="rounded border p-2" rows={4} value={draft.body}
+      <textarea aria-label="正文" rows={4} value={draft.body}
+        placeholder={{ gloss: '写下这个词的释义…', note: '留下此刻的想法…', answer: '写下答案或解题思路…' }[draft.mode]}
         onChange={e => setDraft({ ...draft, body: e.target.value })} />
-      <div className="flex justify-end gap-4">
-        {initial && onDelete && <button type="button" className="mr-auto text-red-500" onClick={onDelete}>删除标记</button>}
-        <button type="button" onClick={onClose}>取消</button>
+      <footer className="flex justify-end gap-2">
+        {initial && onDelete && <button type="button" className="mr-auto" onClick={onDelete}>删除</button>}
+        <button type="button" onClick={cancel}>取消</button>
         <button type="submit">保存</button>
-      </div>
+      </footer>
     </form>
   </dialog>
 }

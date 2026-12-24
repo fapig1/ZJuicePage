@@ -118,12 +118,12 @@ export function OutlinePanel({
         {showBadges ? <>
           <div className="flex justify-between">
             {BADGE_SHAPES.map(v => <button key={v} aria-label={v} aria-pressed={shape === v}
-              className="p-1.5 rounded aria-pressed:bg-[var(--bg-hover)] aria-pressed:text-[var(--accent)]"
+              className="p-1.5 rounded-full hover:bg-[var(--bg-hover)] aria-pressed:bg-[var(--bg-hover)] aria-pressed:text-[var(--accent)]"
               onClick={() => setShape(shape === v ? undefined : v)}><BadgeIcon shape={v} /></button>)}
           </div>
           <div className="flex justify-around text-xs py-2">
             {BADGE_MODES.map(v => <button key={v} aria-pressed={mode === v}
-              className="aria-pressed:text-[var(--accent)] aria-pressed:underline"
+              className="rounded-full px-3 py-1 hover:bg-[var(--bg-hover)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent)]"
               onClick={() => setMode(mode === v ? undefined : v)}>{modeNames[v]}</button>)}
           </div>
           {!filtered.length && <div className="text-center text-xs py-6 text-[var(--text-muted)]">暂无标记</div>}
@@ -132,7 +132,8 @@ export function OutlinePanel({
             const prefix = content.slice(Math.max(0, m.from - 160), m.from).split('\n').pop()?.replace(/^[^<>]*>|<[^>]*>/g, '').trim().slice(-20)
             return <button key={m.from} className="flex items-center w-full gap-2 px-1 py-2 rounded text-xs hover:bg-[var(--bg-hover)]"
               onClick={() => onSelectBadge?.(m)}>
-              <BadgeIcon shape={m.badge.shape} color={m.explicitColor ? m.color : undefined} />
+              {m.badge.mode === 'gloss' ? <span className="ink-gloss">词</span> :
+                <BadgeIcon shape={m.badge.shape} color={m.explicitColor ? m.color : undefined} />}
               <span className="truncate">{m.badge.mode === 'answer' ? '答案（点击定位查看）' :
                 target || prefix || modeNames[m.badge.mode]}</span>
             </button>

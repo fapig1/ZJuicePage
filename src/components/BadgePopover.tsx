@@ -1,8 +1,11 @@
+import { ChevronUp, Pencil, Trash2 } from 'lucide-react'
+import { HIGHLIGHT_PALETTE } from '../lib/highlight'
 import { useState } from 'react'
 import type { Badge, HighlightColor } from '../lib/highlight'
 import { BadgeIcon } from './BadgeIcon'
 
 interface Props {
+  word?: string
   external?: boolean
   badge: Badge
   color?: HighlightColor
@@ -12,9 +15,16 @@ interface Props {
   onDelete?: () => void
 }
 
+export function animateBadgeExit(element: HTMLElement | null, finish: () => void) {
+  if (!element?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return finish()
+  const animation = element.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(4px) scale(.98)' }],
+    { duration: 150, easing: 'ease-in' })
+  animation.onfinish = finish
+}
+
 export const modeNames = { gloss: '词解', note: '留言', answer: '答案' }
 
-export function BadgePopover({ external, badge, color, revealed = false, onToggleReveal, onEdit, onDelete }: Props) {
+export function BadgePopover({ word, external, badge, color, revealed = false, onToggleReveal, onEdit, onDelete }: Props) {
   const [hover, setHover] = useState(false)
   const [pinned, setPinned] = useState(false)
   const answer = badge.mode === 'answer'
@@ -38,15 +48,19 @@ export function BadgePopover({ external, badge, color, revealed = false, onToggl
     }}>
     {!external && <button type="button" aria-expanded={open} onClick={toggle}
       aria-label={answer ? (open ? '收起答案' : '揭晓答案') : modeNames[badge.mode]}>
-      <BadgeIcon shape={badge.shape} color={color} />
+      {gloss ? word : <BadgeIcon shape={badge.shape} color={color} />}
     </button>}
     {open && <span role="group" aria-label={modeNames[badge.mode]}
-      className={`${external ? "" : "absolute top-full left-0"} z-50 max-w-[80vw] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] shadow-lg ${gloss ? 'w-52 p-2 text-xs' : 'w-72 p-4 text-sm'}`}>
-      <span className="block max-h-60 overflow-auto whitespace-pre-wrap break-words">{badge.body}</span>
-      <span className="mt-2 flex justify-end gap-3 text-xs">
-        {onEdit && <button type="button" onClick={onEdit}>编辑</button>}
-        {onDelete && <button type="button" onClick={onDelete}>删除</button>}
+      style={{ borderLeftColor: HIGHLIGHT_PALETTE.find(p => p.id === color)?.swatch ?? 'var(--accent)' }}
+      className={`badge-card ${external ? '' : 'absolute top-full left-0'} ${gloss ? 'dictionary' : ''}`}>
+      <span className="flex items-center gap-1 mb-2">
+        {gloss ? <strong className="mr-auto truncate">{word}</strong> :
+          <span className="badge-sample mr-auto"><BadgeIcon shape={badge.shape} color={color} /></span>}
+        {answer && <button aria-label="收起答案" onClick={onToggleReveal}><ChevronUp size={16} /></button>}
+        {onEdit && <button aria-label="编辑" onClick={onEdit}><Pencil size={14} /><span className="sr-only">编辑</span></button>}
+        {onDelete && <button aria-label="删除" onClick={onDelete}><Trash2 size={14} /></button>}
       </span>
+      <span className="block max-h-[min(40vh,15rem)] overflow-auto whitespace-pre-wrap break-words">{badge.body}</span>
     </span>}
   </span>
 }

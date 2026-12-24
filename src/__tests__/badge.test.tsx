@@ -123,9 +123,11 @@ it.each([true,false])('editor defaults and shape choice %s', attached => {
   const root = createRoot(div)
   const save = vi.fn()
   act(() => root.render(<BadgeEditorModal attached={attached} onClose={vi.fn()} onSave={save} />))
-  act(() => div.querySelector<HTMLButtonElement>('[aria-label="heart"]')!.click())
+  const heart = div.querySelector<HTMLButtonElement>('[aria-label="heart"]')
+  if (attached) expect(heart).toBeNull()
+  else act(() => heart!.click())
   div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true }))
-  expect(save.mock.calls[0][0]).toMatchObject({ shape: 'heart', mode: attached ? 'gloss' : 'note' })
+  expect(save.mock.calls[0][0]).toMatchObject({ shape: attached ? 'dot' : 'heart', mode: attached ? 'gloss' : 'note' })
   act(() => root.unmount())
 })
 

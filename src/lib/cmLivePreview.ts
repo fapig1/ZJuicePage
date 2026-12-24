@@ -415,7 +415,7 @@ export class BadgeWidget extends WidgetType {
   }
   toDOM() {
     const m = this.match
-    return badgeButton(m.badge, m.explicitColor ? m.color : undefined, m.from, m.innerFrom !== m.innerTo)
+    return badgeButton(m.badge, m.explicitColor ? m.color : undefined, m.from)
   }
 }
 
@@ -536,9 +536,13 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
       if (attached) {
         decos.push(Decoration.replace({ badgeAtom: match }).range(match.from, match.innerFrom))
         const tint = match.explicitColor ? ' cm-md-hl cm-md-hl-' + match.color : ''
-        decos.push(Decoration.mark({ class: 'ink-badge-word' + tint }).range(match.innerFrom, match.innerTo))
+        decos.push(Decoration.mark({ class: 'ink-badge-word' + tint,
+          attributes: match.badge.mode === 'gloss' ? {
+            'data-badge-from': String(match.from), 'data-badge-mode': 'gloss',
+            'data-badge-id': match.badge.id ?? String(match.from), role: 'button', tabindex: '0',
+          } : undefined }).range(match.innerFrom, match.innerTo))
       }
-      decos.push(Decoration.replace({ widget: new BadgeWidget(match as BadgeMatch), badgeAtom: match })
+      decos.push(Decoration.replace({ widget: attached && match.badge.mode === 'gloss' ? undefined : new BadgeWidget(match as BadgeMatch), badgeAtom: match })
         .range(attached ? match.innerTo : match.from, match.to))
       continue
     }
