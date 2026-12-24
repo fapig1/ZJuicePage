@@ -1,3 +1,4 @@
+import { staticBadges } from './badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import katexCssUrl from 'katex/dist/katex.min.css?url'
 import { buildExportCss } from '../styles/exportCss'
@@ -36,7 +37,7 @@ export async function exportAsMarkdown(
     isOnline,
   )
 
-  let body = note.content
+  let body = staticBadges(note.content)
   const refLines: string[] = []
   let imgCounter = 0
 
@@ -75,7 +76,7 @@ export async function exportAsHtml(
     supabase,
     isOnline,
   )
-  const htmlBody = renderMarkdown(resolvedMarkdown, { interactiveCheckboxes: false })
+  const htmlBody = renderMarkdown(staticBadges(resolvedMarkdown), { interactiveCheckboxes: false })
   const safeTitle = escapeHtml(note.title.trim() || '无标题笔记')
   const updatedStr = escapeHtml(new Date(note.updatedAt).toLocaleString('zh-CN'))
   const css = buildExportCss(theme, font, false)
@@ -115,7 +116,7 @@ export async function exportAsPdf(
     supabase,
     isOnline,
   )
-  const htmlBody = renderMarkdown(resolvedMarkdown, { interactiveCheckboxes: false })
+  const htmlBody = renderMarkdown(staticBadges(resolvedMarkdown), { interactiveCheckboxes: false })
   const safeTitle = escapeHtml(note.title.trim() || '无标题笔记')
   const updatedStr = escapeHtml(new Date(note.updatedAt).toLocaleString('zh-CN'))
   const css = buildExportCss('light', font, true)

@@ -1,4 +1,4 @@
-import { scanEqualsHighlightAt, scanMarkHighlightAt } from './highlight'
+import { parseMarkOpen, scanEqualsHighlightAt, scanMarkHighlightAt } from './highlight'
 import { isEscaped, scanInlineMathAt } from './math'
 
 export type FlankMarker = '*' | '_' | '~'
@@ -26,8 +26,6 @@ const CJK_PUNCT_RE =
 const OPENING_PUNCT_RE = /[\p{Ps}\p{Pi}]/u
 const CLOSING_PUNCT_RE = /[\p{Pe}\p{Pf}]/u
 
-const MARK_OPEN_TAG_RE =
-  /^<mark(?:\s+data-color\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?\s*>/i
 const MARK_CLOSE_TAG_END_RE = /<\/mark\s*>$/i
 
 const INLINE_HTML_TAG_RE =
@@ -219,7 +217,7 @@ function isInlineMarkupOpenAt(text: string, pos: number): boolean {
     return scanEqualsHighlightAt(text, pos) !== null
   }
   if (ch === 60 /* < */) {
-    return scanMarkHighlightAt(text, pos) !== null || MARK_OPEN_TAG_RE.test(text.slice(pos))
+    return scanMarkHighlightAt(text, pos) !== null || !!parseMarkOpen(text.slice(pos))
   }
   if (ch === 126 /* ~ */) {
     return (

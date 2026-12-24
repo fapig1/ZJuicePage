@@ -1,3 +1,6 @@
+import { collectBadges, dedupePastedBadges, flashBadge, type BadgeMatch } from '../lib/badges'
+import { BadgeLayer, type BadgeNavigation } from './BadgeLayer'
+import { BadgeEditorModal } from './BadgeEditorModal'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { Annotation, Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
@@ -12,7 +15,7 @@ import {
   setImageMapEffect,
 } from '../lib/cmLivePreview'
 import {
-  computeFormatChange,
+  computeBadgeChange, computeFormatChange,
   computeHighlightChange,
   getActiveHighlightColor,
 } from '../lib/editorFormatting'
@@ -85,7 +88,7 @@ function computeSelectionBubblePos(view: EditorView): SelectionBubblePos | null 
     : { top: bottomEdge + BUBBLE_GAP, left, placement: 'below' }
 }
 
-interface MarkdownEditorProps {
+interface MarkdownEditorProps extends BadgeNavigation {
   noteId: string
   title: string
   content: string
@@ -186,11 +189,50 @@ export function MarkdownEditor({
   onUploadImageFile,
   onScrollRatioChange,
   registerContentReplace,
-  registerJumpToLine,
+  answers, registerBadgeJump, registerJumpToLine,
 }: MarkdownEditorProps) {
   const editorHostRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const matches = useMemo(() => editorMode === 'live' ? collectBadges(content) : [], [content, editorMode])
+  const [modal, setModal] = useState<{ match?: BadgeMatch; state: EditorState }>()
+  const [warning, setWarning] = useState(false)
+  useEffect(() => { setModal(undefined); setWarning(false) }, [noteId])
+  useEffect(() => {
+    if (!warning) return
+    const timer = window.setTimeout(() => setWarning(false), 3200)
+    return () => clearTimeout(timer)
+  }, [warning])
+  const openBadge = useCallback((match?: BadgeMatch) => {
+    const state = viewRef.current?.state
+    if (!state || state.readOnly) return
+    const { from, to } = state.selection.main
+    const existing = match ?? collectBadges(state.doc.toString()).find(m =>
+      from !== to && ((m.innerFrom === from && m.innerTo === to) || (m.from === from && m.to === to)))
+    setModal({ match: existing, state })
+  }, [])
+  function applyBadge(action: Parameters<typeof computeBadgeChange>[1]) {
+    const view = viewRef.current
+    if (!view) return
+    const spec = modal && (!modal.state.doc.eq(view.state.doc) ||
+      !modal.state.selection.eq(view.state.selection)) ? null : computeBadgeChange(view.state, action)
+    setModal(undefined)
+    if (!spec) setWarning(true)
+    else view.dispatch({ ...spec, scrollIntoView: true, userEvent: 'input.badge' })
+    view.focus()
+  }
+  useEffect(() => {
+    registerBadgeJump?.(m => {
+      const view = viewRef.current
+      if (!view || m.to > view.state.doc.length) return
+      const pos = m.innerFrom === m.innerTo ? m.to : m.innerFrom
+      view.dispatch({ selection: { anchor: pos, head: Math.max(pos, m.innerTo) },
+        effects: EditorView.scrollIntoView(pos, { y: 'center' }) })
+      view.focus()
+      requestAnimationFrame(() => flashBadge(view.dom.querySelector<HTMLElement>(
+        '[data-badge-from="' + m.from + '"]') ?? view.domAtPos(pos).node.parentElement?.closest<HTMLElement>('.cm-line')))
+    })
+  }, [registerBadgeJump])
   const liveCompartmentRef = useRef(new Compartment())
   const readOnlyCompartmentRef = useRef(new Compartment())
   const contentRef = useRef(content)
@@ -323,7 +365,10 @@ export function MarkdownEditor({
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
         ]),
+        EditorView.clipboardInputFilter.of((text, state) =>
+          dedupePastedBadges(text, state.doc.toString())),
         keymap.of([
+          { key: 'Mod-Shift-m', run: () => { openBadge(); return true } },
           {
             key: 'Mod-b',
             run: () => {
@@ -579,7 +624,23 @@ export function MarkdownEditor({
         }
       }}
     >
+      <BadgeLayer host={editorHostRef} matches={matches} noteId={noteId} answers={answers}
+        onEdit={readOnly ? undefined : openBadge}
+        onDelete={readOnly ? undefined : m => applyBadge({ type: 'delete', from: m.from })} />
+      {warning && <div role="status" className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[var(--bg-surface)] p-3 shadow-lg text-sm">
+        请在同一行选择完整文字或标记，避开代码和跨界选区。
+      </div>}
+      {modal && <BadgeEditorModal attached={modal.match ? modal.match.innerFrom !== modal.match.innerTo : !modal.state.selection.main.empty}
+        initial={modal.match?.badge}
+        color={modal.match ? (modal.match.explicitColor ? modal.match.color : undefined)
+          : getActiveHighlightColor(modal.state) ?? undefined}
+        onClose={() => { setModal(undefined); viewRef.current?.focus() }}
+        onDelete={modal.match && (() => applyBadge({ type: 'delete', from: modal.match!.from }))}
+        onSave={(badge, color) => applyBadge(modal.match
+          ? { type: 'edit', from: modal.match.from, badge, color: color ?? null }
+          : { type: modal.state.selection.main.empty ? 'anchor' : 'attach', badge, color: color ?? null })} />}
       <EditorToolbar
+        onBadge={() => openBadge()}
         disabled={readOnly}
         activeHighlightColor={activeHighlightColor}
         lastHighlightColor={lastHighlightColor}
@@ -662,6 +723,8 @@ export function MarkdownEditor({
                 : 'ink-dropdown-in'
             }`}
           >
+            <button type="button" className="shrink-0 text-xs px-1" onMouseDown={e => e.preventDefault()}
+              onClick={() => openBadge()}>插标记</button>
             <button
               type="button"
               title="加粗 (Ctrl/Cmd+B)"

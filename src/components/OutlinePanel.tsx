@@ -1,9 +1,15 @@
+import { BADGE_MODES, BADGE_SHAPES, type Badge } from '../lib/highlight'
+import { collectBadges, type BadgeMatch } from '../lib/badges'
+import { BadgeIcon } from './BadgeIcon'
+import { modeNames } from './BadgePopover'
 import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ListTree, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { getFoldableOutlineKeys, getVisibleOutlineRows } from '../lib/outline'
 import type { HeadingItem } from '../types/note'
 
 interface OutlinePanelProps {
+  content?: string
+  onSelectBadge?: (match: BadgeMatch) => void
   isOpen: boolean
   noteId?: string
   headings: HeadingItem[]
@@ -15,7 +21,7 @@ const DEFAULT_NOTE_KEY = '__default__'
 const EMPTY_COLLAPSED: ReadonlySet<string> = new Set()
 
 export function OutlinePanel({
-  isOpen,
+  isOpen, content = "", onSelectBadge,
   noteId,
   headings,
   onSelectHeading,
@@ -66,6 +72,11 @@ export function OutlinePanel({
     })
   }
 
+  const [showBadges, setShowBadges] = useState(false)
+  const [shape, setShape] = useState<Badge['shape']>()
+  const [mode, setMode] = useState<Badge['mode']>()
+  const matches = useMemo(() => isOpen ? collectBadges(content) : [], [content, isOpen])
+  const filtered = matches.filter(m => (!shape || m.badge.shape === shape) && (!mode || m.badge.mode === mode))
   if (!isOpen) return null
 
   const body = (
@@ -73,10 +84,11 @@ export function OutlinePanel({
       <div className="h-10 px-3.5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
           <ListTree className="w-3.5 h-3.5 text-[var(--accent)]" />
-          <span>文档大纲</span>
+          <button aria-pressed={!showBadges} className="aria-pressed:text-[var(--accent)]" onClick={() => setShowBadges(false)}>大纲</button>
+          <button aria-pressed={showBadges} className="aria-pressed:text-[var(--accent)]" onClick={() => setShowBadges(true)}>标记{matches.length > 0 && <span className="ml-1 text-[10px]">{matches.length}</span>}</button>
         </div>
         <div className="flex items-center gap-0.5">
-          {foldableKeys.length > 0 && (
+          {!showBadges && foldableKeys.length > 0 && (
             <button
               type="button"
               onClick={handleToggleAll}
@@ -103,7 +115,29 @@ export function OutlinePanel({
       </div>
 
       <div className="flex-1 overflow-y-auto p-2.5 space-y-0.5">
-        {headings.length === 0 ? (
+        {showBadges ? <>
+          <div className="flex justify-between">
+            {BADGE_SHAPES.map(v => <button key={v} aria-label={v} aria-pressed={shape === v}
+              className="p-1.5 rounded aria-pressed:bg-[var(--bg-hover)] aria-pressed:text-[var(--accent)]"
+              onClick={() => setShape(shape === v ? undefined : v)}><BadgeIcon shape={v} /></button>)}
+          </div>
+          <div className="flex justify-around text-xs py-2">
+            {BADGE_MODES.map(v => <button key={v} aria-pressed={mode === v}
+              className="aria-pressed:text-[var(--accent)] aria-pressed:underline"
+              onClick={() => setMode(mode === v ? undefined : v)}>{modeNames[v]}</button>)}
+          </div>
+          {!filtered.length && <div className="text-center text-xs py-6 text-[var(--text-muted)]">暂无标记</div>}
+          {filtered.map(m => {
+            const target = content.slice(m.innerFrom, m.innerTo)
+            const prefix = content.slice(Math.max(0, m.from - 160), m.from).split('\n').pop()?.replace(/^[^<>]*>|<[^>]*>/g, '').trim().slice(-20)
+            return <button key={m.from} className="flex items-center w-full gap-2 px-1 py-2 rounded text-xs hover:bg-[var(--bg-hover)]"
+              onClick={() => onSelectBadge?.(m)}>
+              <BadgeIcon shape={m.badge.shape} color={m.explicitColor ? m.color : undefined} />
+              <span className="truncate">{m.badge.mode === 'answer' ? '答案（点击定位查看）' :
+                target || prefix || modeNames[m.badge.mode]}</span>
+            </button>
+          })}
+        </> : headings.length === 0 ? (
           <div className="py-12 px-3 text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
             暂无标题
             <br />

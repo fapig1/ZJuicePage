@@ -27,6 +27,8 @@ export function isHighlightColor(v: string): v is HighlightColor {
 }
 
 export interface HighlightMatch {
+  badge?: Badge
+  explicitColor?: boolean
   from: number
   to: number
   innerFrom: number
@@ -35,10 +37,66 @@ export interface HighlightMatch {
   syntax: 'equals' | 'mark'
 }
 
-const MARK_OPEN_TAG_RE =
-  /^<mark(?:\s+data-color\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?\s*>/i
+export const BADGE_SHAPES = ['triangle','star','heart','dot','diamond','question'] as const
+export const BADGE_MODES = ['gloss','note','answer'] as const
+export interface Badge {
+  shape: typeof BADGE_SHAPES[number]
+  mode: typeof BADGE_MODES[number]
+  body: string
+  id?: string
+}
+
+export function uniqueBadgeId(used: Set<string>, preferred?: string): string {
+  let id = preferred
+  while (!id || !/^[\w-]{1,64}$/.test(id) || used.has(id)) {
+    id = crypto.randomUUID().slice(0, 8)
+  }
+  used.add(id)
+  return id
+}
+
+export function markPrefix(color?: HighlightColor, badge?: Badge) {
+  let tag = color ? '<mark data-color="' + color + '"' : '<mark'
+  if (badge) {
+    tag += ' data-shape="' + badge.shape + '" data-mode="' + badge.mode + '"'
+    if (badge.id) tag += ' data-id="' + badge.id + '"'
+    tag += ' data-body="' + encodeURIComponent(badge.body.replace(/[\uD800-\uDFFF]/gu, '\uFFFD')).replaceAll("'", '%27') + '"'
+  }
+  return tag + '>'
+}
+
+export function parseMarkOpen(src: string) {
+  if (!/^<mark\b/i.test(src)) return null
+  const attr = /[ \t]+data-(color|shape|mode|id|body)[ \t]*=[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s"'=<>\x60]+))/iy
+  const values: Record<string,string> = {}
+  let pos = 5
+  while (true) {
+    attr.lastIndex = pos
+    const m = attr.exec(src)
+    if (!m) break
+    const key = m[1].toLowerCase()
+    if (key in values) return null
+    values[key] = m[2] ?? m[3] ?? m[4]
+    pos = attr.lastIndex
+  }
+  const end = /^[ \t]*>/.exec(src.slice(pos))
+  if (!end) return null
+  const color = (values.color ?? 'yellow').trim().toLowerCase()
+  if (!isHighlightColor(color)) return null
+  let badge: Badge | undefined
+  if (Object.keys(values).some(k => k !== 'color')) {
+    const shape = BADGE_SHAPES.find(v => v === values.shape)
+    const mode = BADGE_MODES.find(v => v === values.mode)
+    if (!shape || !mode || (values.id !== undefined && !/^[\w-]{1,64}$/.test(values.id))) return null
+    let body = values.body ?? ''
+    try { body = decodeURIComponent(body) } catch { /* keep malformed input readable */ }
+    badge = { shape, mode, body, id: values.id }
+  }
+  return { length: pos + end[0].length, color, badge, explicitColor: values.color !== undefined }
+}
+
 const MARK_NESTED_OPEN_RE = /^<mark(?:\s+[^>]*)?>/i
-const MARK_CLOSE_TAG_RE = /^<\/mark\s*>/i
+const MARK_CLOSE_TAG_RE = /^<\/mark[ \t]*>/i
 
 function rangesOverlap(aFrom: number, aTo: number, bFrom: number, bTo: number): boolean {
   return aFrom < bTo && aTo > bFrom
@@ -236,18 +294,10 @@ export function scanMarkHighlightAt(src: string, start: number): HighlightMatch 
   if (src.charCodeAt(start) !== 60 /* < */) return null
   if (isEscaped(src, start)) return null
 
-  const openMatch = MARK_OPEN_TAG_RE.exec(src.slice(start))
-  if (!openMatch) return null
-
-  const rawAttr = openMatch[1] ?? openMatch[2] ?? openMatch[3]
-  let color: HighlightColor = 'yellow'
-  if (rawAttr !== undefined) {
-    const normalized = rawAttr.trim().toLowerCase()
-    if (!isHighlightColor(normalized)) return null
-    color = normalized
-  }
-
-  const innerFrom = start + openMatch[0].length
+  const open = parseMarkOpen(src.slice(start))
+  if (!open) return null
+  const { color, badge, explicitColor } = open
+  const innerFrom = start + open.length
   let i = innerFrom
   let depth = 1
 
@@ -295,8 +345,9 @@ export function scanMarkHighlightAt(src: string, start: number): HighlightMatch 
         depth -= 1
         if (depth === 0) {
           const inner = src.slice(innerFrom, i)
-          if (inner.trim().length === 0) return null
+          if (!inner.trim() && !(badge && !inner)) return null
           return {
+            ...(badge ? { badge, explicitColor } : {}),
             from: start,
             to: i + closeMatch[0].length,
             innerFrom,

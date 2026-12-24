@@ -1,0 +1,84 @@
+import { parser } from '@lezer/markdown'
+import { findHighlightRanges, HIGHLIGHT_PALETTE, markPrefix, uniqueBadgeId,
+  type Badge, type HighlightColor, type HighlightMatch } from './highlight'
+import { findMathRanges } from './math'
+
+export const paths = {
+  triangle: 'M12 3 22 21H2Z',
+  star: 'M12 2 15 9 22 9 17 14 19 22 12 17 5 22 7 14 2 9 9 9Z',
+  heart: 'M12 21 3 12C-2 5 7 0 12 7C17 0 26 5 21 12Z',
+  dot: 'M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14',
+  diamond: 'M12 2 21 12 12 22 3 12Z',
+  question: 'M6 8C6 1 18 1 18 8C18 12 12 11 12 15M12 20v.1',
+}
+
+export type BadgeMatch = HighlightMatch & { badge: Badge }
+
+export function collectBadges(doc: string): BadgeMatch[] {
+  if (!/data-shape/i.test(doc)) return []
+  const excluded: { from: number; to: number }[] = []
+  parser.parse(doc).iterate({ enter(n) {
+    if (['FencedCode','CodeBlock','InlineCode','URL','Image','LinkTitle'].includes(n.name)) {
+      excluded.push({ from: n.from, to: n.to })
+      return false
+    }
+  } })
+  return findHighlightRanges(doc, excluded.concat(findMathRanges(doc, excluded)))
+    .filter((m): m is BadgeMatch => !!m.badge)
+}
+
+export function dedupePastedBadges(text: string, doc: string) {
+  if (!/data-shape/i.test(text)) return text
+  const used = new Set(collectBadges(doc).flatMap(m => m.badge.id ? [m.badge.id] : []))
+  let result = ''
+  let last = 0
+  for (const m of collectBadges(text)) {
+    const id = uniqueBadgeId(used, m.badge.id)
+    if (id === m.badge.id) continue
+    result += text.slice(last, m.from) + markPrefix(m.explicitColor ? m.color : undefined, { ...m.badge, id })
+    last = m.innerFrom
+  }
+  return result + text.slice(last)
+}
+
+// Strip the payload before sharing. Static readers still see an answer placeholder.
+export function staticBadges(text: string) {
+  let result = ''
+  let last = 0
+  for (const m of collectBadges(text)) {
+    result += text.slice(last, m.from)
+    const word = text.slice(m.innerFrom, m.innerTo)
+    result += word && m.explicitColor ? markPrefix(m.color) + word + '</mark>' : word
+    const body = m.badge.body.replace(/[&<>"'*\x60_[\]~\\$|#\r\n]/g, c => '&#' + c.charCodeAt(0) + ';')
+    result += m.badge.mode === 'answer' ? '〔答案已折叠〕' : '〔' + body + '〕'
+    last = m.to
+  }
+  return result + text.slice(last)
+}
+
+export function badgeButton(badge: Badge, color: HighlightColor | undefined, from: number, attached: boolean) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'ink-badge' + (attached ? ' ink-badge-tail' : '')
+  button.dataset.badgeId = badge.id ?? String(from)
+  button.dataset.badgeMode = badge.mode
+  button.dataset.badgeFrom = String(from)
+  button.setAttribute('aria-label', { gloss: '词解', note: '留言', answer: '揭晓答案' }[badge.mode])
+  button.style.color = HIGHLIGHT_PALETTE.find(p => p.id === color)?.swatch ?? 'var(--accent)'
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(svg.namespaceURI, 'path')
+  path.setAttribute('d', paths[badge.shape])
+  path.setAttribute('fill', badge.shape === 'question' ? 'none' : 'currentColor')
+  path.setAttribute('stroke', 'currentColor')
+  path.setAttribute('stroke-width', badge.shape === 'question' ? '3' : '1')
+  path.setAttribute('stroke-linecap', 'round')
+  svg.append(path)
+  button.append(svg)
+  return button
+}
+
+export function flashBadge(el?: HTMLElement | null) {
+  el?.animate?.([{ background: 'var(--accent)', opacity: .6 }, { opacity: 1 }], { duration: 1100 })
+}

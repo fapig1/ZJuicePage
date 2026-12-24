@@ -1,3 +1,5 @@
+import { parser } from '@lezer/markdown'
+import { markPrefix, uniqueBadgeId, type Badge } from './highlight'
 import type { EditorState } from '@codemirror/state'
 import type { FormatAction } from '../components/EditorToolbar'
 import { computeEmphasisFlanking } from './emphasisFlanking'
@@ -1036,7 +1038,7 @@ export function getActiveHighlightColor(state: EditorState): HighlightColor | nu
     sel.to - lineStart.from,
     sel.empty,
   )
-  return match?.color ?? null
+  return match?.badge && !match.explicitColor ? null : match?.color ?? null
 }
 
 /**
@@ -1057,7 +1059,7 @@ export function computeHighlightChange(
   const isSingleLine = lineStart.number === lineEnd.number
 
   if (!isSingleLine) {
-    if (color === 'clear') return null
+    if (color === 'clear' || /data-(shape|mode)\s*=/i.test(state.doc.sliceString(lineStart.from, lineEnd.to))) return null
     const selected = state.doc.sliceString(sel.from, sel.to)
     const { prefix, suffix } = buildHighlightWrapper(color, selected)
     const newCoreFrom = sel.from + prefix.length
@@ -1075,6 +1077,15 @@ export function computeHighlightChange(
   const startInLine = sel.from - line.from
   const endInLine = sel.to - line.from
   const existing = findTargetHighlightMatch(lineText, startInLine, endInLine, sel.empty)
+
+  if (existing?.badge) {
+    const next = color === 'clear' || (existing.explicitColor && existing.color === color)
+      ? undefined : color
+    if (!next && !existing.explicitColor) return null
+    return replaceBadge(state, line.from, existing, existing.badge, next)
+  }
+  if (!existing && findHighlightRanges(lineText).some(m =>
+    m.badge && startInLine < m.to && endInLine > m.from)) return null
 
   if (existing) {
     const core = lineText.slice(existing.innerFrom, existing.innerTo)
@@ -1173,4 +1184,79 @@ export function computeHighlightChange(
       ? { anchor: newCoreTo, head: newCoreFrom }
       : { anchor: newCoreFrom, head: newCoreTo },
   }
+}
+
+function replaceBadge(
+  state: EditorState, base: number, m: HighlightMatch, badge?: Badge, color?: HighlightColor,
+): FormatTransactionSpec {
+  const core = state.doc.sliceString(base + m.innerFrom, base + m.innerTo)
+  const prefix = badge || (core && color) ? markPrefix(color, badge) : ''
+  const insert = prefix ? prefix + core + '</mark>' : core
+  const from = base + m.from
+  const start = from + prefix.length
+  const end = start + core.length
+  const sel = state.selection.main
+  const cursor = core ? Math.min(end, Math.max(start, start + sel.head - base - m.innerFrom))
+    : from + insert.length
+  return {
+    changes: { from, to: base + m.to, insert },
+    selection: sel.empty || !core ? { anchor: cursor, head: cursor }
+      : sel.anchor > sel.head ? { anchor: end, head: start } : { anchor: start, head: end },
+  }
+}
+
+type BadgeAction = { type: 'anchor' | 'attach'; badge: Badge; color?: HighlightColor | null }
+  | { type: 'edit'; from: number; badge: Badge; color?: HighlightColor | null }
+  | { type: 'delete'; from: number }
+
+// Explicit source offsets disambiguate adjacent anchors. Null means no safe transaction.
+export function computeBadgeChange(state: EditorState, action: BadgeAction): FormatTransactionSpec | null {
+  if (state.readOnly) return null
+  const sel = state.selection.main
+  const from = 'from' in action ? action.from : sel.from
+  const to = 'from' in action ? from : sel.to
+  if (!Number.isInteger(from) || from < 0 || to > state.doc.length || state.doc.lineAt(from).number !== state.doc.lineAt(to).number) return null
+  const doc = state.doc.toString()
+  let blocked = false
+  parser.parse(doc).iterate({
+    enter(node) {
+      if (['FencedCode','CodeBlock','InlineCode','URL','Image','LinkTitle'].includes(node.name)
+        && (from < node.to && to > node.from ||
+          (from === node.to && ['FencedCode','CodeBlock'].includes(node.name)))) blocked = true
+    },
+  })
+  if (blocked) return null
+  const matches = findHighlightRanges(doc)
+  // Unrecognized or incomplete HTML must not turn into a nested mark.
+  const line = state.doc.lineAt(from)
+  const before = doc.slice(line.from, from).toLowerCase()
+  const inside = matches.some(m => m.from < from && from < m.to)
+  if (!inside && before.lastIndexOf('<mark') > before.lastIndexOf('</mark')) return null
+  const used = new Set(matches.flatMap(m => m.badge?.id ? [m.badge.id] : []))
+  if (action.type === 'anchor') {
+    if (!sel.empty) return null
+    const pos = matches.find(m => m.from < from && from < m.to)?.to ?? from
+    if (isEscaped(doc, pos)) return null
+    const id = uniqueBadgeId(used, action.badge.id)
+    const insert = markPrefix(action.color ?? undefined, { ...action.badge, id }) + '</mark>'
+    return { changes: { from: pos, to: pos, insert },
+      selection: { anchor: pos + insert.length, head: pos + insert.length } }
+  }
+  if (action.type === 'attach' && (sel.empty || !doc.slice(from, to).trim())) return null
+  const overlaps = matches.filter(m => action.type === 'attach'
+    ? from < m.to && to > m.from : m.from === from)
+  const m = overlaps[0]
+  if (action.type !== 'attach' && !m?.badge) return null
+  if (overlaps.length > 1 || (m && action.type === 'attach' &&
+      (m.innerFrom === m.innerTo || !((from === m.innerFrom && to === m.innerTo)
+        || (from === m.from && to === m.to))))) return null
+  const color = m && (!m.badge || m.explicitColor) ? m.color : undefined
+  if (action.type === 'delete') return replaceBadge(state, 0, m, undefined, color)
+  const id = m?.badge?.id ?? uniqueBadgeId(used, action.badge.id)
+  const target = m ?? { from, to, innerFrom: from, innerTo: to, syntax: 'mark', color: 'yellow' }
+  if (isEscaped(doc, target.from) || /<\/?mark\b/i.test(doc.slice(target.innerFrom, target.innerTo))) return null
+  const tint = action.color === undefined ? color : action.color ?? undefined
+  const spec = replaceBadge(state, 0, target, { ...action.badge, id }, tint)
+  const parsed = findHighlightRanges(spec.changes.insert)
+  return parsed.length === 1 && parsed[0].to === spec.changes.insert.length ? spec : null
 }

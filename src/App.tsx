@@ -1,3 +1,4 @@
+import type { BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlertTriangle, FilePlus2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -967,6 +968,11 @@ export function App() {
     [notes, activeNoteId],
   )
 
+  const answers = useMemo(() => new Set<string>(), [activeNoteId])
+  const editorBadgeJump = useRef<(m: BadgeMatch) => void>(null)
+  const previewBadgeJump = useRef<(m: BadgeMatch) => void>(null)
+  const registerEditorBadge = useCallback((jump: (m: BadgeMatch) => void) => { editorBadgeJump.current = jump }, [])
+  const registerPreviewBadge = useCallback((jump: (m: BadgeMatch) => void) => { previewBadgeJump.current = jump }, [])
   const outlineHeadings = useMemo(
     () => extractOutlineHeadings(activeNote?.content || ''),
     [activeNote?.content],
@@ -1825,6 +1831,7 @@ export function App() {
                   } h-full min-w-0 min-h-0`}
                 >
                   <MarkdownEditor
+                    answers={answers} registerBadgeJump={registerEditorBadge}
                     noteId={activeNote.id}
                     title={activeNote.title}
                     content={activeNote.content}
@@ -1895,6 +1902,7 @@ export function App() {
                   } h-full min-h-0`}
                 >
                   <MarkdownPreview
+                    answers={answers} registerBadgeJump={registerPreviewBadge}
                     noteId={activeNote.id}
                     title={activeNote.title}
                     content={activeNote.content}
@@ -1949,6 +1957,12 @@ export function App() {
             <OutlinePanel
               isOpen={outlineOpen}
               noteId={activeNote.id}
+              content={activeNote.content}
+              onSelectBadge={m => {
+                if (viewMode !== 'preview') editorBadgeJump.current?.(m)
+                if (viewMode === 'preview' || viewMode === 'split') previewBadgeJump.current?.(m)
+                if (window.innerWidth < 1024) setOutlineOpen(false)
+              }}
               headings={outlineHeadings}
               onSelectHeading={handleSelectOutlineHeading}
               onClose={() => setOutlineOpen(false)}

@@ -1,3 +1,5 @@
+import { badgeButton, collectBadges, flashBadge } from '../lib/badges'
+import { BadgeLayer, type BadgeNavigation } from './BadgeLayer'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { replaceMarkdownImageRef, resolveImageUrlMap } from '../lib/images'
@@ -8,7 +10,7 @@ import {
 } from '../lib/markdown'
 import { TagBar } from './TagBar'
 
-interface MarkdownPreviewProps {
+interface MarkdownPreviewProps extends BadgeNavigation {
   noteId?: string
   title: string
   content: string
@@ -39,7 +41,7 @@ export function MarkdownPreview({
   onContentChange,
   onAddTag,
   onRemoveTag,
-  registerJumpToHeading,
+  answers, registerBadgeJump, registerJumpToHeading,
 }: MarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const articleRef = useRef<HTMLElement>(null)
@@ -117,6 +119,30 @@ export function MarkdownPreview({
       interactiveCheckboxes: !readOnly && Boolean(onContentChange),
     })
   }, [resolvedContent, readOnly, onContentChange])
+
+  const matches = useMemo(() => collectBadges(debouncedContent), [debouncedContent])
+  const articleHtml = useMemo(() => ({ __html: renderedHtml || '<p>暂无正文内容…</p>' }), [renderedHtml])
+  useEffect(() => {
+    const article = articleRef.current
+    if (!article) return
+    const buttons: HTMLElement[] = []
+    const remaining = [...matches]
+    for (const mark of article.querySelectorAll<HTMLElement>('mark.ink-badge-target')) {
+      const index = remaining.findIndex(m => m.badge.id === mark.dataset.id &&
+        m.badge.shape === mark.dataset.shape && m.badge.mode === mark.dataset.mode)
+      if (index < 0) continue
+      const [m] = remaining.splice(index, 1)
+      const button = badgeButton(m.badge, m.explicitColor ? m.color : undefined, m.from, m.innerTo > m.innerFrom)
+      mark.after(button)
+      buttons.push(button)
+    }
+    registerBadgeJump?.(m => {
+      const button = buttons.find(b => b.dataset.badgeFrom === String(m.from))
+      button?.scrollIntoView({ block: 'center' })
+      flashBadge(button)
+    })
+    return () => buttons.forEach(b => b.remove())
+  }, [matches, articleHtml, registerBadgeJump])
 
   // Attach hover copy buttons onto <pre> code blocks cleanly
   useEffect(() => {
@@ -202,12 +228,9 @@ export function MarkdownPreview({
           ref={articleRef}
           onClick={handleArticleClick}
           className="markdown-prose"
-          dangerouslySetInnerHTML={{
-            __html:
-              renderedHtml ||
-              '<p style="color:var(--text-muted)">暂无正文内容…</p>',
-          }}
+          dangerouslySetInnerHTML={articleHtml}
         />
+        <BadgeLayer host={articleRef} matches={matches} noteId={noteId} answers={answers} />
       </div>
     </div>
   )
