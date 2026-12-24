@@ -43,7 +43,8 @@ it('renders editable colored words, adjacent atoms and no widgets in code', () =
   const text = doc + anchor + '\n\n\x60' + anchor + '\x60\n\n~~~\n' + anchor + '\n~~~'
   const view = editor(text)
   try {
-    expect(view.dom.querySelectorAll('.ink-badge svg')).toHaveLength(3)
+    expect(view.dom.querySelectorAll('.ink-badge svg')).toHaveLength(2)
+    expect(view.dom.querySelector('[data-badge-mode=gloss]')?.textContent).toBe('词')
     expect(view.dom.querySelector('.cm-md-hl-red.ink-badge-word')?.textContent).toBe('词')
     const ranges: number[][] = []
     for (const provider of view.state.facet(EditorView.atomicRanges)) {
@@ -91,6 +92,11 @@ it('reveals and hides answers in read-only preview without writing Markdown', as
     answers={answers} readOnly supabase={null} isOnline={false} onContentChange={change} />))
   try {
     const btn = host.querySelector<HTMLButtonElement>('[data-badge-id="q1"]')!
+    const gloss = host.querySelector<HTMLElement>('[data-badge-mode=gloss]')!
+    expect(gloss.tagName).toBe('MARK')
+    expect(gloss.querySelector('svg')).toBeNull()
+    act(() => gloss.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+    expect(document.body.querySelector('[role=group]')?.textContent).toContain('词释义')
     expect(btn.querySelector('svg')).toBeTruthy()
     expect(document.body.textContent).not.toContain('SECRET')
     act(() => btn.click())
@@ -153,7 +159,7 @@ it('creates a note from the toolbar and opens it from its live widget', async ()
   await act(async () => render(''))
   try {
     act(() => host.querySelector<HTMLButtonElement>('button[title^="插标记"]')!.click())
-    expect(host.querySelectorAll('dialog [aria-pressed=true]')[1].textContent).toBe('留言')
+    expect(host.querySelector('dialog .badge-modes [aria-pressed=true]')!.textContent).toBe('留言')
     act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true })))
     const text = save.mock.calls[0][0]
     expect(collectBadges(text)[0].badge.mode).toBe('note')

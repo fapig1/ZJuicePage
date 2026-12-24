@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { BadgeMatch } from '../lib/badges'
-import { BadgePopover } from './BadgePopover'
+import { animateBadgeExit, BadgePopover } from './BadgePopover'
 
 export interface BadgeNavigation {
   answers?: Set<string>
@@ -18,6 +18,41 @@ interface Props {
 }
 
 export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }: Props) {
+  // CM recycles lines when scrolling. Repack each physical row after reflow.
+  useEffect(() => {
+    const root = host.current
+    if (!root || !matches.some(m => m.badge.mode !== 'gloss')) return
+    function layout() {
+      const blocks = new Map<HTMLElement, HTMLElement[]>()
+      for (const orb of root!.querySelectorAll<HTMLElement>('button.ink-badge')) {
+        const block = orb.offsetParent as HTMLElement | null
+        if (!block) continue
+        const group = blocks.get(block) ?? []
+        group.push(orb)
+        blocks.set(block, group)
+      }
+      for (const [block, group] of blocks) {
+        block.style.setProperty('--orb-space', 5 + 29 * group.length + 'px')
+      }
+      for (const group of blocks.values()) {
+        const rows = new Map<number, HTMLElement[]>()
+        for (const orb of group) {
+          const row = rows.get(orb.offsetTop) ?? []
+          row.push(orb)
+          rows.set(orb.offsetTop, row)
+        }
+        for (const row of rows.values()) {
+          row.forEach((orb, i) => { orb.style.right = (row.length - i - 1) * 29 + 'px' })
+        }
+      }
+    }
+    const mutations = new MutationObserver(layout)
+    mutations.observe(root, { childList: true, subtree: true, characterData: true })
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(layout) : null
+    resize?.observe(root.querySelector('.cm-content') ?? root)
+    layout()
+    return () => { mutations.disconnect(); resize?.disconnect() }
+  }, [host, matches])
   const memory = useMemo(() => answers ?? new Set<string>(), [answers, noteId])
   const [active, setActive] = useState<{ m: BadgeMatch; button: HTMLElement; pinned: boolean }>()
   const panel = useRef<HTMLDivElement>(null)
@@ -44,7 +79,7 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
       setActive(undefined)
     }
     function trigger(e: Event) {
-      const button = (e.target as Element).closest<HTMLElement>('button[data-badge-from]')
+      const button = (e.target as Element).closest<HTMLElement>('[data-badge-from]')
       if (!button || !root?.contains(button)) return
       const m = matches.find(item => item.from === Number(button.dataset.badgeFrom))
       if (!m) return
@@ -53,22 +88,34 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
         window.matchMedia?.('(hover: none)').matches)) return
       if (pinned) e.preventDefault()
       clearTimeout(timer)
-      if (active?.button === button && active.pinned) return close()
+      if (active?.button === button && active.pinned) {
+        return animateBadgeExit(panel.current, close)
+      }
       close()
       if (m.badge.mode === 'answer') memory.add(noteId + ':' + button.dataset.badgeId)
       setActive({ m, button, pinned })
     }
     function leave() {
       clearTimeout(timer)
-      if (active && !active.pinned) timer = window.setTimeout(close, 170)
+      if (active && !active.pinned) timer = window.setTimeout(() => animateBadgeExit(panel.current, close), 100)
     }
     function outside(e: Event) {
       const target = e.target as Node
       if (!panel.current?.contains(target) && !active?.button.contains(target)) close()
     }
-    function key(e: KeyboardEvent) { if (e.key === 'Escape') close() }
+    function key(e: KeyboardEvent) {
+      if (e.key === 'Escape') close()
+      if ((e.key === 'Enter' || e.key === ' ') && e.target instanceof HTMLElement &&
+        root?.contains(e.target) && e.target.matches('[role=button][data-badge-from]')) {
+        e.preventDefault()
+        e.target.click()
+      }
+    }
     function scroll(e: Event) { if (!panel.current?.contains(e.target as Node)) close() }
-    function stay() { clearTimeout(timer) }
+    function stay() {
+      clearTimeout(timer)
+      panel.current?.getAnimations?.().forEach(animation => animation.cancel())
+    }
     const card = panel.current
     card?.addEventListener('mouseenter', stay)
     card?.addEventListener('mouseleave', leave)
@@ -81,6 +128,7 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
     window.addEventListener('resize', close)
     return () => {
       clearTimeout(timer)
+      card?.getAnimations?.().forEach(animation => animation.cancel())
       card?.removeEventListener('mouseenter', stay)
       card?.removeEventListener('mouseleave', leave)
       root.removeEventListener('click', trigger)
@@ -93,16 +141,22 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
     }
   }, [active, host, matches, memory, noteId])
 
+  useLayoutEffect(() => {
+    if (!active || !panel.current || active.m.badge.mode === 'gloss' || window.innerWidth >= 640) return
+    const block = active.button.offsetParent as HTMLElement | null
+    if (!block) return
+    const card = panel.current
+    if (card.style.top) {
+      const root = host.current
+      root?.style.setProperty('--badge-gap', card.offsetHeight + 8 + 'px')
+      return () => { root?.style.removeProperty('--badge-gap') }
+    }
+  }, [active, host])
+
   if (!active || !matches.includes(active.m) || !active.button.isConnected) return null
   const { m, button } = active
   const rect = button.getBoundingClientRect()
-  // A superscript ends above the text baseline. Clear the last line of the
-  // attached word too, and keep the gap inside the hoverable panel.
-  const sibling = button.previousElementSibling
-  const word = sibling?.matches('.cm-widgetBuffer') ? sibling.previousElementSibling : sibling
-  const lines = word?.matches('.ink-badge-word, .ink-badge-target') ? word.getClientRects() : null
-  const lastLine = lines?.[lines.length - 1]
-  const gap = 5 + Math.max(0, (lastLine?.bottom ?? rect.bottom) - rect.bottom)
+  const gap = 7
   const above = rect.bottom + gap + 308 > window.innerHeight && rect.top > window.innerHeight / 2
   const width = m.badge.mode === 'gloss' ? 208 : 288
   const key = noteId + ':' + button.dataset.badgeId
@@ -111,7 +165,8 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
     left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 12)),
     ...(above ? { bottom: window.innerHeight - rect.top, paddingBottom: 5 }
       : { top: rect.bottom, paddingTop: gap }) }}>
-    <BadgePopover external badge={m.badge} revealed={memory.has(key)} onToggleReveal={dismiss}
+    <BadgePopover external badge={m.badge} color={m.explicitColor ? m.color : undefined}
+      word={m.innerFrom < m.innerTo ? button.textContent ?? '' : '词解'} revealed={memory.has(key)} onToggleReveal={() => animateBadgeExit(panel.current, dismiss)}
       onEdit={onEdit && (() => { dismiss(); onEdit(m) })}
       onDelete={onDelete && (() => { dismiss(); onDelete(m) })} />
   </div>, document.body)

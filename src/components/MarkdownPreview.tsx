@@ -132,7 +132,16 @@ export function MarkdownPreview({
         m.badge.shape === mark.dataset.shape && m.badge.mode === mark.dataset.mode)
       if (index < 0) continue
       const [m] = remaining.splice(index, 1)
-      const button = badgeButton(m.badge, m.explicitColor ? m.color : undefined, m.from, m.innerTo > m.innerFrom)
+      if (m.badge.mode === 'gloss' && m.innerTo > m.innerFrom) {
+        mark.dataset.badgeFrom = String(m.from)
+        mark.dataset.badgeMode = 'gloss'
+        mark.dataset.badgeId = m.badge.id ?? String(m.from)
+        mark.setAttribute('role', 'button')
+        mark.tabIndex = 0
+        buttons.push(mark)
+        continue
+      }
+      const button = badgeButton(m.badge, m.explicitColor ? m.color : undefined, m.from)
       mark.after(button)
       buttons.push(button)
     }
@@ -141,7 +150,7 @@ export function MarkdownPreview({
       button?.scrollIntoView({ block: 'center' })
       flashBadge(button)
     })
-    return () => buttons.forEach(b => b.remove())
+    return () => buttons.forEach(b => { if (b.tagName === 'BUTTON') b.remove() })
   }, [matches, articleHtml, registerBadgeJump])
 
   // Attach hover copy buttons onto <pre> code blocks cleanly

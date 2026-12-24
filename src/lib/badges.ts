@@ -56,15 +56,20 @@ export function staticBadges(text: string) {
   return result + text.slice(last)
 }
 
-export function badgeButton(badge: Badge, color: HighlightColor | undefined, from: number, attached: boolean) {
+export function badgeButton(badge: Badge, color: HighlightColor | undefined, from: number) {
   const button = document.createElement('button')
   button.type = 'button'
-  button.className = 'ink-badge' + (attached ? ' ink-badge-tail' : '')
+  button.className = 'ink-badge'
   button.dataset.badgeId = badge.id ?? String(from)
   button.dataset.badgeMode = badge.mode
   button.dataset.badgeFrom = String(from)
   button.setAttribute('aria-label', { gloss: '词解', note: '留言', answer: '揭晓答案' }[badge.mode])
   button.style.color = HIGHLIGHT_PALETTE.find(p => p.id === color)?.swatch ?? 'var(--accent)'
+  if (badge.mode === 'gloss') {
+    button.className = 'ink-gloss'
+    button.textContent = '词解'
+    return button
+  }
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', '0 0 24 24')
   svg.setAttribute('aria-hidden', 'true')
@@ -80,5 +85,7 @@ export function badgeButton(badge: Badge, color: HighlightColor | undefined, fro
 }
 
 export function flashBadge(el?: HTMLElement | null) {
-  el?.animate?.([{ background: 'var(--accent)', opacity: .6 }, { opacity: 1 }], { duration: 1100 })
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  el?.animate?.([{}, { boxShadow: '0 0 0 7px var(--accent-soft)', backgroundColor: 'var(--accent-soft)' }, {}],
+    { duration: 540, iterations: 2 })
 }
