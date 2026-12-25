@@ -152,7 +152,8 @@ it('blocks partial deletion and multiline input inside an attached word', () => 
   } finally { view.destroy() }
 })
 
-it('creates a note from the toolbar and opens it from its live widget', async () => {
+it('creates a note from the mobile dock and opens it from its live widget', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addListener: vi.fn(), removeListener: vi.fn() }))
   const root = createRoot(host)
   const save = vi.fn()
   function render(content: string) {
@@ -162,7 +163,12 @@ it('creates a note from the toolbar and opens it from its live widget', async ()
   }
   await act(async () => render(''))
   try {
-    act(() => host.querySelector<HTMLButtonElement>('button[title^="插标记"]')!.click())
+    act(() => {
+      const view = EditorView.findFromDOM(host.querySelector('.cm-content')!)!
+      view.focus()
+      view.dispatch({ selection: { anchor: 0 } })
+    })
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="词解/标记"]')!.click())
     expect(host.querySelector('dialog .badge-modes [aria-pressed=true]')!.textContent).toBe('留言')
     act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true })))
     const text = save.mock.calls[0][0]

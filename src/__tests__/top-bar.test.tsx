@@ -107,11 +107,10 @@ describe('TopBar mobile header and action menu', () => {
     expect(syncBtn).not.toBeNull()
     expect(moreBtn).not.toBeNull()
 
-    // Mobile switcher should have 3 view modes (exclude desktop-only 分屏)
     const modeLabels = Array.from(mobileHeader?.querySelectorAll('button') || [])
       .map((b) => b.textContent?.trim())
       .filter((t): t is string => Boolean(t))
-    expect(modeLabels).toEqual(['实时', '源码', '阅读'])
+    expect(modeLabels).toEqual(['实时编辑', '纯净阅读'])
 
     act(() => {
       sidebarBtn?.click()

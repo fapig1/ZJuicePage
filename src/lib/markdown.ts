@@ -317,7 +317,8 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   const sanitized = DOMPurify.sanitize(rawHtml, {
     ALLOWED_URI_REGEXP,
     ADD_ATTR: ['data-checkbox-index', 'target', 'rel', 'data-ink-math-slot', 'data-color', 'data-shape', 'data-mode', 'data-id', 'data-body'],
-    ADD_URI_SAFE_ATTR: ['start'],
+    // The element hook above only admits checkbox inputs. Keep their non-URL type.
+    ADD_URI_SAFE_ATTR: ['start', 'type'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],
     FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus',
       ...(options.badgeBody ? ['data-shape', 'data-mode', 'data-id', 'data-body'] : [])],

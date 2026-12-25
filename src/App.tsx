@@ -1,3 +1,4 @@
+import { normalizeViewMode, toggleViewMode } from './types/note'
 import type { BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlertTriangle, FilePlus2, RefreshCw } from 'lucide-react'
@@ -90,7 +91,6 @@ const FONT_KEY = 'inkflow_font'
 const TYPOGRAPHY_KEY = 'inkflow_typography'
 const VIEW_MODE_KEY = 'inkflow_view_mode'
 const SIDEBAR_WIDTH_KEY = 'inkflow_sidebar_width'
-const SPLIT_RATIO_KEY = 'inkflow_split_ratio'
 
 const FONT_SIZE_MAP: Record<EditorFontSize, string> = {
   sm: '15px',
@@ -181,23 +181,10 @@ export function App() {
     const raw = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
     return Number.isFinite(raw) && raw > 0 ? clampNumber(raw, 220, 420) : 276
   })
-  const [splitRatio, setSplitRatio] = useState<number>(() => {
-    const raw = Number(localStorage.getItem(SPLIT_RATIO_KEY))
-    return Number.isFinite(raw) && raw > 0 ? clampNumber(raw, 25, 75) : 50
-  })
-
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    const saved = localStorage.getItem(VIEW_MODE_KEY) as ViewMode | null
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768
-    if (saved === 'live' || saved === 'source' || saved === 'preview') {
-      return saved
-    }
-    if (saved === 'split' && !isMobile) {
-      return 'split'
-    }
-    return 'live'
+    return normalizeViewMode(localStorage.getItem(VIEW_MODE_KEY))
   })
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -216,7 +203,8 @@ export function App() {
   const [isSavingLocally, setIsSavingLocally] = useState(false)
   const [localSaveError, setLocalSaveError] = useState<string | null>(null)
   const [isUploadingImage, setIsUploadingImage] = useState(false)
-  const [scrollRatio, setScrollRatio] = useState<number | undefined>(undefined)
+  const scrollRatio = useRef(0)
+  useEffect(() => { scrollRatio.current = 0 }, [activeNoteId])
 
   const [syncModalOpen, setSyncModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
@@ -241,7 +229,6 @@ export function App() {
   notesRef.current = notes
   const activeNoteIdRef = useRef<string | null>(null)
   activeNoteIdRef.current = activeNoteId
-  const splitContainerRef = useRef<HTMLDivElement>(null)
 
   const dirtyNotesRef = useRef<Map<string, Note>>(new Map())
   const saveTimersRef = useRef<Map<string, number>>(new Map())
@@ -313,10 +300,6 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth))
   }, [sidebarWidth])
-
-  useEffect(() => {
-    localStorage.setItem(SPLIT_RATIO_KEY, String(splitRatio))
-  }, [splitRatio])
 
   useEffect(() => {
     saveCustomFolders(customFolders)
@@ -772,16 +755,6 @@ export function App() {
     }
   }, [flushAllDirtyNotes, supabaseClient, userId, triggerFullSync])
 
-  // Responsive single-pane guard on narrow resize
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth < 768) {
-        setViewMode((prev) => (prev === 'split' ? 'live' : prev))
-      }
-    }
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [])
 
   // Keep share view in sync with browser history navigation
   useEffect(() => {
@@ -1438,16 +1411,9 @@ export function App() {
       } else if (e.key === '.') {
         e.preventDefault()
         setScratchpadOpen((v) => !v)
-      } else if (e.key.toLowerCase() === 'e') {
+      } else if (e.shiftKey && e.key.toLowerCase() === 'e' && !e.isComposing && e.keyCode !== 229 && !document.querySelector('dialog[open]')) {
         e.preventDefault()
-        setViewMode((prev) => {
-          const isMobile = window.innerWidth < 768
-          const order: ViewMode[] = isMobile
-            ? ['live', 'source', 'preview']
-            : ['live', 'split', 'source', 'preview']
-          const idx = order.indexOf(prev)
-          return order[(idx + 1) % order.length]
-        })
+        setViewMode(toggleViewMode)
       } else if (e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         setFocusMode((v) => {
@@ -1818,18 +1784,8 @@ export function App() {
 
         <div className="flex-1 flex min-h-0">
           {activeNote ? (
-            <div ref={splitContainerRef} className="flex-1 flex min-w-0 min-h-0">
-              {(viewMode === 'live' || viewMode === 'source' || viewMode === 'split') && (
-                <div
-                  style={
-                    viewMode === 'split'
-                      ? { width: `${splitRatio}%` }
-                      : undefined
-                  }
-                  className={`${
-                    viewMode === 'split' ? 'w-full md:shrink-0' : 'w-full'
-                  } h-full min-w-0 min-h-0`}
-                >
+            <div className="flex-1 flex min-w-0 min-h-0">
+                <div hidden={viewMode !== 'live'} className="w-full h-full min-w-0 min-h-0">
                   <MarkdownEditor
                     answers={answers} registerBadgeJump={registerEditorBadge}
                     noteId={activeNote.id}
@@ -1837,8 +1793,8 @@ export function App() {
                     content={activeNote.content}
                     tags={activeNote.tags}
                     allTags={allTags}
-                    editorMode={viewMode === 'source' || viewMode === 'split' ? 'source' : 'live'}
-                    readOnly={activeNote.isDeleted}
+                    editorMode="live"
+                    readOnly={activeNote.isDeleted || viewMode === 'preview'}
                     supabase={supabaseClient}
                     userId={userId}
                     isOnline={isOnline}
@@ -1865,9 +1821,7 @@ export function App() {
                     onAddTag={handleAddTag}
                     onRemoveTag={handleRemoveTag}
                     onUploadImageFile={handleUploadImageFile}
-                    onScrollRatioChange={
-                      viewMode === 'split' ? setScrollRatio : undefined
-                    }
+                    onScrollRatioChange={ratio => { scrollRatio.current = ratio }}
                     registerContentReplace={(handler) => {
                       editorReplaceCursorRef.current = handler
                     }}
@@ -1876,31 +1830,8 @@ export function App() {
                     }}
                   />
                 </div>
-              )}
-
-              {viewMode === 'split' && (
-                <ResizeHandle
-                  ariaLabel="拖拽调整分屏比例"
-                  className="hidden md:flex"
-                  onDragDelta={(deltaX) => {
-                    const width = splitContainerRef.current?.clientWidth || 1000
-                    const deltaPct = (deltaX / Math.max(300, width)) * 100
-                    setSplitRatio((r) => clampNumber(r + deltaPct, 25, 75))
-                  }}
-                  onNudge={(deltaX) => {
-                    const deltaPct = deltaX > 0 ? 3 : -3
-                    setSplitRatio((r) => clampNumber(r + deltaPct, 25, 75))
-                  }}
-                  onReset={() => setSplitRatio(50)}
-                />
-              )}
-
-              {(viewMode === 'preview' || viewMode === 'split') && (
-                <div
-                  className={`${
-                    viewMode === 'split' ? 'hidden md:block flex-1 min-w-0' : 'w-full'
-                  } h-full min-h-0`}
-                >
+              {viewMode === 'preview' && (
+                <div className="w-full h-full min-h-0">
                   <MarkdownPreview
                     answers={answers} registerBadgeJump={registerPreviewBadge}
                     noteId={activeNote.id}
@@ -1908,23 +1839,11 @@ export function App() {
                     content={activeNote.content}
                     tags={activeNote.tags}
                     allTags={allTags}
-                    readOnly={activeNote.isDeleted}
+                    readOnly
                     supabase={supabaseClient}
                     userId={userId}
                     isOnline={isOnline}
-                    scrollRatio={viewMode === 'split' ? scrollRatio : undefined}
-                    onContentChange={(nextContent) =>
-                      updateNoteWithDebounce(activeNote.id, (prev) => ({
-                        ...prev,
-                        content: nextContent,
-                        isSeed: false,
-                        updatedAt: new Date().toISOString(),
-                        localRevision: prev.localRevision + 1,
-                        syncStatus: 'pending',
-                      }))
-                    }
-                    onAddTag={viewMode === 'preview' ? handleAddTag : undefined}
-                    onRemoveTag={viewMode === 'preview' ? handleRemoveTag : undefined}
+                    scrollRatio={scrollRatio.current}
                     registerJumpToHeading={(handler) => {
                       previewJumpToHeadingRef.current = handler
                     }}
@@ -1960,7 +1879,7 @@ export function App() {
               content={activeNote.content}
               onSelectBadge={m => {
                 if (viewMode !== 'preview') editorBadgeJump.current?.(m)
-                if (viewMode === 'preview' || viewMode === 'split') previewBadgeJump.current?.(m)
+                if (viewMode === 'preview') previewBadgeJump.current?.(m)
                 if (window.innerWidth < 1024) setOutlineOpen(false)
               }}
               headings={outlineHeadings}

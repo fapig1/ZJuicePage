@@ -510,8 +510,8 @@ export async function seedInitialNotesIfNeeded(): Promise<Note[]> {
 ### 核心功能一览
 
 - [x] 支持 **GFM Markdown** 语法（标题、引用、表格、删除线、代码块）
-- [x] 在预览区直接点击上方任务复选框，可反向勾选原文
-- [ ] 在右上角切换「编辑 / 分屏 / 预览」或开启专注模式
+- [x] 在实时编辑中输入 /rw 插入任务清单
+- [ ] 在右上角切换「实时编辑 / 纯净阅读」或开启专注模式
 - [ ] 直接 \`Ctrl/Cmd + V\` 粘贴截图或拖拽图片到编辑区
 
 ### 标签与快捷键
@@ -522,9 +522,9 @@ export async function seedInitialNotesIfNeeded(): Promise<Note[]> {
 | :--- | :--- |
 | \`Ctrl/Cmd + B\` | 加粗选中文字 |
 | \`Ctrl/Cmd + I\` | 斜体选中文字 |
-| \`Ctrl/Cmd + K\` | 插入链接 |
+| \`Ctrl/Cmd + Shift + K\` | 插入链接 |
 | \`Ctrl/Cmd + \\\\\` | 展开 / 收起侧边栏 |
-| \`Ctrl/Cmd + E\` | 切换 编辑 / 分屏 / 预览 |
+| \`Ctrl/Cmd + Shift + E\` | 切换 实时编辑 / 纯净阅读 |
 | \`Ctrl/Cmd + Shift + F\` | 切换专注模式 |
 
 \`\`\`ts
