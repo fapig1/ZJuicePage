@@ -1,11 +1,53 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import type { BadgeMatch } from '../lib/badges'
+import { badgeButton, collectBadges, flashBadge, type BadgeMatch } from '../lib/badges'
 import { animateBadgeExit, BadgePopover } from './BadgePopover'
 
 export interface BadgeNavigation {
   answers?: Set<string>
   registerBadgeJump?: (jump: (match: BadgeMatch) => void) => void
+}
+
+export function usePreviewBadges(
+  articleRef: RefObject<HTMLElement | null>,
+  content: string,
+  renderedHtml: string,
+  registerBadgeJump?: BadgeNavigation['registerBadgeJump'],
+) {
+  const matches = useMemo(() => collectBadges(content), [content])
+  const articleHtml = useMemo(() => ({ __html: renderedHtml || '<p>暂无正文内容…</p>' }), [renderedHtml])
+  useEffect(() => {
+    const article = articleRef.current
+    if (!article) return
+    const buttons: HTMLElement[] = []
+    const remaining = [...matches]
+    for (const mark of article.querySelectorAll<HTMLElement>('mark.ink-badge-target')) {
+      const index = remaining.findIndex(m => m.badge.id === mark.dataset.id &&
+        m.badge.shape === mark.dataset.shape && m.badge.mode === mark.dataset.mode)
+      if (index < 0) continue
+      const [m] = remaining.splice(index, 1)
+      if (m.badge.mode === 'gloss' && m.innerTo > m.innerFrom) {
+        mark.dataset.badgeFrom = String(m.from)
+        mark.dataset.badgeMode = 'gloss'
+        mark.dataset.badgeId = m.badge.id ?? String(m.from)
+        mark.setAttribute('role', 'button')
+        mark.tabIndex = 0
+        buttons.push(mark)
+        continue
+      }
+      const button = badgeButton(m.badge, m.explicitColor ? m.color : undefined, m.from)
+      mark.after(button)
+      buttons.push(button)
+    }
+    registerBadgeJump?.(m => {
+      const button = buttons.find(b => b.dataset.badgeFrom === String(m.from))
+      button?.scrollIntoView({ block: 'center' })
+      flashBadge(button)
+    })
+    return () => buttons.forEach(b => { if (b.tagName === 'BUTTON') b.remove() })
+  }, [matches, articleHtml, registerBadgeJump])
+
+  return { matches, articleHtml }
 }
 
 interface Props {

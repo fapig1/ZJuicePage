@@ -8,7 +8,7 @@ import {
   findNextEqualsHighlightStart,
   isHighlightColor,
   BADGE_SHAPES, BADGE_MODES,
-  scanEqualsHighlightAt,
+  scanEqualsHighlightAt, scanMarkHighlightAt, mergeGlossHighlight, markPrefix,
 } from './highlight'
 import {
   type TextRange,
@@ -57,6 +57,9 @@ export function ensureDomPurifyHooks(): void {
       if (src && !ALLOWED_URI_REGEXP.test(src)) {
         el.removeAttribute('src')
       }
+    }
+    if (el.tagName === 'MARK' && el.getAttribute('data-mode') === 'gloss' && !el.hasAttribute('data-shape')) {
+      el.setAttribute('data-shape', 'dot')
     }
     const shape = el.getAttribute('data-shape')
     const mode = el.getAttribute('data-mode')
@@ -186,22 +189,23 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
       return idx >= 0 ? idx : undefined
     },
     tokenizer(src: string, tokens) {
-      if (src.charCodeAt(0) !== 61 /* = */) return undefined
-      const prevToken = tokens[tokens.length - 1]
-      if (prevToken?.raw?.endsWith('=')) return undefined
-      const match = scanEqualsHighlightAt(src, 0)
-      if (!match) return undefined
-      const raw = src.slice(match.from, match.to)
-      const inner = src.slice(match.innerFrom, match.innerTo)
+      const equals = src.startsWith('==')
+      if (equals && tokens[tokens.length - 1]?.raw?.endsWith('=')) return
+      const outer = equals ? scanEqualsHighlightAt(src, 0)
+        : src[0] === '<' ? scanMarkHighlightAt(src, 0) : null
+      if (!outer) return
+      // Leave ordinary HTML to Marked. Coextensive highlights need only one mark.
+      const match = mergeGlossHighlight(src, outer)
+      if (!equals && match === outer) return
       return {
         type: 'inkHighlight',
-        raw,
-        tokens: this.lexer.inlineTokens(inner),
+        raw: src.slice(0, match.to),
+        prefix: markPrefix(match.color, match.badge),
+        tokens: this.lexer.inlineTokens(src.slice(match.innerFrom, match.innerTo)),
       }
     },
     renderer(token) {
-      const tokens = (token as { tokens?: Tokens.Generic[] }).tokens || []
-      return `<mark data-color="yellow">${this.parser.parseInline(tokens)}</mark>`
+      return token.prefix + this.parser.parseInline(token.tokens ?? []) + '</mark>'
     },
   }
 

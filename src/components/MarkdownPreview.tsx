@@ -1,5 +1,4 @@
-import { badgeButton, collectBadges, flashBadge } from '../lib/badges'
-import { BadgeLayer, type BadgeNavigation } from './BadgeLayer'
+import { BadgeLayer, usePreviewBadges, type BadgeNavigation } from './BadgeLayer'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { replaceMarkdownImageRef, resolveImageUrlMap } from '../lib/images'
@@ -120,38 +119,7 @@ export function MarkdownPreview({
     })
   }, [resolvedContent, readOnly, onContentChange])
 
-  const matches = useMemo(() => collectBadges(debouncedContent), [debouncedContent])
-  const articleHtml = useMemo(() => ({ __html: renderedHtml || '<p>暂无正文内容…</p>' }), [renderedHtml])
-  useEffect(() => {
-    const article = articleRef.current
-    if (!article) return
-    const buttons: HTMLElement[] = []
-    const remaining = [...matches]
-    for (const mark of article.querySelectorAll<HTMLElement>('mark.ink-badge-target')) {
-      const index = remaining.findIndex(m => m.badge.id === mark.dataset.id &&
-        m.badge.shape === mark.dataset.shape && m.badge.mode === mark.dataset.mode)
-      if (index < 0) continue
-      const [m] = remaining.splice(index, 1)
-      if (m.badge.mode === 'gloss' && m.innerTo > m.innerFrom) {
-        mark.dataset.badgeFrom = String(m.from)
-        mark.dataset.badgeMode = 'gloss'
-        mark.dataset.badgeId = m.badge.id ?? String(m.from)
-        mark.setAttribute('role', 'button')
-        mark.tabIndex = 0
-        buttons.push(mark)
-        continue
-      }
-      const button = badgeButton(m.badge, m.explicitColor ? m.color : undefined, m.from)
-      mark.after(button)
-      buttons.push(button)
-    }
-    registerBadgeJump?.(m => {
-      const button = buttons.find(b => b.dataset.badgeFrom === String(m.from))
-      button?.scrollIntoView({ block: 'center' })
-      flashBadge(button)
-    })
-    return () => buttons.forEach(b => { if (b.tagName === 'BUTTON') b.remove() })
-  }, [matches, articleHtml, registerBadgeJump])
+  const { matches, articleHtml } = usePreviewBadges(articleRef, debouncedContent, renderedHtml, registerBadgeJump)
 
   // Attach hover copy buttons onto <pre> code blocks cleanly
   useEffect(() => {

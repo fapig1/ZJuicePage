@@ -233,6 +233,12 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
       box-decoration-break: clone;
       -webkit-box-decoration-break: clone;
     }
+    .markdown-prose mark.ink-gloss {
+      border: 0; border-radius: 0; padding: 0;
+      text-decoration: underline dashed color-mix(in srgb, var(--accent) 60%, transparent);
+      text-underline-offset: .24em;
+    }
+    .markdown-prose mark.ink-gloss:not([data-color]) { background: transparent; }
     .markdown-prose mark[data-color="yellow"] { --hl-bg: var(--hl-yellow-bg); --hl-line: var(--hl-yellow-line); }
     .markdown-prose mark[data-color="red"] { --hl-bg: var(--hl-red-bg); --hl-line: var(--hl-red-line); }
     .markdown-prose mark[data-color="blue"] { --hl-bg: var(--hl-blue-bg); --hl-line: var(--hl-blue-line); }

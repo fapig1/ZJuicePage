@@ -909,6 +909,16 @@ body,
 }
 
 .markdown-prose mark.ink-badge-target:not([data-color]) { background: transparent; box-shadow: none; }
+/* A gloss owns its underline. Keep only the optional highlight fill. */
+.markdown-prose mark:has(mark.ink-badge-target[data-mode="gloss"]),
+.markdown-prose mark.ink-badge-target[data-mode="gloss"] mark,
+.markdown-prose mark.ink-badge-target[data-mode="gloss"],
+.ink-cm-host .ink-badge-word[data-badge-mode="gloss"] {
+  border-bottom: 0;
+  border-radius: 0;
+  padding: 0;
+}
+.markdown-prose mark.ink-badge-target[data-mode="gloss"],
 .ink-gloss, [data-badge-mode="gloss"] {
   text-decoration: underline dashed color-mix(in srgb, var(--accent) 60%, transparent);
   text-underline-offset: .24em;
