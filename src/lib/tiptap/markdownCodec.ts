@@ -5,6 +5,7 @@ import { getSchema, type JSONContent } from '@tiptap/core'
 import { Marked, type Token, type Tokens } from 'marked'
 import { collectBadges, dedupePastedBadges } from '../badges'
 import {
+  uniqueBadgeId,
   markPrefix,
   mergeGlossHighlight,
   scanEqualsHighlightAt,
@@ -72,6 +73,16 @@ const lexer = new Marked({
   ],
 })
 
+function imageAttrs(image: Tokens.Image) {
+  if (
+    !/^(?:https?:\/\/|(?:sb|local)-img:\/\/|[./])/i.test(image.href) ||
+    /^\/\//.test(image.href) ||
+    /[\\\u0000-\u001f]/.test(image.href)
+  )
+    unsafe('Image protocol')
+  return { src: image.href, alt: image.text, title: image.title || null }
+}
+
 function inline(tokens: Token[], marks: M[] = []): J[] {
   return tokens.flatMap((t): J[] => {
     switch (t.type) {
@@ -91,6 +102,8 @@ function inline(tokens: Token[], marks: M[] = []): J[] {
       case 'html':
         if (!/^<br\s*\/?>$/i.test(t.raw)) unsafe('Unsupported inline HTML')
         return [{ type: 'hardBreak', marks }]
+      case 'image':
+        return [{ type: 'inlineImage', attrs: imageAttrs(t as Tokens.Image), marks }]
       case 'br':
         return [{ type: 'hardBreak', marks }]
       case 'inlineMath':
@@ -160,7 +173,10 @@ function block(t: Token): J {
       return { type: 'horizontalRule' }
     case 'blockquote': {
       const match = calloutPrefix.exec(t.text)
-      if (!match) return { type: 'blockquote', content: blocks(t.tokens!) }
+      if (!match) {
+        const content = blocks(t.tokens!)
+        return { type: 'blockquote', content: content.length ? content : [paragraph()] }
+      }
       const content = blocks(lexer.lexer(t.text.slice(match[0].length)))
       return {
         type: 'blockquote',
@@ -201,9 +217,8 @@ function block(t: Token): J {
     }
     case 'list': {
       const list = t as Tokens.List
-      const task = !!list.items[0].task
-      if (list.items.some((item) => !!item.task !== task) || (task && list.ordered))
-        unsafe('Mixed task list')
+      const task = list.items.every((item) => item.task)
+      if (list.ordered && list.items.some((item) => item.task)) unsafe('Mixed task list')
       return {
         type: task ? 'taskList' : list.ordered ? 'orderedList' : 'bulletList',
         attrs: list.ordered ? { start: list.start } : {},
@@ -211,8 +226,8 @@ function block(t: Token): J {
           const content = blocks(item.tokens)
           if (content[0]?.type !== 'paragraph') content.unshift(paragraph())
           return {
-            type: task ? 'taskItem' : 'listItem',
-            attrs: task ? { checked: !!item.checked } : {},
+            type: item.task ? 'taskItem' : 'listItem',
+            attrs: item.task ? { checked: !!item.checked } : {},
             content,
           }
         }),
@@ -222,12 +237,7 @@ function block(t: Token): J {
     case 'text': {
       const image = t.tokens?.[0]
       if (image?.type === 'image' && t.tokens?.length === 1) {
-        if (!/^(?:https?:\/\/|(?:sb|local)-img:\/\/|[./])/i.test(image.href))
-          unsafe('Image protocol')
-        return {
-          type: 'figureImage',
-          attrs: { src: image.href, alt: image.text, title: image.title || null },
-        }
+        return { type: 'figureImage', attrs: imageAttrs(image as Tokens.Image) }
       }
       return paragraph(inline(t.tokens ?? []))
     }
@@ -317,7 +327,29 @@ export function markdownToTiptap(markdown: string): J {
     const ids = new Set<string>()
     for (const { badge } of allBadges) {
       if (!badge.id) continue
-      if (ids.has(badge.id)) unsafe('Duplicate badge id')
+      if (ids.has(badge.id)) {
+        const reserved = new Set(allBadges.map((m) => m.badge.id || ''))
+        const seen = new Set<string>()
+        let repaired = markdown
+        let shift = 0
+        for (const m of allBadges) {
+          const id = m.badge.id
+          if (!id) continue
+          if (seen.has(id)) {
+            const prefix = markdown.slice(m.from, m.innerFrom)
+            const next = prefix.replace(
+              /(data-id\s*=\s*["']?)[\w-]+/i,
+              (_, key) => key + uniqueBadgeId(reserved),
+            )
+            if (next === prefix) unsafe('Duplicate badge id')
+            repaired =
+              repaired.slice(0, m.from + shift) + next + repaired.slice(m.innerFrom + shift)
+            shift += next.length - prefix.length
+          }
+          seen.add(id)
+        }
+        return markdownToTiptap(repaired)
+      }
       ids.add(badge.id)
     }
     const visible = allBadges
@@ -352,12 +384,12 @@ function badgeOf(attrs: Record<string, unknown>, mode: Badge['mode']): Badge {
 
 function writeInline(nodes: J[]): string {
   let text = ''
-  for (let i = 0; i < nodes.length; ) {
+  for (let i = 0; i < nodes.length;) {
     const n = nodes[i]
     const marks = n.marks ?? []
     const gloss = marks.find((m) => m.type === 'glossBadge')
     const color = marks.find((m) => m.type === 'mildlinerHighlight')
-    const first = gloss ?? color ?? marks[0]
+    const first = gloss ?? color ?? marks.find((m) => m.type !== 'code') ?? marks[0]
     if (first) {
       const has = (node: J, mark: M) =>
         node.marks?.some((m) => fingerprint(m) === fingerprint(mark))
@@ -420,6 +452,9 @@ function writeInline(nodes: J[]): string {
       case 'hardBreak':
         text += '  \n'
         break
+      case 'inlineImage':
+        text += writeFigure({ ...a, width: 'full', align: 'center' })
+        break
       case 'inlineMath':
         text += '$' + a.tex + '$'
         break
@@ -464,6 +499,13 @@ function writeBlock(n: J): string {
       return '---'
     case 'blockquote':
       if (
+        !a.callout &&
+        children.length === 1 &&
+        children[0].type === 'paragraph' &&
+        !children[0].content?.length
+      )
+        return '>'
+      if (
         a.callout &&
         children.length === 1 &&
         children[0].type === 'paragraph' &&
@@ -491,7 +533,7 @@ function writeBlock(n: J): string {
       return children
         .map((item, i) => {
           const prefix = n.type === 'orderedList' ? a.start + i + '. ' : '- '
-          const task = n.type === 'taskList' ? (item.attrs?.checked ? '[x] ' : '[ ] ') : ''
+          const task = item.type === 'taskItem' ? (item.attrs?.checked ? '[x] ' : '[ ] ') : ''
           return (
             prefix +
             task +
@@ -579,4 +621,102 @@ export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): stri
     unsafe('Markdown round-trip changed the document')
   verified?.(parsed)
   return result
+}
+
+const explanations: Record<string, string> = {
+  'Unsupported inline HTML': '暂不支持这种行内 HTML',
+  'Unrecognized HTML': '原始 HTML 或注释需保留原文',
+  'Unsafe link': '链接地址不安全',
+  'Overlapping badges': '批注范围重叠',
+  'Legacy ranged annotation': '旧版选词留言或答案',
+  'Empty mark': '批注缺少正文',
+  'Unescaped math pipe in table': '表格公式中的竖线未转义',
+  'Mixed task list': '有序任务列表',
+  'Image protocol': '图片地址格式暂不支持',
+  'Missing caption': '图片缺少对应图注',
+  'Non-contiguous source': '引用定义或原文位置无法匹配',
+  'Unmapped source': '引用定义尚未还原',
+  'Static badge scanner mismatch': '批注范围无法安全确认',
+  'Duplicate badge id': '批注编号重复',
+}
+
+export function diagnoseMarkdown(source: string) {
+  const text = source.replace(/\r\n?/g, '\n')
+  const lines = text.split('\n')
+  const issues: { line: number; reason: string; snippet: string }[] = []
+  function add(line: number, key: string) {
+    const reason = explanations[key] || '此处结构暂时无法安全转换'
+    if (issues.some((x) => x.line === line && x.reason === reason)) return
+    // Never put private answer payloads in a diagnostic preview.
+    const snippet = (lines[line - 1] || '')
+      .replace(/<mark\b[^>]*>/gi, '<mark>')
+      .replace(/data-body\s*=.*/i, '…')
+      .trim()
+      .slice(0, 72)
+    issues.push({ line, reason, snippet })
+  }
+  const reason = fallbackReason(markdownToTiptap(source))
+  if (!reason) return issues
+  let cursor = 0,
+    line = 1
+  try {
+    for (const token of lexer.lexer(text)) {
+      const start = text.indexOf(token.raw, cursor)
+      if (start < 0) {
+        add(line, 'Non-contiguous source')
+        break
+      }
+      for (const gap of text.slice(cursor, start).split('\n').slice(0, -1)) {
+        if (gap.trim()) add(line, 'Non-contiguous source')
+        line++
+      }
+      const figure = layout.exec(token.raw.trim())
+      if (
+        figure?.[5] === 'next' &&
+        !/^\*[^\n]+\*$/m.test(
+          text
+            .slice(start + token.raw.length)
+            .trimStart()
+            .split('\n')[0],
+        )
+      )
+        add(line, 'Missing caption')
+      if (token.type !== 'space' && !figure) {
+        let failure = ''
+        try {
+          canonical({ content: [block(token)] })
+        } catch (e) {
+          failure = e instanceof Error ? e.message : 'unknown'
+        }
+        const before = issues.length
+        const rawLines = token.raw.split('\n')
+        if (failure && token.type !== 'code')
+          rawLines.forEach((raw, i) => {
+            if (token.type === 'table') {
+              for (let pos = raw.indexOf('$'); pos >= 0; pos = raw.indexOf('$', pos + 1)) {
+                const math = scanInlineMathAt(raw, pos).match
+                if (math && /(?:^|[^\\])(?:\\\\)*\|/.test(math.tex))
+                  add(line + i, 'Unescaped math pipe in table')
+                if (math) pos = math.to - 1
+              }
+            }
+            if (!/[<!\[]/.test(raw)) return
+            const error = fallbackReason(markdownToTiptap(raw))
+            if (error && !(token.type === 'html' && raw.trim() === '<!--foliotip-empty:v1-->'))
+              add(line + i, error)
+          })
+        if (failure && before === issues.length) add(line, failure)
+      }
+      cursor = start + token.raw.length
+      line += token.raw.split('\n').length - 1
+    }
+    for (const rest of text.slice(cursor).split('\n')) {
+      if (rest.trim()) add(line, 'Unmapped source')
+      line++
+    }
+  } catch {
+    add(line, reason)
+  }
+  if (!issues.length) add(1, reason)
+  return issues
 }

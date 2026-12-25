@@ -120,8 +120,9 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     return { dom, stopEvent: () => true, ignoreMutation: () => true }
   }
   const figure: NodeViewRenderer = ({ node, getPos, view, editor }) => {
-    const dom = document.createElement('figure')
-    dom.className = 'folio-figure'
+    const inline = node.type.name === 'inlineImage'
+    const dom = document.createElement(inline ? 'span' : 'figure')
+    dom.className = inline ? 'folio-inline-image' : 'folio-figure'
     dom.contentEditable = 'false'
     const frame = document.createElement('button')
     frame.type = 'button'
@@ -131,9 +132,10 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     caption.rows = 1
     caption.placeholder = '添加图注'
     caption.setAttribute('aria-label', '图片图注')
-    const tools = document.createElement('div')
+    const tools = document.createElement(inline ? 'span' : 'div')
     tools.className = 'folio-figure-tools'
-    dom.append(frame, caption, tools)
+    if (inline) dom.append(frame, tools)
+    else dom.append(frame, caption, tools)
     let current = node,
       alive = true,
       active = false,
@@ -264,6 +266,20 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     const toggles: Array<() => void> = []
     function mountControls() {
       if (tools.childElementCount) return
+      if (inline) {
+        const pos = getPos()
+        if (
+          pos !== undefined &&
+          view.state.doc.resolve(pos).depth === 1 &&
+          !current.marks.length &&
+          view.state.doc.resolve(pos).parent.type.name === 'paragraph'
+        )
+          control('转为独立图注块', () => {
+            const p = getPos()
+            if (p !== undefined) promoteInlineImage(editor, p)
+          })
+        return
+      }
       for (const [name, width] of [
         ['窄', 'narrow'],
         ['中', 'medium'],
@@ -354,7 +370,13 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     }
   }
   return {
-    views: { inlineMath: math, blockMath: math, figureImage: figure, anchorBadge: anchor },
+    views: {
+      inlineMath: math,
+      blockMath: math,
+      figureImage: figure,
+      inlineImage: figure,
+      anchorBadge: anchor,
+    },
     refresh(view: EditorView) {
       updates.forEach((fn) => fn(view))
     },
@@ -373,8 +395,31 @@ export function createMedia(root: HTMLElement, options: () => Options) {
 export function replaceFigure(editor: Editor, from: string, to: string) {
   const tr = editor.state.tr
   editor.state.doc.descendants((n, p) => {
-    if (n.type.name === 'figureImage' && n.attrs.src === from)
+    if (['figureImage', 'inlineImage'].includes(n.type.name) && n.attrs.src === from)
       tr.setNodeMarkup(p, undefined, { ...n.attrs, src: to })
   })
   if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta('upload', true))
+}
+
+export function promoteInlineImage(editor: Editor, pos: number) {
+  const { doc, tr, schema } = editor.state
+  const at = doc.resolve(pos),
+    image = doc.nodeAt(pos)
+  if (
+    !editor.isEditable ||
+    at.depth !== 1 ||
+    at.parent.type.name !== 'paragraph' ||
+    image?.type.name !== 'inlineImage' ||
+    image.marks.length
+  )
+    return false
+  const left = at.parent.cut(0, at.parentOffset),
+    right = at.parent.cut(at.parentOffset + 1)
+  const nodes = [
+    ...(left.content.size ? [left] : []),
+    schema.nodes.figureImage.create(image.attrs),
+    ...(right.content.size ? [right] : []),
+  ]
+  editor.view.dispatch(tr.replaceWith(at.before(), at.after(), nodes))
+  return true
 }

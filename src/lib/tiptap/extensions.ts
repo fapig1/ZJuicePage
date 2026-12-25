@@ -1,3 +1,4 @@
+import { Code } from '@tiptap/extension-code'
 import { callouts, type Callout } from '../callouts'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { TextSelection } from '@tiptap/pm/state'
@@ -15,7 +16,7 @@ import {
   type NodeViewRenderer,
 } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { BulletList, TaskItem, TaskList } from '@tiptap/extension-list'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import Link from '@tiptap/extension-link'
 import { Plugin } from '@tiptap/pm/state'
@@ -111,6 +112,18 @@ function mathNode(block: boolean) {
 }
 export const InlineMath = mathNode(false)
 export const BlockMath = mathNode(true)
+
+const InlineImage = Node.create({
+  name: 'inlineImage',
+  inline: true,
+  group: 'inline',
+  atom: true,
+  addAttributes: () => attributes({ src: '', alt: '', title: null }),
+  renderHTML: ({ node }) => [
+    'span',
+    { 'data-inline-image': '', role: 'img', 'aria-label': node.attrs.alt },
+  ],
+})
 
 export const FigureImage = Node.create({
   name: 'figureImage',
@@ -412,7 +425,15 @@ const GfmTable = Table.extend({
 
 export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
   return [
-    StarterKit.configure({ link: false, underline: false, trailingNode: false }),
+    Code.extend({ excludes: '' }),
+    BulletList.extend({ content: '(listItem | taskItem)+' }),
+    StarterKit.configure({
+      code: false,
+      bulletList: false,
+      link: false,
+      underline: false,
+      trailingNode: false,
+    }),
     Link.configure({ openOnClick: false, autolink: false, isAllowedUri: safeLink }),
     TaskList,
     TaskItem.configure({ nested: true }),
@@ -425,6 +446,7 @@ export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
     views ? AnchorBadge.extend({ addNodeView: () => views.anchorBadge }) : AnchorBadge,
     views ? InlineMath.extend({ addNodeView: () => views.inlineMath }) : InlineMath,
     views ? BlockMath.extend({ addNodeView: () => views.blockMath }) : BlockMath,
+    views ? InlineImage.extend({ addNodeView: () => views.inlineImage }) : InlineImage,
     views ? FigureImage.extend({ addNodeView: () => views.figureImage }) : FigureImage,
     Protocol,
     CodeDecorations,

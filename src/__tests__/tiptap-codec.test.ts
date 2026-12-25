@@ -14,6 +14,7 @@ import { safeLink, folioExtensions, applyHighlight } from '../lib/tiptap/extensi
 import {
   markdownToTiptap as parse,
   tiptapToMarkdown as write,
+  diagnoseMarkdown,
   fallbackReason,
   parsePastedMarkdown,
 } from '../lib/tiptap/markdownCodec'
@@ -128,7 +129,7 @@ describe('Folio Markdown protocol', () => {
     '<mark data-color="bad">x</mark>',
     answer.replace('</mark>', '旧词</mark>'),
     '[x](javascript:alert(1))',
-    'a ![img](local-img://a) b',
+    'a ![img](//evil) b',
   ])('falls back safely %s', (md) => {
     const doc = parse(md)
     expect(fallbackReason(doc)).toBeTruthy()
@@ -244,4 +245,55 @@ it('derives import titles and cleans hard breaks', () => {
     doc.content![0].attrs!.caption = 'a\n' + line
     expect(parse(write(doc)).content![0].attrs!.caption).toBe('a ' + line)
   }
+})
+
+it.each([
+  'a ![img](local-img://a "a\\"b") b',
+  '- hello ![图](sb-img://u/b)',
+  '> hello ![图](https://example.org/x)',
+  '| a | b |\n| --- | --- |\n| a ![图](./x) | b |',
+  '**\x60code\x60**',
+  '*\x60code\x60*',
+  '~~\x60code\x60~~',
+  '[\x60abc\x60](https://x)',
+  '==\x60hello\x60==',
+  '>',
+  '- [ ] a\n- plain\n- [x] done',
+])('round trips edited green syntax %s', (md) => {
+  const doc = parse(md)
+  expect(fallbackReason(doc)).toBeUndefined()
+  expect(write(doc)).toBe(md)
+  expect(parse(write({ ...doc, attrs: undefined })).content).toEqual(doc.content)
+})
+it('repairs duplicate ids without exposing answers', () => {
+  const doc = parse(answer + 'text' + answer)
+  expect(fallbackReason(doc)).toBeUndefined()
+  const restored = write(doc)
+  const matches = collectBadges(restored)
+  expect(new Set(matches.map((m) => m.badge.id)).size).toBe(2)
+  expect(matches.map((m) => m.badge.body)).toEqual(['SECRET', 'SECRET'])
+  expect(staticBadges(restored)).not.toContain('SECRET')
+})
+
+it('reports each unsafe line but skips literal examples, safe breaks and the final paragraph', () => {
+  const raw = [
+    'intro',
+    '',
+    '<details>x</details>',
+    '',
+    '<!-- note -->',
+    '',
+    '\x60\x60\x60',
+    '<div>',
+    '\x60\x60\x60',
+    '',
+    '| A | B |',
+    '| --- | --- |',
+    '| $|x|$ | keep |',
+    '',
+    'a<br>b',
+    '',
+    'end',
+  ].join('\r\n')
+  expect(diagnoseMarkdown(raw).map((i) => i.line)).toEqual([3, 5, 13])
 })

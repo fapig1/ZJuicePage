@@ -347,3 +347,78 @@
   height: 4px;
   border-radius: 50%;
 }
+
+.folio-inline-image {
+  position: relative;
+  display: inline-block;
+  width: min(100%, 320px);
+  vertical-align: middle;
+  margin: 4px 3px;
+}
+.folio-inline-image:is(:hover, :focus-within) .folio-figure-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.compat-tools {
+  position: absolute;
+  right: 12px;
+  top: 6px;
+  z-index: 24;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.compat-trigger,
+.compat-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+.compat-trigger {
+  padding: 4px 10px;
+  border-radius: 20px;
+  color: var(--accent);
+}
+.compat-panel {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  width: min(360px, calc(100vw - 32px));
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 55vh;
+}
+.compat-panel > div {
+  overflow: auto;
+}
+.compat-panel strong {
+  font-size: 15px;
+}
+.compat-panel p,
+.compat-panel code {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.compat-panel code {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compat-panel button {
+  padding: 9px 10px;
+  border-radius: 8px;
+  text-align: left;
+  width: 100%;
+}
+.compat-panel button:hover,
+.compat-panel .compat-retry {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.compat-panel .compat-retry {
+  text-align: center;
+  font-weight: 600;
+}
