@@ -2,7 +2,7 @@ import { BADGE_MODES, BADGE_SHAPES, type Badge } from '../lib/highlight'
 import { collectBadges, type BadgeMatch } from '../lib/badges'
 import { BadgeIcon } from './BadgeIcon'
 import { modeNames } from './BadgePopover'
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ListTree, X } from 'lucide-react'
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ListTree, Bookmark, X } from 'lucide-react'
 import { ResizeHandle, clampNumber } from './ResizeHandle'
 import { useEffect, useMemo, useState } from 'react'
 import { getFoldableOutlineKeys, getVisibleOutlineRows } from '../lib/outline'
@@ -93,6 +93,36 @@ export function OutlinePanel({
     })
   }
 
+  const [current, setCurrent] = useState(0)
+  useEffect(() => setCurrent(0), [noteKey])
+  useEffect(() => {
+    if (!isOpen || !headings.length) return
+    const article = document.querySelector('.folio-host .markdown-prose, article.markdown-prose')
+    const scroller = article?.closest('.folio-scroll, .overflow-y-auto')
+    if (!article || !scroller) return
+    const titles = article.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')
+    let frame = 0
+    const track = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const top = scroller.getBoundingClientRect().top + 96
+        let index = 0
+        for (let i = 0; i < titles.length; i++) {
+          const rect = titles[i].getBoundingClientRect()
+          if (!rect.height) continue
+          if (rect.top > top) break
+          index = i
+        }
+        setCurrent(index)
+      })
+    }
+    track()
+    scroller.addEventListener('scroll', track)
+    return () => {
+      scroller.removeEventListener('scroll', track)
+      cancelAnimationFrame(frame)
+    }
+  }, [headings, isOpen, noteKey])
   const [showBadges, setShowBadges] = useState(false)
   const [shape, setShape] = useState<Badge['shape']>()
   const [mode, setMode] = useState<Badge['mode']>()
@@ -103,18 +133,19 @@ export function OutlinePanel({
   const filtered = matches.filter(
     (m) => (!shape || m.badge.shape === shape) && (!mode || m.badge.mode === mode),
   )
+  const active = [...visibleRows].reverse().find((row) => row.originalIndex <= current)
   if (!isOpen) return null
 
   const body = (
     <aside className="w-64 max-w-[82vw] lg:w-full h-full flex flex-col bg-[var(--bg-sidebar)] lg:bg-[var(--bg-sidebar)]/70 border-l border-[var(--border-subtle)] select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
-      <div className="h-10 px-3.5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
+      <div className="outline-head h-10 px-3 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-          <ListTree className="w-3.5 h-3.5 text-[var(--accent)]" />
           <button
             aria-pressed={!showBadges}
             className="aria-pressed:text-[var(--accent)]"
             onClick={() => setShowBadges(false)}
           >
+            <ListTree size={14} />
             大纲
           </button>
           <button
@@ -122,6 +153,7 @@ export function OutlinePanel({
             className="aria-pressed:text-[var(--accent)]"
             onClick={() => setShowBadges(true)}
           >
+            <Bookmark size={14} />
             标记{matches.length > 0 && <span className="ml-1 text-[10px]">{matches.length}</span>}
           </button>
         </div>
@@ -152,22 +184,35 @@ export function OutlinePanel({
         </div>
       </div>
 
+      <div className="outline-shapes">
+        {BADGE_SHAPES.map((v) => (
+          <button
+            key={v}
+            aria-label={v}
+            aria-pressed={showBadges && shape === v}
+            title={
+              {
+                triangle: '三角',
+                star: '星形',
+                heart: '爱心',
+                dot: '圆点',
+                diamond: '菱形',
+                question: '问号',
+              }[v]
+            }
+            onClick={() => {
+              if (!showBadges) setMode(undefined)
+              setShape(showBadges && shape === v ? undefined : v)
+              setShowBadges(true)
+            }}
+          >
+            <BadgeIcon shape={v} />
+          </button>
+        ))}
+      </div>
       <div className="flex-1 overflow-y-auto p-2.5 space-y-0.5">
         {showBadges ? (
           <>
-            <div className="flex justify-between">
-              {BADGE_SHAPES.map((v) => (
-                <button
-                  key={v}
-                  aria-label={v}
-                  aria-pressed={shape === v}
-                  className="p-1.5 rounded-full hover:bg-[var(--bg-hover)] aria-pressed:bg-[var(--bg-hover)] aria-pressed:text-[var(--accent)]"
-                  onClick={() => setShape(shape === v ? undefined : v)}
-                >
-                  <BadgeIcon shape={v} />
-                </button>
-              ))}
-            </div>
             <div className="badge-filter">
               <button aria-pressed={!mode} onClick={() => setMode(undefined)}>
                 全部 <small>{matches.length}</small>
@@ -205,7 +250,7 @@ export function OutlinePanel({
               return (
                 <button key={m.from} className="mark-entry" onClick={() => onSelectBadge?.(m)}>
                   {m.badge.mode === 'gloss' ? (
-                    <span className="ink-gloss">●</span>
+                    <BadgeIcon shape="dot" />
                   ) : (
                     <BadgeIcon
                       shape={m.badge.shape}
@@ -238,9 +283,18 @@ export function OutlinePanel({
             return (
               <div
                 key={foldKey}
-                className="flex items-center group rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
+                className="outline-row flex items-center rounded-lg"
+                data-level={heading.level}
+                data-active={active === row}
                 style={{ paddingLeft: `${(heading.level - 1) * 12 + 4}px` }}
               >
+                {heading.level > 1 && (
+                  <span
+                    aria-hidden="true"
+                    className="outline-guide"
+                    style={{ width: (heading.level - 1) * 12 }}
+                  />
+                )}
                 {canFold ? (
                   <button
                     type="button"
@@ -260,11 +314,15 @@ export function OutlinePanel({
                     />
                   </button>
                 ) : (
-                  <span aria-hidden="true" className="w-5 h-5 shrink-0" />
+                  <span aria-hidden="true" className="outline-leaf w-5 h-5 shrink-0" />
                 )}
                 <button
                   type="button"
-                  onClick={() => onSelectHeading(heading, originalIndex)}
+                  aria-current={active === row ? 'location' : undefined}
+                  onClick={() => {
+                    setCurrent(originalIndex)
+                    onSelectHeading(heading, originalIndex)
+                  }}
                   className={`flex-1 min-w-0 flex items-center text-left pl-0.5 pr-2 py-1.5 rounded-lg text-xs cursor-pointer ${
                     heading.level === 1
                       ? 'font-semibold text-[var(--text-primary)]'

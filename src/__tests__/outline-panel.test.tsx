@@ -179,7 +179,7 @@ describe('OutlinePanel heading folding UI', () => {
   }
 
   function getHeadingTexts(panel: HTMLElement): string[] {
-    return Array.from(panel.querySelectorAll('button[title]'))
+    return Array.from(panel.querySelectorAll('.outline-row button[title]'))
       .filter(
         (btn) =>
           !btn.hasAttribute('aria-expanded') &&
@@ -198,6 +198,19 @@ describe('OutlinePanel heading folding UI', () => {
     }
     container?.remove()
     container = null
+  })
+
+  it('shows six shared vector shortcuts in both tabs and toggles the active filter', () => {
+    mount(<OutlinePanel isOpen headings={[h(1,'章节',1)]} onSelectHeading={vi.fn()} onClose={vi.fn()} />)
+    const panel = getDesktopPanel()
+    expect(panel.querySelectorAll('.outline-shapes button svg path')).toHaveLength(6)
+    expect(panel.querySelector('[aria-current="location"]')?.textContent).toBe('章节')
+    const star = panel.querySelector<HTMLButtonElement>('button[aria-label="star"]')!
+    act(() => star.click())
+    expect(star.getAttribute('aria-pressed')).toBe('true')
+    expect(panel.querySelector('.badge-filter')).not.toBeNull()
+    act(() => star.click())
+    expect(star.getAttribute('aria-pressed')).toBe('false')
   })
 
   it('folds H1 and H2 independently, updates aria attributes and badge, and avoids nested buttons', () => {
@@ -258,6 +271,7 @@ describe('OutlinePanel heading folding UI', () => {
     act(() => {
       secondChapterBtn.click()
     })
+    expect(secondChapterBtn.getAttribute("aria-current")).toBe("location")
     expect(onSelectHeading).toHaveBeenCalledWith(headings[4], 4)
 
     // Expanding H1 restores H2 still collapsed

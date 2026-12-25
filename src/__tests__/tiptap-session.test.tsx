@@ -183,9 +183,13 @@ it('defers hidden math, code and image requests and reveals ancestors from the o
   expect(host.querySelector('.katex')).toBeNull()
   expect(host.querySelector('.ink-code-keyword')).toBeNull()
   expect(resolveNoteImageBlob).not.toHaveBeenCalled()
+  const scroll = vi.fn()
+  host.querySelector<HTMLElement>('.tiptap h2')!.scrollIntoView = scroll
   await act(async () => {
     bridge.current!.jump(index!.headings[2].line)
+    await new Promise(requestAnimationFrame)
   })
+  expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
   expect(host.querySelector('.katex')).toBeTruthy()
   expect(host.querySelector('.ink-code-keyword')).toBeTruthy()
   expect(resolveNoteImageBlob).toHaveBeenCalledOnce()

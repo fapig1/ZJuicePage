@@ -1022,19 +1022,80 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
 .badge-modes button[aria-pressed=true] { color: var(--accent); font-weight: 600; }
 .badge-shapes, .badge-colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .badge-shapes button, .badge-colors button, .badge-card button { display: grid; place-items: center; }
-.badge-shapes button {
-  height: 42px;
-  border-radius: 12px;
-  border: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-  background: var(--bg-surface);
+.badge-shapes button { height: 42px; border-radius: 12px; }
+.outline-shapes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  padding: 12px 12px 3px;
 }
-.badge-shapes button[aria-pressed=true] {
+.outline-shapes button { display: grid; place-items: center; height: 31px; border-radius: 10px; }
+.outline-head button, .outline-shapes button, .badge-shapes button {
+  color: color-mix(in srgb, var(--accent) 34%, var(--text-secondary));
+  transition: color 140ms, background-color 140ms, border-color 140ms, transform 140ms;
+}
+.outline-head button[aria-pressed] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 4px;
+  border-radius: 7px;
+}
+.outline-shapes button, .badge-shapes button {
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.outline-shapes button:is(:hover,:focus-visible), .badge-shapes button:is(:hover,:focus-visible),
+.outline-head button:hover {
   color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  background: var(--accent-soft);
-  transform: scale(1.04);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+  transform: translateY(-1px);
 }
+.outline-head button[aria-pressed=true], .outline-shapes button[aria-pressed=true], .badge-shapes button[aria-pressed=true] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.outline-shapes button:active, .badge-shapes button:active { transform: scale(.95); }
+.outline-row { position: relative; transition: background-color 140ms; }
+.outline-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.outline-row[data-active=true] { background: var(--accent-soft); }
+.outline-row[data-active=true]::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto 6px 0;
+  border-radius: 3px;
+  width: 2.5px;
+  background: var(--accent);
+}
+.outline-row button[aria-expanded], .outline-leaf {
+  color: color-mix(in srgb, var(--accent) 62%, var(--text-muted));
+}
+.outline-row button { transition: color 140ms; }
+.outline-row:is(:hover,[data-active=true]) button, .outline-row button[aria-expanded=false] { color: var(--accent); }
+.outline-guide {
+  position: absolute;
+  inset: -1px auto -1px 14px;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 15%, transparent) 0 1px, transparent 1px 12px);
+}
+.outline-leaf { display: grid; place-items: center; }
+.outline-leaf::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: currentColor;
+  opacity: .7;
+}
+.outline-row[data-level="1"] .outline-leaf::before, .outline-row[data-level="2"] .outline-leaf::before {
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  opacity: 1;
+}
+.outline-row[data-level="2"] .outline-leaf::before { border: 1.4px solid currentColor; background: none; }
 .badge-colors button {
   width: 23px;
   height: 23px;
