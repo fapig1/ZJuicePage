@@ -24,21 +24,18 @@ import {
 import { type HighlightColor, isHighlightColor } from '../lib/highlight'
 import { resolveImageUrlMap } from '../lib/images'
 import { extractMarkdownImageRefs } from '../lib/markdown'
+import {
+  BUBBLE_HALF_WIDTH,
+  calculateSelectionBubblePos,
+  getViewportBounds,
+  isTouchOrPenInput,
+  type SelectionBubblePos,
+} from '../lib/overlayPosition'
 import { EditorToolbar, type FormatAction } from './EditorToolbar'
 import { TagBar } from './TagBar'
 
 const externalSyncAnnotation = Annotation.define<boolean>()
 const LAST_HIGHLIGHT_COLOR_KEY = 'inkflow_last_highlight_color'
-const BUBBLE_HALF_WIDTH = 129
-const BUBBLE_HEIGHT = 36
-const BUBBLE_GAP = 10
-const BUBBLE_VIEWPORT_MARGIN = 8
-
-interface SelectionBubblePos {
-  top: number
-  left: number
-  placement: 'above' | 'below'
-}
 
 function loadLastHighlightColor(): HighlightColor {
   try {
@@ -58,7 +55,10 @@ function persistLastHighlightColor(color: HighlightColor): void {
   }
 }
 
-function computeSelectionBubblePos(view: EditorView): SelectionBubblePos | null {
+function computeSelectionBubblePos(
+  view: EditorView,
+  lastPointerType: string | null,
+): SelectionBubblePos | null {
   const sel = view.state.selection.main
   if (sel.empty || !view.hasFocus || view.state.readOnly) return null
 
@@ -66,29 +66,13 @@ function computeSelectionBubblePos(view: EditorView): SelectionBubblePos | null 
   const endCoords = view.coordsAtPos(sel.to)
   if (!startCoords || !endCoords) return null
 
-  const vw = window.innerWidth || 1024
-  const isMultiLine = Math.abs(endCoords.top - startCoords.top) > 4
-  const editorRect = view.contentDOM.getBoundingClientRect()
-  const rawCenterX = isMultiLine
-    ? editorRect.left + editorRect.width / 2
-    : (Math.min(startCoords.left, endCoords.left) +
-        Math.max(startCoords.right, endCoords.right)) /
-      2
-
-  const effectiveHalf = Math.min(BUBBLE_HALF_WIDTH, Math.max(0, vw / 2 - BUBBLE_VIEWPORT_MARGIN))
-  const left = Math.min(
-    Math.max(effectiveHalf + BUBBLE_VIEWPORT_MARGIN, rawCenterX),
-    Math.max(effectiveHalf + BUBBLE_VIEWPORT_MARGIN, vw - effectiveHalf - BUBBLE_VIEWPORT_MARGIN),
-  )
-
-  const topEdge = Math.max(8, Math.min(startCoords.top, endCoords.top))
-  const bottomEdge = Math.min(window.innerHeight - BUBBLE_HEIGHT - BUBBLE_VIEWPORT_MARGIN - BUBBLE_GAP,
-    Math.max(startCoords.bottom, endCoords.bottom))
-  const canPlaceAbove = topEdge - BUBBLE_HEIGHT - BUBBLE_GAP >= BUBBLE_VIEWPORT_MARGIN
-
-  return canPlaceAbove
-    ? { top: topEdge - BUBBLE_GAP, left, placement: 'above' }
-    : { top: bottomEdge + BUBBLE_GAP, left, placement: 'below' }
+  return calculateSelectionBubblePos({
+    startCoords,
+    endCoords,
+    editorRect: view.contentDOM.getBoundingClientRect(),
+    viewport: getViewportBounds(),
+    touch: isTouchOrPenInput(lastPointerType),
+  })
 }
 
 interface MarkdownEditorProps extends BadgeNavigation {
@@ -270,6 +254,17 @@ export function MarkdownEditor({
   const [selectionBubble, setSelectionBubble] = useState<SelectionBubblePos | null>(null)
   const dragDepthRef = useRef(0)
   const activeObjectUrlsRef = useRef<string[]>([])
+  const lastPointerTypeRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.pointerType === 'mouse') {
+        lastPointerTypeRef.current = e.pointerType
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown, { capture: true, passive: true })
+    return () => document.removeEventListener('pointerdown', handlePointerDown, { capture: true })
+  }, [])
 
   const syncSelectionUi = useCallback((view: EditorView) => {
     setActiveHighlightColor(getActiveHighlightColor(view.state))
@@ -277,7 +272,7 @@ export function MarkdownEditor({
       setSelectionBubble(null)
       return
     }
-    const nextPos = computeSelectionBubblePos(view)
+    const nextPos = computeSelectionBubblePos(view, lastPointerTypeRef.current)
     setSelectionBubble((prev) => {
       if (!nextPos) return prev === null ? prev : null
       if (
@@ -513,9 +508,19 @@ export function MarkdownEditor({
 
   useEffect(() => {
     const handleResize = () => setSelectionBubble(null)
+    const handleViewportResize = () => {
+      const view = viewRef.current
+      if (!view || readOnlyRef.current) return
+      syncSelectionUi(view)
+    }
     window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [])
+    const vv = window.visualViewport
+    vv?.addEventListener('resize', handleViewportResize)
+    return () => {
+      window.removeEventListener('resize', handleResize)
+      vv?.removeEventListener('resize', handleViewportResize)
+    }
+  }, [syncSelectionUi])
 
   // Sync external doc updates (preview checkbox toggle, cloud sync, etc.)
   useEffect(() => {
@@ -668,8 +673,10 @@ export function MarkdownEditor({
         mobile={mobile} format={applyFormat} badge={mode=>openBadge(undefined,mode)}
         image={file=>handleImageFiles([file])}/>}
       {!readOnly && (mobile ? focused : selectionBubble) && <EditorToolbar
-        mobile={mobile} top={selectionBubble ? selectionBubble.top - (selectionBubble.placement==='above'?36:0) : 0}
-        left={(selectionBubble?.left ?? 129)-129}
+        mobile={mobile}
+        top={selectionBubble?.top ?? 0}
+        left={(selectionBubble?.left ?? BUBBLE_HALF_WIDTH) - BUBBLE_HALF_WIDTH}
+        placement={selectionBubble?.placement}
         dismiss={()=>setSelectionBubble(null)}
         focusEditor={()=>viewRef.current?.focus()}
         onBadge={()=>openBadge()} onInsert={()=>bridge.current.insert?.()}

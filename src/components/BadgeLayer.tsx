@@ -1,6 +1,11 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { badgeButton, collectBadges, flashBadge, type BadgeMatch } from '../lib/badges'
+import {
+  calculateBadgePopoverPos,
+  getViewportBounds,
+  isTouchOrPenInput,
+} from '../lib/overlayPosition'
 import { animateBadgeExit, BadgePopover } from './BadgePopover'
 
 export interface BadgeNavigation {
@@ -98,6 +103,16 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
   const memory = useMemo(() => answers ?? new Set<string>(), [answers, noteId])
   const [active, setActive] = useState<{ m: BadgeMatch; button: HTMLElement; pinned: boolean }>()
   const panel = useRef<HTMLDivElement>(null)
+  const lastPointerTypeRef = useRef<string | null>(null)
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.pointerType === 'mouse') {
+        lastPointerTypeRef.current = e.pointerType
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown, { capture: true, passive: true })
+    return () => document.removeEventListener('pointerdown', handlePointerDown, { capture: true })
+  }, [])
   useEffect(() => {
     setActive(undefined)
     return () => memory.clear()
@@ -116,11 +131,22 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
     const root = host.current
     if (!root || !matches.length) return
     let timer = 0
+    function hasDocumentSelection() {
+      const sel = window.getSelection?.()
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !sel.toString()) return false
+      const anchor = sel.anchorNode
+      const focus = sel.focusNode
+      if (panel.current && anchor && focus && panel.current.contains(anchor) && panel.current.contains(focus)) {
+        return false
+      }
+      return Boolean((anchor && root?.contains(anchor)) || (focus && root?.contains(focus)))
+    }
     function close() {
       if (active) memory.delete(noteId + ':' + active.button.dataset.badgeId)
       setActive(undefined)
     }
     function trigger(e: Event) {
+      if (hasDocumentSelection()) return
       const button = (e.target as Element).closest<HTMLElement>('[data-badge-from]')
       if (!button || !root?.contains(button)) return
       const m = matches.find(item => item.from === Number(button.dataset.badgeFrom))
@@ -154,6 +180,9 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
       }
     }
     function scroll(e: Event) { if (!panel.current?.contains(e.target as Node)) close() }
+    function selectionChange() {
+      if (active && hasDocumentSelection()) close()
+    }
     function stay() {
       clearTimeout(timer)
       panel.current?.getAnimations?.().forEach(animation => animation.cancel())
@@ -167,6 +196,7 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', key)
     document.addEventListener('scroll', scroll, true)
+    document.addEventListener('selectionchange', selectionChange)
     window.addEventListener('resize', close)
     return () => {
       clearTimeout(timer)
@@ -179,6 +209,7 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('keydown', key)
       document.removeEventListener('scroll', scroll, true)
+      document.removeEventListener('selectionchange', selectionChange)
       window.removeEventListener('resize', close)
     }
   }, [active, host, matches, memory, noteId])
@@ -198,15 +229,19 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
   if (!active || !matches.includes(active.m) || !active.button.isConnected) return null
   const { m, button } = active
   const rect = button.getBoundingClientRect()
-  const gap = 7
-  const above = rect.bottom + gap + 308 > window.innerHeight && rect.top > window.innerHeight / 2
-  const width = m.badge.mode === 'gloss' ? 208 : 288
+  const pos = calculateBadgePopoverPos({
+    rect,
+    mode: m.badge.mode,
+    viewport: getViewportBounds(),
+    touch: isTouchOrPenInput(lastPointerTypeRef.current),
+  })
   const key = noteId + ':' + button.dataset.badgeId
   function dismiss() { memory.delete(key); setActive(undefined) }
   return createPortal(<div ref={panel} style={{ position: 'fixed', zIndex: 80,
-    left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 12)),
-    ...(above ? { bottom: window.innerHeight - rect.top, paddingBottom: 5 }
-      : { top: rect.bottom, paddingTop: gap }) }}>
+    left: pos.left,
+    ...(pos.above
+      ? { bottom: pos.bottom, paddingBottom: pos.paddingBottom }
+      : { top: pos.top, paddingTop: pos.paddingTop }) }}>
     <BadgePopover external badge={m.badge} color={m.explicitColor ? m.color : undefined}
       word={m.innerFrom < m.innerTo ? button.textContent ?? '' : '词解'} revealed={memory.has(key)} onToggleReveal={() => animateBadgeExit(panel.current, dismiss)}
       onEdit={onEdit && (() => { dismiss(); onEdit(m) })}
