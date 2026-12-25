@@ -169,6 +169,7 @@ function createMathNonce(): string {
 
 export interface RenderMarkdownOptions {
   interactiveCheckboxes?: boolean
+  omitBadgeBodies?: boolean
   badgeBody?: boolean
 }
 
@@ -324,6 +325,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
     ADD_URI_SAFE_ATTR: ['start', 'type'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],
     FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus',
+      ...(options.omitBadgeBodies ? ['data-body'] : []),
       ...(options.badgeBody ? ['data-shape', 'data-mode', 'data-id', 'data-body'] : [])],
   })
 

@@ -131,14 +131,14 @@ it('filters sidebar by shape and mode and jumps without leaking an answer', () =
   } finally { act(() => root.unmount()) }
 })
 
-it('redacts answers in static exports and encoded share payloads', async () => {
+it('redacts answers in static exports but preserves interactive share payloads', async () => {
   const snapshot = staticBadges(doc)
   expect(snapshot).not.toContain('SECRET')
   expect(renderMarkdown(snapshot)).toContain('释义')
   const { encoded } = await encodeLocalSharePayload({ title: '', content: doc, tags: [] })
   const shared = (await decodeLocalSharePayload(encoded)).content
-  expect(shared).toBe(word + '〔答案已折叠〕')
-  expect(staticBadges(shared, { keepGloss: true })).toBe(shared)
+  expect(shared).toBe(doc)
+  expect(staticBadges(shared, { keepGloss: true })).toBe(word + '〔答案已折叠〕')
 })
 
 it('blocks partial deletion and multiline input inside an attached word', () => {

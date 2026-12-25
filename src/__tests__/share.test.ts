@@ -1,3 +1,4 @@
+import { markPrefix } from '../lib/highlight'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -35,6 +36,13 @@ import {
 } from '../lib/share'
 import { SCHEMA_SQL } from '../lib/supabase'
 import type { Note, OwnedShareRecord, SharedNoteSnapshot } from '../types/note'
+
+const annotations = [
+  markPrefix('blue', { id: 'g', mode: 'gloss', shape: 'dot', body: '含义' }) + '词</mark>',
+  '请复习' + markPrefix('red', { id: 'n', mode: 'note', shape: 'heart', body: '留言内容' }) + '</mark>',
+  '求解' + markPrefix(undefined, { id: 'a', mode: 'answer', shape: 'question',
+    body: '**SECRET** $x^2$ <img src=x onerror="alert(1)">' }) + '</mark>',
+].join('\n\n')
 
 function makeNote(overrides: Partial<Note> = {}): Note {
   return {
@@ -350,6 +358,7 @@ describe('cloud share CRUD and schema detection', () => {
 
     const noteWithImages = makeNote({
       content: [
+        annotations,
         '![本地](local-img://loc-1)',
         '![云端](sb-img://owner-uid-1/cloud-1.webp)',
         '![缺失](local-img://missing-id)',
@@ -365,6 +374,7 @@ describe('cloud share CRUD and schema detection', () => {
       isOnline: true,
     })
 
+    expect(lastInsertedPayload?.['content']).toContain(annotations)
     expect(pub.skippedImages).toBe(1)
     expect(uploadedPaths).toHaveLength(2)
     expect(uploadedPaths[0].bucket).toBe(SHARED_IMAGES_BUCKET)
@@ -461,6 +471,14 @@ describe('forkSharedNoteToLocalNote independence and security', () => {
     globalThis.fetch = originalFetch
   })
 
+  it('keeps a local link’s highlights and all three annotation types through offline Fork', async () => {
+    const content = '==重点==\n\n' + annotations
+    const { encoded } = await encodeLocalSharePayload({ title: '精读', content, tags: [] })
+    const snapshot = await decodeLocalSharePayload(encoded)
+    const { note } = await forkSharedNoteToLocalNote({ snapshot, ownerId: null, isOnline: false })
+    expect(note.content).toBe(content)
+  })
+
   it('creates an independent note copy, clones valid PNG, rejects SVG MIME, and leaves snapshot unmutated', async () => {
     const pngUrl =
       'https://proj.supabase.co/storage/v1/object/public/shared-images/u1/tok/0-good.png'
@@ -494,6 +512,7 @@ describe('forkSharedNoteToLocalNote independence and security', () => {
       shareToken: 'tok_SHARE_12345678901234',
       title: '原笔记标题',
       content: [
+        annotations,
         `![好图](${pngUrl})`,
         `![坏图](${svgUrl})`,
         '```md',
@@ -516,6 +535,7 @@ describe('forkSharedNoteToLocalNote independence and security', () => {
     expect(note.id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     )
+    expect(note.content).toContain(annotations)
     expect(note.serverVersion).toBeNull()
     expect(note.serverUpdatedAt).toBeNull()
     expect(note.ownerId).toBe('recipient-uid-2')
@@ -641,7 +661,7 @@ describe('SharedNoteView and ShareModal DOM behavior', () => {
     const { encoded } = await encodeLocalSharePayload({
       title: '分享的公式笔记',
       content:
-        '核心公式 $E = mc^2$\n\n<script>window.__xss=1</script><img src="x" onerror="window.__xss=2" />',
+        annotations + '\n\n核心公式 $E = mc^2$\n\n<script>window.__xss=1</script><img src="x" onerror="window.__xss=2" />',
       tags: ['物理'],
       authorLabel: '爱因斯坦',
     })
@@ -680,6 +700,21 @@ describe('SharedNoteView and ShareModal DOM behavior', () => {
     expect(container?.querySelector('script')).toBeNull()
     expect(container?.querySelector('[onerror]')).toBeNull()
 
+    expect((await decodeLocalSharePayload(encoded)).content).toContain(annotations)
+    expect(container?.querySelector('[data-short-gloss=true]')?.textContent).toBe('词')
+    expect(container?.querySelectorAll('.ink-badge')).toHaveLength(2)
+    expect(container?.innerHTML).not.toContain('SECRET')
+    act(() => container!.querySelector<HTMLButtonElement>('[aria-label="留言"]')!.click())
+    expect(document.querySelector('.badge-card')?.textContent).toContain('留言内容')
+    expect(document.body.textContent).not.toContain('SECRET')
+    const orb = container!.querySelector<HTMLButtonElement>('[aria-label="揭晓答案"]')!
+    act(() => orb.click())
+    const card = document.querySelector('.badge-card')!
+    expect(card.querySelector('strong')?.textContent).toBe('SECRET')
+    expect(card.querySelector('.katex')).toBeTruthy()
+    expect(card.querySelector('[onerror],[aria-label="编辑"],[aria-label="删除"]')).toBeNull()
+    act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(document.body.textContent).not.toContain('SECRET')
     const forkBtn = Array.from(container?.querySelectorAll('button') || []).find(
       (b) => b.textContent?.includes('移植到我的账号'),
     )

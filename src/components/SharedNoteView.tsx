@@ -1,5 +1,4 @@
 import { BadgeLayer, usePreviewBadges } from './BadgeLayer'
-import { staticBadges } from '../lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   AlertCircle,
@@ -123,8 +122,8 @@ export function SharedNoteView({
   }, [target, supabase, isOnline])
 
   const articleRef = useRef<HTMLElement>(null)
-  const content = useMemo(() => staticBadges(snapshot?.content ?? '', { keepGloss: true }), [snapshot])
-  const renderedHtml = useMemo(() => renderMarkdown(content, { interactiveCheckboxes: false }), [content])
+  const content = snapshot?.content ?? ''
+  const renderedHtml = useMemo(() => renderMarkdown(content, { interactiveCheckboxes: false, omitBadgeBodies: true }), [content])
   const { matches, articleHtml } = usePreviewBadges(articleRef, content, renderedHtml)
 
   const handleForkClick = async () => {
@@ -311,7 +310,7 @@ export function SharedNoteView({
                   ref={articleRef}
                   dangerouslySetInnerHTML={articleHtml}
                 />
-                <BadgeLayer host={articleRef} matches={matches} />
+                <BadgeLayer reading host={articleRef} matches={matches} />
               </div>
             </>
           ) : null}

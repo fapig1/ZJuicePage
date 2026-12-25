@@ -21,7 +21,7 @@ export function usePreviewBadges(
 ) {
   const matches = useMemo(() => collectBadges(content), [content])
   const articleHtml = useMemo(() => ({ __html: renderedHtml || '<p>暂无正文内容…</p>' }), [renderedHtml])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const article = articleRef.current
     if (!article) return
     const buttons: HTMLElement[] = []
@@ -32,6 +32,7 @@ export function usePreviewBadges(
       if (index < 0) continue
       const [m] = remaining.splice(index, 1)
       if (m.badge.mode === 'gloss' && m.innerTo > m.innerFrom) {
+        if (Array.from(mark.textContent?.trim() ?? '').length <= 2) mark.dataset.shortGloss = 'true'
         mark.dataset.badgeFrom = String(m.from)
         mark.dataset.badgeMode = 'gloss'
         mark.dataset.badgeId = m.badge.id ?? String(m.from)
@@ -80,7 +81,10 @@ interface Props {
   onDelete?: (m: BadgeMatch) => void
 }
 
-export function BadgeLayer({ touch, reading, showBadge, positionOf, host, noteId, answers, matches, onEdit, onDelete }: Props) {
+export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf, host, noteId, answers, matches, onEdit, onDelete }: Props) {
+  const [touchSeen, setTouchSeen] = useState(() =>
+    isTouchOrPenInput() || !!window.matchMedia?.('(pointer: coarse)').matches)
+  const touch = deviceTouch ?? (reading && touchSeen)
   // CM recycles lines when scrolling. Repack each physical row after reflow.
   useEffect(() => {
     const root = host.current
@@ -144,6 +148,7 @@ export function BadgeLayer({ touch, reading, showBadge, positionOf, host, noteId
     const handlePointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.pointerType === 'mouse') {
         lastPointerTypeRef.current = e.pointerType
+        if (e.pointerType !== 'mouse') setTouchSeen(true)
       }
     }
     document.addEventListener('pointerdown', handlePointerDown, { capture: true, passive: true })
