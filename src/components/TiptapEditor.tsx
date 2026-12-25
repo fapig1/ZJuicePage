@@ -18,6 +18,7 @@ import { folioExtensions, safeLink, type FigureAttrs } from '../lib/tiptap/exten
 import { chapterExtension, reveal } from '../lib/tiptap/chapters'
 import { createMedia, replaceFigure, type LightboxImage } from '../lib/tiptap/mediaViews'
 import {
+  diagnoseMarkdown,
   fallbackReason,
   markdownToTiptap,
   parsePastedMarkdown,
@@ -30,6 +31,7 @@ import { TiptapTools, type Field } from './TiptapTools'
 import './tiptap.css'
 
 interface Props {
+  onDiagnosticLine?: (line: number) => void
   note: Note
   readOnly: boolean
   supabase: SupabaseClient | null
@@ -68,6 +70,8 @@ export default function TiptapEditor(props: Props) {
   const source = useRef(props.note.content)
   const [conflict, setConflict] = useState(false)
   const [legacy, setLegacy] = useState(false)
+  const [panel, setPanel] = useState(false)
+  const [checked, setChecked] = useState(false)
   const fallback = legacy || !!fallbackReason(initial)
   useLayoutEffect(() => {
     if (fallback || source.current === props.note.content) return
@@ -84,12 +88,40 @@ export default function TiptapEditor(props: Props) {
   if (fallback)
     return (
       <div className="relative flex w-full min-h-0">
-        <span
-          className="absolute right-4 top-1 z-10 text-[11px] text-[var(--text-muted)]"
-          title={fallbackReason(initial)}
-        >
-          兼容模式
-        </span>
+        <div className="compat-tools">
+          <button
+            className="compat-trigger"
+            aria-expanded={panel}
+            onClick={() => {
+              setPanel(!panel)
+              setChecked(false)
+            }}
+          >
+            兼容模式
+          </button>
+          {panel && (
+            <Diagnostics
+              source={props.note.content}
+              checked={checked}
+              jump={(line) => {
+                setPanel(false)
+                props.onDiagnosticLine?.(line)
+              }}
+              retry={() => {
+                const next = markdownToTiptap(props.note.content)
+                if (fallbackReason(next)) {
+                  setChecked(true)
+                  return
+                }
+                source.current = props.note.content
+                setInitial(next)
+                setLegacy(false)
+                setConflict(false)
+                setPanel(false)
+              }}
+            />
+          )}
+        </div>
         {props.children}
       </div>
     )
@@ -543,5 +575,40 @@ function Lightbox({ image, close }: { image: LightboxImage; close: () => void })
       />
       {image.caption && <p>{image.caption}</p>}
     </dialog>
+  )
+}
+
+function Diagnostics({
+  source,
+  checked,
+  jump,
+  retry,
+}: {
+  source: string
+  checked: boolean
+  jump: (line: number) => void
+  retry: () => void
+}) {
+  const issues = diagnoseMarkdown(source)
+  return (
+    <section className="compat-panel" aria-label="兼容模式诊断">
+      <strong>兼容模式诊断 · {issues.length} 处</strong>
+      <p>
+        {checked && issues.length
+          ? '仍有以下内容需要处理。'
+          : '原文已保留。点击条目定位，调整后可重新检测。'}
+      </p>
+      <div>
+        {issues.slice(0, 20).map((i) => (
+          <button key={i.line + i.reason} onClick={() => jump(i.line)}>
+            第 {i.line} 行 · {i.reason}
+            <code>{i.snippet}</code>
+          </button>
+        ))}
+      </div>
+      <button className="compat-retry" onClick={retry}>
+        重新检测并切回新版
+      </button>
+    </section>
   )
 }

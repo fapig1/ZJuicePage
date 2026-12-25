@@ -1,3 +1,4 @@
+import {restoreMarkdownImages} from './lib/importImages'
 import {importTitle} from './lib/callouts'
 import { normalizeViewMode, toggleViewMode } from './types/note'
 import type { BadgeMatch } from './lib/badges'
@@ -254,7 +255,7 @@ export function App() {
   const editorReplaceCursorRef = useRef<((fromUrl: string, toUrl: string) => void) | null>(
     null,
   )
-  const editorJumpToLineRef = useRef<((line: number) => void) | null>(null)
+  const editorJumpToLineRef = useRef<((line: number,highlight?:boolean) => void) | null>(null)
   const previewJumpToHeadingRef = useRef<((index: number) => void) | null>(null)
 
   const pushToast = useCallback(
@@ -860,12 +861,16 @@ export function App() {
 
   const handleCreateNote = useCallback(async (files?:File[]) => {
     const imported:Note[]=[]
+    let missing=0, restored=0
     try {
       if (activeNoteIdRef.current) {
         await flushDirtyNoteNow(activeNoteIdRef.current)
       }
       for(const file of files??[undefined]){
-      const source=file?await file.text():""
+      const result=await restoreMarkdownImages(file?await file.text():"")
+      const {source}=result
+      missing+=result.missing
+      restored+=result.restored
       const now = new Date().toISOString()
       const targetFolder = selectedFolder && selectedFolder !== '' ? selectedFolder : ''
       const newNote: Note = {
@@ -893,7 +898,7 @@ export function App() {
       imported.push(newNote)
       }
       if(!imported.length)return
-      if(files){pushToast('已导入 '+imported.length+' 篇笔记','success');setSearchQuery('');if(window.innerWidth<768)setSidebarOpen(false)}
+      if(files){pushToast('已导入 '+imported.length+' 篇笔记'+(restored?'，已还原 '+restored+' 张图片':'')+(missing?'，'+missing+' 处图片暂不可用，已保留原文':''),'success');setSearchQuery('');if(window.innerWidth<768)setSidebarOpen(false)}
       if (filter === 'trash') setFilter('all')
       setActiveNoteId(imported[0].id)
       if (viewMode === 'preview') setViewMode('live')
@@ -1847,7 +1852,10 @@ export function App() {
           {activeNote ? (
             <div className="flex-1 flex min-w-0 min-h-0">
               <Suspense fallback={<div className="m-auto text-sm text-[var(--text-muted)]">打开笔记…</div>}>
-              <TiptapEditor key={activeNote.id} note={activeNote} bridge={bridge} onIndex={setDocIndex}
+              <TiptapEditor onDiagnosticLine={line=>{
+                setViewMode('live')
+                requestAnimationFrame(()=>editorJumpToLineRef.current?.(line,true))
+              }} key={activeNote.id} note={activeNote} bridge={bridge} onIndex={setDocIndex}
                 allTags={allTags} readOnly={activeNote.isDeleted||viewMode==='preview'} supabase={supabaseClient}
                 isOnline={isOnline} upload={handleUploadImageFile} onAddTag={handleAddTag} onRemoveTag={handleRemoveTag}
                 onDirty={()=>setPendingEditor(true)}

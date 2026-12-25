@@ -1,3 +1,4 @@
+import { promoteInlineImage } from '../lib/tiptap/mediaViews'
 import { alignColumn, jumpEnd } from '../components/BlockTools'
 import { OutlinePanel } from '../components/OutlinePanel'
 import { exitBlock } from '../lib/tiptap/extensions'
@@ -342,6 +343,7 @@ for (const engine of ['CM', 'PM']) {
             />,
           ),
         )
+      expect(host.querySelector('.jump-end')).toBeTruthy()
       const e = node()?.editor
       const cm = e ? null : EditorView.findFromDOM(host.querySelector('.cm-content')!)!
       act(() => {
@@ -750,4 +752,59 @@ it('handles a second Enter at the end of code and verifies the resulting Markdow
   act(() => {
     expect(bridge.current!.flush()).toBe(true)
   })
+})
+
+it('diagnoses multiple lines and lets a corrected session retry', async () => {
+  await mount('hello\n\n<div>x</div>\n\n<!-- note -->')
+  await click('.compat-trigger')
+  expect(host.textContent).toContain('第 3 行')
+  expect(host.textContent).toContain('第 5 行')
+  await mount('hello')
+  await click('.compat-retry')
+  expect(node()).toBeTruthy()
+})
+it('promotes an inline image while preserving both sides', async () => {
+  await mount('a![alt](local-img://a)b')
+  const e = node().editor
+  act(() => {
+    expect(promoteInlineImage(e, 2)).toBe(true)
+  })
+  expect(e.getJSON().content?.map((n) => n.type)).toEqual(['paragraph', 'figureImage', 'paragraph'])
+  expect(e.getText().replace(/\s/g, '')).toBe('ab')
+})
+
+it.each([true, false])(
+  'shows the jump on first layout and hides at 48px, reading=%s',
+  async (reading) => {
+    await mount('hello', reading)
+    const scroll = host.querySelector('.folio-scroll')!
+    Object.defineProperties(scroll, { clientHeight: { value: 600 }, scrollHeight: { value: 649 } })
+    const tick = async () => {
+      scroll.dispatchEvent(new Event('scroll'))
+      await new Promise(requestAnimationFrame)
+    }
+    await tick()
+    const jump = host.querySelector<HTMLButtonElement>('.jump-end')!
+    expect(jump.disabled).toBe(false)
+    scroll.scrollTop = 1
+    await tick()
+    expect(jump.disabled).toBe(true)
+  },
+)
+
+it('corrects a late layout shift and stops following on manual scroll', async () => {
+  await mount('hello', true)
+  const scroll = host.querySelector<HTMLElement>('.folio-scroll')!
+  Object.defineProperties(scroll, { clientHeight: { value: 600 }, scrollHeight: { value: 1000 } })
+  scroll.dispatchEvent(new Event('scroll'))
+  await new Promise(requestAnimationFrame)
+  await click('.jump-end')
+  scroll.dispatchEvent(new Event('load'))
+  await new Promise((resolve) => setTimeout(resolve, 220))
+  expect(scroll.scrollTop).toBe(1000)
+  window.dispatchEvent(new Event('wheel'))
+  scroll.scrollTop = 20
+  scroll.dispatchEvent(new Event('load'))
+  await new Promise((resolve) => setTimeout(resolve, 220))
+  expect(scroll.scrollTop).toBe(20)
 })

@@ -1,3 +1,4 @@
+import { ScrollTools } from './ScrollTools'
 import { collectBadges, dedupePastedBadges, flashBadge, type BadgeMatch } from '../lib/badges'
 import { BadgeLayer, type BadgeNavigation } from './BadgeLayer'
 import { BadgeEditorModal } from './BadgeEditorModal'
@@ -99,7 +100,7 @@ interface MarkdownEditorProps extends BadgeNavigation {
   registerContentReplace?: (
     handler: (fromUrl: string, toUrl: string) => void,
   ) => void
-  registerJumpToLine?: (handler: (lineNumber: number) => void) => void
+  registerJumpToLine?: (handler: (lineNumber: number, highlight?:boolean) => void) => void
 }
 
 function handleSmartEnter(view: EditorView): boolean {
@@ -768,13 +769,13 @@ export function MarkdownEditor({
   // Outline jump-to-line support
   useEffect(() => {
     if (!registerJumpToLine) return
-    registerJumpToLine((lineNumber: number) => {
+    registerJumpToLine((lineNumber: number, highlight=false) => {
       const view = viewRef.current
       if (!view) return
       const clampedLine = Math.min(Math.max(1, lineNumber), view.state.doc.lines)
       const line = view.state.doc.line(clampedLine)
       view.dispatch({
-        selection: { anchor: line.from },
+        selection: { anchor: line.from, head:highlight?line.to:line.from },
         effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 48 }),
       })
       view.focus()
@@ -863,6 +864,13 @@ export function MarkdownEditor({
         style={mobile && focused && !readOnly ? {marginBottom: 'calc(40px + env(safe-area-inset-bottom))'} : undefined}
         className="flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6"
       >
+        <ScrollTools root={scrollContainerRef} reading={false} jump={()=>{
+          const view=viewRef.current
+          if(!view||readOnly)return
+          const end=view.state.doc.length
+          view.dispatch({selection:{anchor:end},effects:EditorView.scrollIntoView(end,{y:'end'})})
+          view.focus()
+        }}/>
         <div className="max-w-[var(--editor-content-max-width,760px)] mx-auto flex flex-col min-h-full">
           <input
             type="text"
