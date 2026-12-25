@@ -174,3 +174,19 @@
     padding-bottom: calc(40vh + 48px + env(safe-area-inset-bottom));
   }
 }
+
+.ink-list-indent {
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.ink-list-indent button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ink-list-indent kbd {
+  margin-left: auto;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-muted);
+}

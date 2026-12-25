@@ -663,6 +663,15 @@ export function TiptapTools({
             hasGloss={touch && gloss !== undefined}
             top={bubble?.top}
             selectionGuard={guard}
+            listAction={(direction) => {
+              const item = e.isActive('taskItem') ? 'taskItem' : 'listItem'
+              const command = direction === 'indent' ? 'sinkListItem' : 'liftListItem'
+              if (!e.isEditable || !e.isActive(item) || !e.can()[command](item)) return
+              return () => {
+                setBubble(undefined)
+                e.chain().focus(undefined, { scrollIntoView: false })[command](item).run()
+              }
+            }}
             placement={bubble?.placement}
             left={(bubble?.left ?? BUBBLE_HALF_WIDTH) - BUBBLE_HALF_WIDTH}
             lastHighlightColor={last}

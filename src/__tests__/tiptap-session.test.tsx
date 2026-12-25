@@ -808,3 +808,117 @@ it('corrects a late layout shift and stops following on manual scroll', async ()
   await new Promise((resolve) => setTimeout(resolve, 220))
   expect(scroll.scrollTop).toBe(20)
 })
+
+it.each([
+  'a![alt](local-img://a)b',
+  'a ![alt](local-img://a) b',
+  'a\n![alt](local-img://a)\nb',
+  '![alt](sb-img://a "title")b',
+  'a![alt](https://example.com/a)',
+  '![alt](local-img://a)![alt](local-img://b)',
+  '4. **用户（users）**：人、机器、其他计算机![图片](local-img://a)',
+  '- ![](local-img://a)b',
+  '> a![](local-img://a)b',
+  '- a![图](local-img://a "title")b\n- c',
+  'a  \n![图](local-img://a)  \nb',
+  shortWord('词') +
+    markPrefix(undefined, { mode: 'note', body: 'note', shape: 'dot', id: 'note' }) +
+    '</mark>![](sb-img://a)正文',
+  '**bold** *abc* `code` $x$ ==hi== ' + answer + '![](local-img://a)b',
+])('saves promoted %s', async (md) => {
+  await mount(md)
+  const e = node().editor
+  act(() => {
+    let pos = -1
+    e.state.doc.descendants((n, p) => {
+      if (n.type.name === 'inlineImage') pos = p
+    })
+    expect(promoteInlineImage(e, pos)).toBe(true)
+    expect(bridge.current!.flush()).toBe(true)
+    e.state.doc.descendants((n, p) => {
+      if (n.type.name === 'figureImage') pos = p
+    })
+    e.view.dispatch(
+      e.state.tr.setNodeMarkup(pos, undefined, {
+        ...e.state.doc.nodeAt(pos)!.attrs,
+        caption: '图注 *1*',
+        width: 'medium',
+        align: 'right',
+      }),
+    )
+    expect(bridge.current!.flush()).toBe(true)
+    expect(saved.mock.lastCall![0]).toContain('width=mid align=right')
+  })
+})
+it('protects images in table cells', async () => {
+  await mount('| img |\n| --- |\n| a![](local-img://a) |')
+  const e = node().editor
+  e.state.doc.descendants((n, p) => {
+    if (n.type.name === 'inlineImage') expect(promoteInlineImage(e, p)).toBe(false)
+  })
+  expect(
+    host.querySelector<HTMLButtonElement>('.folio-inline-image .folio-figure-tools button')
+      ?.disabled,
+  ).toBe(true)
+})
+
+it('keeps selection when indenting and lifting from the compact menu', async () => {
+  vi.stubGlobal('scrollBy', vi.fn())
+  await mount('- one\n- two')
+  const e = node().editor
+  vi.spyOn(e.view, 'coordsAtPos').mockReturnValue({ left: 300, right: 300, top: 220, bottom: 244 })
+  async function openMenu(word: string) {
+    await act(async () => {
+      let from = 0
+      e.state.doc.descendants((n, p) => {
+        if (n.text === word) from = p
+      })
+      pointer(host, 'mouse')
+      e.view.focus()
+      e.commands.setTextSelection({ from, to: from + 3 })
+      await new Promise((r) => setTimeout(r, 40))
+    })
+    await click('button[aria-label="更多格式"]')
+  }
+  await openMenu('one')
+  expect(host.querySelector<HTMLButtonElement>('[data-action=indent]')?.disabled).toBe(true)
+  await click('button[aria-label="更多格式"]')
+  await openMenu('two')
+  expect(host.querySelectorAll('.ink-bubble button')).toHaveLength(7)
+  await click('[data-action=indent]')
+  expect(host.querySelector('li li')?.textContent).toBe('two')
+  await openMenu('two')
+  await click('[data-action=outdent]')
+  expect(host.querySelector('li li')).toBeNull()
+  expect(e.state.doc.textBetween(e.state.selection.from, e.state.selection.to)).toBe('two')
+})
+
+it('indents and lifts a task at the mobile caret and disables actions outside lists', async () => {
+  vi.stubGlobal('innerWidth', 390)
+  vi.stubGlobal('scrollBy', vi.fn())
+  await mount('正文\n\n- [ ] one\n- [x] two')
+  const e = node().editor
+  act(() => {
+    e.view.focus()
+    e.commands.setTextSelection(1)
+  })
+  const more = '.ink-dock [aria-label="更多格式"]'
+  await click(more)
+  expect(host.querySelectorAll('.ink-list-indent button:disabled')).toHaveLength(2)
+  await click(more)
+  act(() => {
+    e.commands.focus('end')
+  })
+  for (const action of ['indent', 'outdent']) {
+    await click(more)
+    const selector = '[data-action=' + action + ']'
+    act(() => pointer(host.querySelector(selector)!))
+    await click(selector)
+    expect(e.state.selection.$from.parent.textContent).toBe('two')
+    expect(!!host.querySelector('li li')).toBe(action === 'indent')
+    expect(host.querySelector('li[data-checked=true] p')?.textContent).toBe('two')
+    act(() => {
+      expect(bridge.current!.flush()).toBe(true)
+    })
+  }
+})

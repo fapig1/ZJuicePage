@@ -1,3 +1,5 @@
+import { tiptapToMarkdown, UnsafeMarkdownError } from './markdownCodec'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { normalizeCaption } from '../imageMarkdown'
 import type { NodeViewRenderer, Editor } from '@tiptap/core'
 import type { EditorView } from '@tiptap/pm/view'
@@ -268,16 +270,17 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       if (tools.childElementCount) return
       if (inline) {
         const pos = getPos()
-        if (
-          pos !== undefined &&
-          view.state.doc.resolve(pos).depth === 1 &&
-          !current.marks.length &&
-          view.state.doc.resolve(pos).parent.type.name === 'paragraph'
-        )
-          control('转为独立图注块', () => {
-            const p = getPos()
-            if (p !== undefined) promoteInlineImage(editor, p)
-          })
+        const button = control('转为独立图注块', () => {
+          const p = getPos()
+          if (p !== undefined && !promoteInlineImage(editor, p)) {
+            button.disabled = true
+            button.title = '此处无法无损拆分为图注块'
+          }
+        })
+        if (pos === undefined || !canPromote(view.state.doc, pos)) {
+          button.disabled = true
+          button.title = '仅支持正文、列表和引用中未加格式的段落图片'
+        }
         return
       }
       for (const [name, width] of [
@@ -401,25 +404,64 @@ export function replaceFigure(editor: Editor, from: string, to: string) {
   if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta('upload', true))
 }
 
-export function promoteInlineImage(editor: Editor, pos: number) {
-  const { doc, tr, schema } = editor.state
+function canPromote(doc: PMNode, pos: number) {
   const at = doc.resolve(pos),
     image = doc.nodeAt(pos)
-  if (
-    !editor.isEditable ||
-    at.depth !== 1 ||
-    at.parent.type.name !== 'paragraph' ||
-    image?.type.name !== 'inlineImage' ||
-    image.marks.length
+  return (
+    at.parent.type.name === 'paragraph' &&
+    ['doc', 'listItem', 'taskItem', 'blockquote'].includes(at.node(-1).type.name) &&
+    image?.type.name === 'inlineImage' &&
+    !image.marks.length
   )
-    return false
-  const left = at.parent.cut(0, at.parentOffset),
-    right = at.parent.cut(at.parentOffset + 1)
+}
+
+// A line break at the split becomes a block boundary. A lone image is
+// parsed as a figure by Markdown, even if it was the unselected neighbor.
+function splitSide(side: PMNode, left: boolean): PMNode[] {
+  const edge = left ? side.lastChild : side.firstChild
+  const trim =
+    edge?.type.name === 'hardBreak'
+      ? 1
+      : edge?.isText
+        ? ((left ? /[ \t]*\n[ \t]*$/ : /^[ \t]*\n[ \t]*/).exec(edge.text!)?.[0].length ?? 0)
+        : 0
+  const part = left ? side.cut(0, side.content.size - trim) : side.cut(trim)
+  if (
+    !part.content.size ||
+    (part.childCount === 1 &&
+      part.firstChild!.isText &&
+      !part.textContent.trim() &&
+      !part.firstChild!.marks.length)
+  )
+    return []
+  const only = part.firstChild!
+  if (part.childCount === 1 && only.type.name === 'inlineImage' && !only.marks.length)
+    return [side.type.schema.nodes.figureImage.create(only.attrs)]
+  return [part]
+}
+
+export function promoteInlineImage(editor: Editor, pos: number) {
+  const { doc, tr, schema } = editor.state
+  if (!editor.isEditable || !canPromote(doc, pos)) return false
+  const at = doc.resolve(pos)
   const nodes = [
-    ...(left.content.size ? [left] : []),
-    schema.nodes.figureImage.create(image.attrs),
-    ...(right.content.size ? [right] : []),
+    ...splitSide(at.parent.cut(0, at.parentOffset), true),
+    schema.nodes.figureImage.create(doc.nodeAt(pos)!.attrs),
+    ...splitSide(at.parent.cut(at.parentOffset + 1), false),
   ]
-  editor.view.dispatch(tr.replaceWith(at.before(), at.after(), nodes))
+  if (
+    at.index(-1) === 0 &&
+    ['listItem', 'taskItem'].includes(at.node(-1).type.name) &&
+    nodes[0].type.name !== 'paragraph'
+  )
+    nodes.unshift(schema.nodes.paragraph.create())
+  tr.replaceWith(at.before(), at.after(), nodes)
+  try {
+    tiptapToMarkdown(tr.doc.toJSON())
+  } catch (error) {
+    if (error instanceof UnsafeMarkdownError) return false
+    throw error
+  }
+  editor.view.dispatch(tr)
   return true
 }

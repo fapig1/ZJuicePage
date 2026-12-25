@@ -159,7 +159,49 @@ function paragraph(content: J[] = []): J {
   return { type: 'paragraph', content }
 }
 function blocks(tokens: Token[]): J[] {
-  return tokens.filter((t) => t.type !== 'space').map(block)
+  const content: J[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].type === 'space') continue
+    const { node, last } = readBlock(tokens, i)
+    content.push(node)
+    i = last
+  }
+  return content
+}
+
+// Layout and caption tokens belong to the same block, including inside lists and quotes.
+function readBlock(tokens: Token[], i: number, consume?: (raw: string) => void) {
+  const n = block(tokens[i])
+  if (n.type === 'figureImage') {
+    const m = layout.exec(tokens[i + 1]?.raw.trim() ?? '')
+    if (m) {
+      consume?.(tokens[i + 1].raw)
+      i++
+      const a = n.attrs!
+      a.width = m[1] === 'mid' ? 'medium' : m[1]
+      a.align = m[2]
+      if (m[3]) {
+        a.naturalWidth = Number(m[3])
+        a.naturalHeight = Number(m[4])
+      }
+      if (m[5] === 'title') {
+        a.caption = a.title
+        a.title = null
+      }
+      if (m[5] === 'next') {
+        if (tokens[i + 1]?.type === 'space') {
+          i++
+          consume?.(tokens[i].raw)
+        }
+        const caption = tokens[++i]
+        const match = /^\*([\s\S]+)\*$/.exec(caption?.raw.trim() ?? '')
+        if (!match) unsafe('Missing caption')
+        a.caption = match[1].replace(/\\([\\*_$<>\x60\[\]~|])/g, '$1')
+        consume?.(caption.raw)
+      }
+    }
+  }
+  return { node: n, last: i }
 }
 
 function block(t: Token): J {
@@ -278,32 +320,8 @@ export function markdownToTiptap(markdown: string): J {
       const from = rawOffset
       consume(token.raw)
       if (token.type === 'space') continue
-      const n = block(token)
-      if (n.type === 'figureImage') {
-        const m = layout.exec(tokens[i + 1]?.raw.trim() ?? '')
-        if (m) {
-          consume(tokens[++i].raw)
-          const a = n.attrs!
-          a.width = m[1] === 'mid' ? 'medium' : m[1]
-          a.align = m[2]
-          if (m[3]) {
-            a.naturalWidth = Number(m[3])
-            a.naturalHeight = Number(m[4])
-          }
-          if (m[5] === 'title') {
-            a.caption = a.title
-            a.title = null
-          }
-          if (m[5] === 'next') {
-            if (tokens[i + 1]?.type === 'space') consume(tokens[++i].raw)
-            const caption = tokens[++i]
-            const match = /^\*([\s\S]+)\*$/.exec(caption?.raw.trim() ?? '')
-            if (!match) unsafe('Missing caption')
-            a.caption = match[1].replace(/\\([\\*_$<>\x60\[\]~|])/g, '$1')
-            consume(caption.raw)
-          }
-        }
-      }
+      const { node: n, last } = readBlock(tokens, i, consume)
+      i = last
       content.push(n)
       let to = rawOffset
       while (to > from && /[\r\n]/.test(markdown[to - 1])) to--
@@ -539,7 +557,7 @@ function writeBlock(n: J): string {
             task +
             item
               .content!.map(writeBlock)
-              .join('\n')
+              .join('\n\n')
               .replaceAll('\n', '\n' + ' '.repeat(prefix.length))
           )
         })
@@ -582,10 +600,12 @@ function writeBlock(n: J): string {
 export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): string {
   const source: Snapshot | undefined = doc.attrs?.source
   const nodes = canonical(doc).content!
-  for (const node of nodes) {
+  function normalizeFigure(node: J) {
     if (node.type === 'figureImage' && node.attrs?.caption)
       node.attrs = { ...node.attrs, caption: normalizeCaption(node.attrs.caption) }
+    node.content?.forEach(normalizeFigure)
   }
+  nodes.forEach(normalizeFigure)
   const parts = source?.parts ?? []
   const keys = nodes.map(fingerprint)
   if (source && keys.length === parts.length && keys.every((k, i) => k === parts[i].fingerprint))

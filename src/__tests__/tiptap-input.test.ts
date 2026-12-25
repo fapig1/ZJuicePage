@@ -11,9 +11,16 @@ function type(input: string, md = ''): JSONContent {
     const view = editor.view
     const { from, to } = view.state.selection
     const handled =
-      ch === '\n'
+      ch === '\n' || ch === '\t' || ch === '⇧'
         ? view.someProp('handleKeyDown', (fn) =>
-            fn(view, new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13 })),
+            fn(
+              view,
+              new KeyboardEvent('keydown', {
+                key: ch === '\n' ? 'Enter' : 'Tab',
+                keyCode: ch === '\n' ? 13 : 9,
+                shiftKey: ch === '⇧',
+              }),
+            ),
           )
         : view.someProp('handleTextInput', (fn) =>
             fn(view, from, to, ch, () => view.state.tr.insertText(ch)),
@@ -61,4 +68,29 @@ it('keeps highlighting out of code source', () => {
   type('int x = 1; ==词==', '\x60\x60\x60c\n\n\x60\x60\x60')
   expect(editor.view.dom.querySelector('.ink-code-keyword')).toBeTruthy()
   expect(tiptapToMarkdown(editor.getJSON())).toBe('\x60\x60\x60c\nint x = 1; ==词==\n\x60\x60\x60')
+})
+
+it.each(['- ', '1. ', '- [ ] '])('nests and lifts %s items with Tab and markers', (prefix) => {
+  const block = type(prefix + 'one\n- two\n\tthree\n⇧four')
+  const second = block.content![0].content![1]
+  expect(second.content).toHaveLength(2)
+  expect(second.content![0].content![1].content![0].content![0].content![0].text).toBe('three')
+  expect(second.content![1].content![0].content![0].text).toBe('four')
+  tiptapToMarkdown(editor.getJSON())
+})
+it.each(['- - - deep', '- one\n  - two\n* deep', '- one\n\n  - two\n- deep'])(
+  'nests repeated markers %s',
+  (input) => {
+    const block = type(input)
+    expect(
+      block.content![0].content![1].content![0].content![1].content![0].content![0].content![0]
+        .text,
+    ).toBe('deep')
+    tiptapToMarkdown(editor.getJSON())
+  },
+)
+it('keeps hyphens in prose and preserves the divider shortcut', () => {
+  expect(type('word - text').content![0].text).toBe('word - text')
+  editor.destroy()
+  expect(type('---').type).toBe('horizontalRule')
 })
