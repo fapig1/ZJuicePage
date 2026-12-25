@@ -1660,7 +1660,7 @@ export function App() {
 
   if (loading) {
     return (
-      <div className="h-[100dvh] w-full flex items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)] text-sm">
+      <div className="app-height w-full flex items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)] text-sm">
         正在唤醒本地笔记库…
       </div>
     )
@@ -1668,7 +1668,7 @@ export function App() {
 
   if (bootError) {
     return (
-      <div className="h-[100dvh] w-full flex items-center justify-center p-4 bg-[var(--bg-app)] text-[var(--text-primary)]">
+      <div className="app-height w-full flex items-center justify-center p-4 bg-[var(--bg-app)] text-[var(--text-primary)]">
         <div className="max-w-md w-full p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm space-y-4">
           <div className="flex items-start gap-2.5 text-rose-600 dark:text-rose-400">
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -1740,7 +1740,7 @@ export function App() {
   }
 
   return (
-    <div className="h-[100dvh] w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {!focusMode && (
         <>
           <Sidebar onImport={files=>void handleCreateNote(files)}

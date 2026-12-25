@@ -255,7 +255,7 @@ export function ShareModal({
         role="dialog"
         aria-modal="true"
         aria-label="分享笔记"
-        className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in"
+        className="w-full max-w-lg max-view-88 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in"
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">

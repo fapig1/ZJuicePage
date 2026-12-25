@@ -203,7 +203,7 @@
   gap: 16px;
   width: 100vw;
   max-width: none;
-  height: 100dvh;
+  height: var(--app-height, 100vh);
   max-height: none;
   background: #121211eb;
   color: white;
@@ -214,7 +214,7 @@
 }
 .folio-lightbox img {
   max-width: 91vw;
-  max-height: 83dvh;
+  max-height: calc(var(--app-height, 100vh) * 0.83);
   object-fit: contain;
   cursor: zoom-in;
   border-radius: 8px;

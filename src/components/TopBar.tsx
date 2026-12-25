@@ -245,7 +245,7 @@ export function TopBar({
               </button>
 
               {mobileMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto py-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
+                <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-view-75 overflow-y-auto py-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
                   {rawAction}
                   {note && !note.isDeleted && (
                     <>
@@ -781,7 +781,7 @@ export function RawMarkdown({content, close,title}: {title?:string;content: stri
     className="ink-raw-modal z-50 m-auto rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-5 w-[min(92vw,720px)] backdrop:bg-black/30">
     <header className="flex justify-between items-center flex-wrap"><h2 className="font-semibold">原始 Markdown</h2><small className="raw-stats">{content.replace(/\s/g,'').length} 字 · {content.split('\n').length} 行 · {new Blob([content]).size} B</small></header>
     <p className="text-sm my-3">原文可能含折叠答案、批注与私图引用。复制不会触发保存或发布。</p>
-    <textarea ref={area} readOnly value={content} aria-label="原文" className="w-full h-[50dvh] resize-none outline-none border border-[var(--border-subtle)] focus:border-[var(--border-strong)] focus:ring-2 focus:ring-[var(--accent-soft)] font-mono text-sm p-3 rounded-lg bg-[var(--bg-app)]"/>
+    <textarea ref={area} readOnly value={content} aria-label="原文" className="w-full view-50 resize-none outline-none border border-[var(--border-subtle)] focus:border-[var(--border-strong)] focus:ring-2 focus:ring-[var(--accent-soft)] font-mono text-sm p-3 rounded-lg bg-[var(--bg-app)]"/>
     <div className="flex justify-end items-center gap-4 mt-3 text-sm">
       <span role="status">{status}</span><button onClick={select}>全选</button>
       <button onClick={()=>{const a=document.createElement('a');a.download=(title||'笔记').replace(/[\\/:*?"<>|]/g,'_')+'.md';a.href=URL.createObjectURL(new Blob([content],{type:'text/markdown'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>下载 .md</button><button onClick={copy} className="raw-copy">{status==='已复制'?'✓ 已复制':'复制全部 Markdown'}</button><button onClick={close}>关闭</button>

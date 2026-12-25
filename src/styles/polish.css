@@ -1,6 +1,6 @@
 /* Shared reading surfaces */
 .markdown-prose ::selection {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  background: rgba(var(--accent-rgb), 0.28);
 }
 .markdown-prose :is(h1, h2) {
   border-bottom: 1px solid var(--border-subtle);
@@ -24,7 +24,7 @@
 .markdown-prose ul > li:not([data-checked]):not(:has(> input[type='checkbox']))::before {
   content: '';
   position: absolute;
-  top: calc(0.5lh - 3px);
+  top: calc(var(--editor-line-height, 1.85) * 0.5em - 3px);
   left: -1.05em;
   width: 6px;
   height: 6px;
@@ -59,20 +59,21 @@
   padding: 0.65em 1em;
 }
 .markdown-prose blockquote.callout {
-  --tone: var(--accent);
-  background: color-mix(in srgb, var(--tone) 8%, transparent);
+  --tone-rgb: var(--accent-rgb);
+  --tone: rgb(var(--tone-rgb));
+  background: rgba(var(--tone-rgb), 0.08);
   border-color: var(--tone);
   color: var(--text-primary);
   font-style: normal;
 }
 .markdown-prose .callout-TIP {
-  --tone: var(--code-string) !important;
+  --tone-rgb: var(--code-string-rgb) !important;
 }
 .markdown-prose .callout-WARNING {
-  --tone: var(--code-number) !important;
+  --tone-rgb: var(--code-number-rgb) !important;
 }
 .markdown-prose .callout-IMPORTANT {
-  --tone: var(--code-meta) !important;
+  --tone-rgb: var(--code-meta-rgb) !important;
 }
 .markdown-prose .callout-label,
 .markdown-prose blockquote[data-label]::before {
@@ -145,7 +146,7 @@
   align-items: center;
   gap: 11px;
   width: 100%;
-  background: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+  background: rgba(var(--bg-surface-rgb), 0.82);
   border: 1px solid var(--border-subtle);
   padding: 13px 11px;
   border-radius: 13px;

@@ -91,7 +91,7 @@ export function BadgeEditorModal({
           {gloss ? (
             <span
               className="ink-gloss rounded px-1"
-              style={{ background: `color-mix(in srgb, ${swatch} 24%, transparent)` }}
+              style={{ background: swatch.startsWith('#') ? swatch + '3d' : 'var(--accent-soft)' }}
             >
               示例词
             </span>
@@ -150,7 +150,7 @@ export function BadgeEditorModal({
             </button>
           ))}
         </div>
-        <div>
+        <div className="badge-input">
           {preview && (
             <div
               className="markdown-prose badge-preview"

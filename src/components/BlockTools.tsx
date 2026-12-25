@@ -46,7 +46,7 @@ export function alignColumn(e: Editor, align: string) {
 function place(rect: DOMRect, width: number) {
   const v = getViewportBounds()
   return {
-    left: Math.max(v.left + 6, Math.min(rect.left, v.right - width - 6)),
+    left: Math.max(v.left + 8, Math.min(rect.left, v.right - width - 8)),
     top: Math.max(v.top + 4, Math.min(rect.top - 40, v.bottom - 42)),
   }
 }

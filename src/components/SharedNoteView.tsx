@@ -139,7 +139,7 @@ export function SharedNoteView({
   }
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden">
+    <div className="app-height w-full flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden">
       {/* Standalone top bar */}
       <header className="shrink-0 z-20 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass)] backdrop-blur-md border-b border-[var(--border-subtle)]">
         <div className="max-w-5xl mx-auto h-13 px-3 sm:px-6 flex items-center justify-between gap-2">

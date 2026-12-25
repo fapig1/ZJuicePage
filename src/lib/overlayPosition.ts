@@ -206,3 +206,22 @@ export function calculateBadgePopoverPos(params: {
     paddingTop: gapBelow,
   }
 }
+
+export function trackViewport(root: HTMLElement) {
+  const vv = window.visualViewport
+  const update = () => {
+    const { height, top } = getViewportBounds()
+    root.style.setProperty('--app-height', height + 'px')
+    root.style.setProperty('--view-top', top + 'px')
+    root.toggleAttribute('data-short-view', height <= 460)
+  }
+  update()
+  window.addEventListener('resize', update)
+  vv?.addEventListener('resize', update)
+  vv?.addEventListener('scroll', update)
+  return () => {
+    window.removeEventListener('resize', update)
+    vv?.removeEventListener('resize', update)
+    vv?.removeEventListener('scroll', update)
+  }
+}

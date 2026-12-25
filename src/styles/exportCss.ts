@@ -235,7 +235,7 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
     }
     .markdown-prose mark.ink-gloss {
       border: 0; border-radius: 0; padding: 0;
-      text-decoration: underline dashed color-mix(in srgb, var(--accent) 60%, transparent);
+      text-decoration: underline dashed var(--accent);
       text-underline-offset: .24em;
     }
     .markdown-prose mark.ink-gloss:not([data-color]) { background: transparent; }
