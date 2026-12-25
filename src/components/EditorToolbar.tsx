@@ -11,7 +11,7 @@ import {
   Sigma,
   Undo2,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { HIGHLIGHT_PALETTE, type HighlightColor } from '../lib/highlight'
 import { calculateSubmenuPlacement, getViewportBounds } from '../lib/overlayPosition'
 import './editorMenus.css'
@@ -49,6 +49,9 @@ interface Props {
   dismiss?: () => void
   mobile?: boolean
   focusEditor?: () => void
+  onInteractStart?: () => void
+  onInteractEnd?: () => void
+  onMenuOpenChange?: (open: boolean) => void
   top?: number
   left?: number
   placement?: 'above' | 'below'
@@ -75,12 +78,22 @@ export function EditorToolbar({
   onUndo,
   dismiss,
   focusEditor,
+  onInteractStart,
+  onInteractEnd,
+  onMenuOpenChange,
   mobile,
   top = 0,
   left = 0,
   placement = 'below',
 }: Props) {
   const [menu, setMenu] = useState<'colors' | 'more'>()
+  const onMenuOpenChangeRef = useRef(onMenuOpenChange)
+  onMenuOpenChangeRef.current = onMenuOpenChange
+  const updateMenu = useCallback((next: 'colors' | 'more' | undefined) => {
+    setMenu(next)
+    onMenuOpenChangeRef.current?.(Boolean(next))
+  }, [])
+  useEffect(() => () => onMenuOpenChangeRef.current?.(false), [])
   const root = useRef<HTMLDivElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [bottom, setBottom] = useState(0)
@@ -99,7 +112,7 @@ export function EditorToolbar({
   useEffect(() => {
     function outside(e: PointerEvent) {
       if (!root.current?.contains(e.target as Node)) {
-        setMenu(undefined)
+        updateMenu(undefined)
         if (!mobile) dismiss?.()
       }
     }
@@ -128,7 +141,7 @@ export function EditorToolbar({
       e.preventDefault()
       e.stopPropagation()
       if (panel?.contains(document.activeElement)) focusEditor?.()
-      if (menu) setMenu(undefined)
+      if (menu) updateMenu(undefined)
       else dismiss?.()
     }
     document.addEventListener('pointerdown', outside)
@@ -137,7 +150,7 @@ export function EditorToolbar({
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('keydown', key, true)
     }
-  }, [menu, mobile, dismiss, focusEditor])
+  }, [menu, mobile, dismiss, focusEditor, updateMenu])
   const tint = HIGHLIGHT_PALETTE.find((p) => p.id === (activeHighlightColor ?? lastHighlightColor))
   const viewport = getViewportBounds()
   const subPlacement = calculateSubmenuPlacement({
@@ -151,9 +164,24 @@ export function EditorToolbar({
       ref={root}
       className="ink-tools"
       style={mobile ? { left: 0, right: 0, bottom } : { left, top }}
+      onPointerDownCapture={() => onInteractStart?.()}
+      onTouchStartCapture={() => onInteractStart?.()}
+      onPointerUpCapture={() => onInteractEnd?.()}
+      onPointerCancelCapture={() => onInteractEnd?.()}
+      onTouchEndCapture={() => onInteractEnd?.()}
+      onTouchCancelCapture={() => onInteractEnd?.()}
+      onPointerDown={(e) => {
+        if ((e.target as Element | null)?.closest?.('button')) {
+          e.preventDefault()
+        }
+      }}
       onMouseDown={(e) => e.preventDefault()}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) dismiss?.()
+        const next = e.relatedTarget as Node | null
+        if (next && !e.currentTarget.contains(next)) {
+          updateMenu(undefined)
+          dismiss?.()
+        }
       }}
     >
       <div
@@ -171,7 +199,7 @@ export function EditorToolbar({
           aria-label="高亮颜色"
           title="荧光笔"
           aria-expanded={menu === 'colors'}
-          onClick={() => setMenu(menu === 'colors' ? undefined : 'colors')}
+          onClick={() => updateMenu(menu === 'colors' ? undefined : 'colors')}
         >
           <Highlighter />
           <small>▾</small>
@@ -188,7 +216,7 @@ export function EditorToolbar({
             <button
               aria-label="插入块"
               onClick={() => {
-                setMenu(undefined)
+                updateMenu(undefined)
                 onInsert?.()
               }}
             >
@@ -210,7 +238,7 @@ export function EditorToolbar({
           aria-label="更多格式"
           title="更多格式"
           aria-expanded={menu === 'more'}
-          onClick={() => setMenu(menu === 'more' ? undefined : 'more')}
+          onClick={() => updateMenu(menu === 'more' ? undefined : 'more')}
         >
           <MoreHorizontal />
         </button>
@@ -242,7 +270,7 @@ export function EditorToolbar({
           }
           role="dialog"
           aria-label={menu === 'colors' ? '选择高亮颜色' : '更多格式'}
-          onClick={() => setMenu(undefined)}
+          onClick={() => updateMenu(undefined)}
         >
           {menu === 'colors' ? (
             <>
