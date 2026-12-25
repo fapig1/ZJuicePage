@@ -1,0 +1,485 @@
+import { callouts, type Callout } from '../callouts'
+import { GapCursor } from '@tiptap/pm/gapcursor'
+import { TextSelection } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { DOMSerializer } from '@tiptap/pm/model'
+import {
+  getChangedRanges,
+  Extension,
+  InputRule,
+  Mark,
+  Node,
+  markInputRule,
+  type Editor,
+  type NodeViewRenderer,
+} from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import Link from '@tiptap/extension-link'
+import { Plugin } from '@tiptap/pm/state'
+import { HIGHLIGHT_PALETTE, isHighlightColor, type Badge, type HighlightColor } from '../highlight'
+import { renderKatexHtml, scanInlineMathAt } from '../math'
+import { CodeDecorations } from './codeDecorations'
+
+export const safeLink = (url: string) =>
+  !url.startsWith('//') &&
+  !/["\s\\\u0000-\u001f]/.test(url) &&
+  /^(?:https?:\/\/|mailto:|tel:|[./#?]|[^:/?#]+(?:[/?#]|$))/i.test(url)
+
+function attributes(defaults: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(defaults).map(([key, value]) => [key, { default: value, rendered: false }]),
+  )
+}
+
+export const MildlinerHighlight = Mark.create({
+  name: 'mildlinerHighlight',
+  inclusive: false,
+  addAttributes: () => attributes({ color: 'yellow', explicitColor: false }),
+  renderHTML({ mark }) {
+    const color = HIGHLIGHT_PALETTE.find((c) => c.id === mark.attrs.color) ?? HIGHLIGHT_PALETTE[0]
+    return ['mark', { 'data-color': color.id, style: 'background-color:' + color.swatch + '66' }, 0]
+  },
+})
+
+const badge = { id: null, shape: 'dot', body: '', color: null }
+export const GlossBadge = Mark.create({
+  name: 'glossBadge',
+  inclusive: false,
+  excludes: 'glossBadge',
+  // Presentation-only metadata must never trigger DOM reparsing of the mark.
+  addMarkView:
+    () =>
+    ({ mark }) => {
+      const { dom } = DOMSerializer.renderSpec(document, mark.type.spec.toDOM!(mark, true))
+      return {
+        dom: dom as HTMLElement,
+        contentDOM: dom as HTMLElement,
+        ignoreMutation: (mutation) =>
+          mutation.type === 'attributes' &&
+          mutation.target === dom &&
+          mutation.attributeName === 'data-short-gloss',
+      }
+    },
+  addAttributes: () => attributes(badge),
+  renderHTML: ({ mark }) => [
+    'span',
+    {
+      class: 'ink-gloss',
+      role: 'button',
+      tabindex: '0',
+      'data-badge-mode': 'gloss',
+      'data-badge-id': mark.attrs.id ?? '',
+      'data-badge-from': 'gloss',
+    },
+    0,
+  ],
+})
+
+export const AnchorBadge = Node.create({
+  name: 'anchorBadge',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  addAttributes: () => attributes({ ...badge, mode: 'note' }),
+  renderHTML: ({ node }) => [
+    'span',
+    {
+      class: 'ink-anchor',
+      'data-mode': node.attrs.mode,
+      'aria-label': node.attrs.mode === 'answer' ? '答案已折叠' : '留言',
+    },
+  ],
+})
+
+function mathNode(block: boolean) {
+  return Node.create({
+    name: block ? 'blockMath' : 'inlineMath',
+    group: block ? 'block' : 'inline',
+    inline: !block,
+    atom: true,
+    addAttributes: () => attributes({ tex: '' }),
+    renderHTML({ node }) {
+      const el = document.createElement(block ? 'div' : 'span')
+      el.className = block ? 'ink-math-block' : 'ink-math-inline'
+      el.innerHTML = renderKatexHtml(node.attrs.tex, block)
+      return el
+    },
+  })
+}
+export const InlineMath = mathNode(false)
+export const BlockMath = mathNode(true)
+
+export const FigureImage = Node.create({
+  name: 'figureImage',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes: () =>
+    attributes({
+      src: '',
+      alt: '',
+      title: null,
+      caption: '',
+      width: 'full',
+      align: 'center',
+      naturalWidth: null,
+      naturalHeight: null,
+    }),
+  renderHTML({ node }) {
+    const a = node.attrs
+    return [
+      'figure',
+      { 'data-align': a.align, 'data-width': a.width },
+      [
+        'div',
+        {
+          role: 'img',
+          'aria-label': a.alt,
+          style:
+            'aspect-ratio:' +
+            (a.naturalWidth && a.naturalHeight ? a.naturalWidth + '/' + a.naturalHeight : '16/9'),
+        },
+      ],
+      ['figcaption', {}, a.caption],
+    ]
+  },
+})
+
+// A source snapshot belongs to the session, never to rendered HTML.
+// Mutating a PM paragraph's style directly causes DOMObserver to reparse it.
+// Recalculate only text blocks touched by the transaction.
+function orbSpace(doc: PMNode, set: DecorationSet, from: number, to: number) {
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return
+    const end = pos + node.nodeSize
+    const old = set.find(pos, end).filter((d) => d.from === pos)
+    if (old.length) set = set.remove(old)
+    let count = 0
+    node.forEach((child) => {
+      if (child.type.name === 'anchorBadge') count++
+    })
+    if (count)
+      set = set.add(doc, [
+        Decoration.node(pos, end, { style: '--orb-space: ' + (5 + 29 * count) + 'px' }),
+      ])
+    return false
+  })
+  return set
+}
+
+export function insertParagraph(editor: Editor, pos: number) {
+  if (!editor.isEditable) return false
+  const { tr, schema } = editor.state
+  tr.insert(pos, schema.nodes.paragraph.create())
+  editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1)).scrollIntoView())
+  editor.view.focus()
+  return true
+}
+export function exitBlock(editor: Editor) {
+  const { $from, node } = editor.state.selection as typeof editor.state.selection & {
+    node?: PMNode
+  }
+  if (node?.isBlock) return insertParagraph(editor, editor.state.selection.to)
+  for (let i = $from.depth; i > 0; i--)
+    if (['codeBlock', 'table', 'blockquote'].includes($from.node(i).type.name))
+      return insertParagraph(editor, $from.after(i))
+  return false
+}
+const Protocol = Extension.create({
+  name: 'folioProtocol',
+  priority: 1100,
+
+  addKeyboardShortcuts() {
+    return {
+      'Mod-Enter': () => exitBlock(this.editor),
+      Enter: () => {
+        const { selection } = this.editor.state
+        if (selection instanceof GapCursor) return insertParagraph(this.editor, selection.from)
+        const p = selection.$from
+        if (
+          !selection.empty ||
+          p.parent.type.name !== 'codeBlock' ||
+          p.parentOffset !== p.parent.content.size ||
+          !p.parent.textContent.endsWith('\n')
+        )
+          return false
+        this.editor.commands.deleteRange({ from: p.pos - 1, to: p.pos })
+        return exitBlock(this.editor)
+      },
+    }
+  },
+  addGlobalAttributes: () => [
+    {
+      types: ['blockquote'],
+      attributes: {
+        callout: {
+          default: null,
+          renderHTML: (a) =>
+            a.callout && Object.hasOwn(callouts, a.callout)
+              ? {
+                  class: 'callout callout-' + a.callout,
+                  'data-callout': a.callout,
+                  'data-label': callouts[a.callout as Callout],
+                }
+              : {},
+        },
+      },
+    },
+    { types: ['doc'], attributes: attributes({ source: null }) },
+  ],
+  addInputRules() {
+    const marks = this.editor.schema.marks
+    return [
+      markInputRule({ type: marks.bold, find: /(?<![\\*])\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*$/ }),
+      markInputRule({ type: marks.italic, find: /(?<![\\*])\*([^\s*](?:[^*\n]*[^\s*])?)\*$/ }),
+      markInputRule({ type: marks.strike, find: /(?<![\\~])~~([^\s~](?:[^~\n]*[^\s~])?)~~$/ }),
+      markInputRule({ type: marks.code, find: /(?<![\\\x60])\x60([^\x60\n]+)\x60$/ }),
+      markInputRule({
+        type: marks.mildlinerHighlight,
+        find: /(?<![\\=])==([^=\n]*[^\s=\\][^=\n]*)==$/,
+      }),
+      new InputRule({
+        find: /(?<![\\$])\$([^$\n]+)\$$/,
+        handler({ match, range, commands }) {
+          const math = scanInlineMathAt(match[0], 0).match
+          if (!math || /^\d+(?:[.,]\d+)?$/.test(math.tex)) return null
+          commands.insertContentAt(range, { type: 'inlineMath', attrs: { tex: math.tex } })
+        },
+      }),
+      new InputRule({
+        find: /^\$\$\n$/,
+        handler({ range, commands }) {
+          commands.insertContentAt(range, { type: 'blockMath' })
+        },
+      }),
+      // "- " has already wrapped the paragraph when the checkbox closes.
+      new InputRule({
+        find: /^\[([ xX])\] $/,
+        handler({ state, match, range, chain }) {
+          const p = state.doc.resolve(range.from)
+          if (p.depth < 3 || p.node(-1).type.name !== 'listItem') return null
+          chain()
+            .deleteRange(range)
+            .liftListItem('listItem')
+            .toggleTaskList()
+            .updateAttributes('taskItem', { checked: match[1] !== ' ' })
+            .run()
+        },
+      }),
+    ]
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          handleKeyDown(view, event) {
+            if (
+              !view.editable ||
+              event.isComposing ||
+              event.shiftKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.altKey
+            )
+              return false
+            const { selection, doc, tr } = view.state
+            const dir = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+            if (!dir || selection instanceof GapCursor) return false
+            const point = selection.$from
+            if (!point.depth || !selection.empty) return false
+            const pos = dir > 0 ? point.after(1) : point.before(1)
+            if (!pos || pos >= doc.content.size) return false
+            const edge = TextSelection.findFrom(doc.resolve(pos), -dir, true)
+            if (edge?.head !== point.pos) return false
+            const gap = doc.resolve(pos)
+            if (
+              ![gap.nodeBefore, gap.nodeAfter].every(
+                (n) =>
+                  n &&
+                  ['table', 'codeBlock', 'blockMath', 'figureImage', 'blockquote'].includes(
+                    n.type.name,
+                  ),
+              )
+            )
+              return false
+            view.dispatch(tr.setSelection(new GapCursor(gap)).scrollIntoView())
+            return true
+          },
+          handleTextInput(view, from, _to, text) {
+            if (!view.editable || !(view.state.selection instanceof GapCursor)) return false
+            const { schema, tr } = view.state
+            tr.insert(from, schema.nodes.paragraph.create(null, schema.text(text)))
+            view.dispatch(
+              tr
+                .setSelection(TextSelection.create(tr.doc, from + 1 + text.length))
+                .scrollIntoView(),
+            )
+            return true
+          },
+        },
+      }),
+      new Plugin<DecorationSet>({
+        state: {
+          init: (_, { doc }) => orbSpace(doc, DecorationSet.empty, 0, doc.content.size),
+          apply(tr, previous) {
+            if (!tr.docChanged) return previous
+            let set = previous.map(tr.mapping, tr.doc)
+            for (const {
+              newRange: { from, to },
+            } of getChangedRanges(tr))
+              set = orbSpace(tr.doc, set, from, to)
+            return set
+          },
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state)
+          },
+        },
+      }),
+      new Plugin({
+        // GFM has exactly one header and one alignment per column. PM can
+        // create plain cells when adding rows or deleting the first row.
+        appendTransaction(transactions, _old, state) {
+          const changed = new Set<number>()
+          for (const tr of transactions)
+            if (tr.docChanged)
+              for (const {
+                newRange: { from, to },
+              } of getChangedRanges(tr)) {
+                const end = Math.min(to, state.doc.content.size)
+                if (from <= end)
+                  state.doc.nodesBetween(from, end, (n, pos) => {
+                    if (n.type.name === 'table') {
+                      changed.add(pos)
+                      return false
+                    }
+                  })
+              }
+          const tr = state.tr
+          for (const pos of changed) {
+            const table = state.doc.nodeAt(pos)!
+            const align = Array.from({ length: table.firstChild!.childCount }, (_, col) => {
+              let value = null
+              table.forEach((row) => {
+                value ??= row.child(col).attrs.align
+              })
+              return value
+            })
+            table.forEach((row, y, r) =>
+              row.forEach((cell, x, col) => {
+                const type = r === 0 ? state.schema.nodes.tableHeader : state.schema.nodes.tableCell
+                if (cell.type !== type || cell.attrs.align !== align[col])
+                  tr.setNodeMarkup(pos + 2 + y + x, type, { ...cell.attrs, align: align[col] })
+              }),
+            )
+          }
+          return tr.docChanged ? tr : null
+        },
+        filterTransaction(tr) {
+          if (!tr.docChanged) return true
+          let valid = true
+          for (const {
+            newRange: { from, to },
+          } of getChangedRanges(tr)) {
+            tr.doc.nodesBetween(from, to, (node) => {
+              if (node.type.name !== 'table') return
+              const columns = node.firstChild?.childCount
+              node.forEach((row) => {
+                if (row.childCount !== columns) valid = false
+                row.forEach((cell) => {
+                  if (cell.attrs.rowspan !== 1 || cell.attrs.colspan !== 1) valid = false
+                })
+              })
+              return false
+            })
+          }
+          return valid
+        },
+      }),
+    ]
+  },
+})
+
+const GfmTable = Table.extend({
+  addCommands() {
+    return { ...this.parent?.(), mergeCells: () => () => false, mergeOrSplit: () => () => false }
+  },
+})
+
+export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
+  return [
+    StarterKit.configure({ link: false, underline: false, trailingNode: false }),
+    Link.configure({ openOnClick: false, autolink: false, isAllowedUri: safeLink }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    GfmTable,
+    TableRow,
+    TableHeader.extend({ content: 'paragraph' }),
+    TableCell.extend({ content: 'paragraph' }),
+    MildlinerHighlight,
+    GlossBadge,
+    views ? AnchorBadge.extend({ addNodeView: () => views.anchorBadge }) : AnchorBadge,
+    views ? InlineMath.extend({ addNodeView: () => views.inlineMath }) : InlineMath,
+    views ? BlockMath.extend({ addNodeView: () => views.blockMath }) : BlockMath,
+    views ? FigureImage.extend({ addNodeView: () => views.figureImage }) : FigureImage,
+    Protocol,
+    CodeDecorations,
+  ]
+}
+
+export function applyBadge(editor: Editor, value: Badge, color?: HighlightColor) {
+  if (!editor.isEditable || (color && !isHighlightColor(color))) return false
+  const { from, to, $from, $to } = editor.state.selection
+  if (value.mode !== 'gloss')
+    return editor.commands.insertContentAt(from, {
+      type: 'anchorBadge',
+      attrs: { ...value, color: color ?? null },
+    })
+  if (
+    from === to ||
+    !$from.sameParent($to) ||
+    !editor.state.doc.textBetween(from, to).trim() ||
+    editor.state.doc.rangeHasMark(from, to, editor.schema.marks.glossBadge)
+  )
+    return false
+  const chain = editor.chain().setMark('glossBadge', value)
+  if (color) chain.setMark('mildlinerHighlight', { color, explicitColor: true })
+  return chain.run()
+}
+
+export function applyHighlight(editor: Editor, color?: HighlightColor) {
+  const { from, to, empty } = editor.state.selection
+  if (!editor.isEditable || empty || (color && !isHighlightColor(color))) return false
+  for (const pos of [from, to]) {
+    const p = editor.state.doc.resolve(pos)
+    if (p.marks().some((mark) => mark.type.name === 'glossBadge')) return false
+  }
+  return color
+    ? editor.commands.setMark('mildlinerHighlight', { color, explicitColor: true })
+    : editor.commands.unsetMark('mildlinerHighlight')
+}
+
+export interface FigureAttrs {
+  src: string
+  alt: string
+  caption?: string
+  title?: string | null
+  width?: 'narrow' | 'medium' | 'full'
+  align?: 'left' | 'center' | 'right'
+  naturalWidth?: number
+  naturalHeight?: number
+}
+
+export function insertFigure(editor: Editor, attrs: FigureAttrs) {
+  if (!editor.isEditable || !/^(?:https?:|sb-img:|local-img:)\/\//i.test(attrs.src)) return false
+  return editor.commands.insertContent({ type: 'figureImage', attrs })
+}
+
+export function insertMath(editor: Editor, tex: string, block = false) {
+  if (!editor.isEditable || !tex.trim()) return false
+  return editor.commands.insertContent({ type: block ? 'blockMath' : 'inlineMath', attrs: { tex } })
+}

@@ -505,6 +505,7 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       })
 
       expect(container.textContent).not.toContain('无法打开本地浏览器数据库')
+      await act(async () => { await import('../components/TiptapEditor') })
       expect(container.querySelector('input[placeholder="无标题笔记"]')).not.toBeNull()
     })
 
@@ -536,6 +537,7 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
         await new Promise((r) => setTimeout(r, 30))
       })
 
+      await act(async () => { await import('../components/TiptapEditor') })
       const titleInput = container.querySelector(
         'input[placeholder="无标题笔记"]',
       ) as HTMLInputElement | null
@@ -562,6 +564,13 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       expect(rawRecovery).not.toBeNull()
       const recovery = JSON.parse(rawRecovery!) as Record<string, Note>
       expect(recovery['n-keep']?.title).toBe('绝不能丢失的新标题')
+
+      await act(async () => {
+        container!.querySelector<HTMLButtonElement>('button[title="分享笔记"]')!.click()
+        await new Promise(r=>setTimeout(r,30))
+      })
+      expect(container.textContent).toContain('保存失败，未打开分享')
+      expect(container.querySelector('[role="dialog"][aria-label="分享笔记"]')).toBeNull()
 
       // Even after pagehide fires, recovery draft stays intact
       act(() => {

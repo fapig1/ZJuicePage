@@ -1,8 +1,11 @@
+import { trackViewport } from './lib/overlayPosition'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import 'katex/dist/katex.min.css'
 import App from './App'
 import './styles/index.css'
+
+trackViewport(document.documentElement)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

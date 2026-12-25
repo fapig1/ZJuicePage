@@ -1,4 +1,10 @@
 import {
+  Link2,
+  Strikethrough,
+  Pilcrow,
+  Heading1,
+  Heading2,
+  Heading3,
   Bold,
   Code,
   Eraser,
@@ -38,6 +44,10 @@ export type FormatAction =
   | 'rule'
 
 interface Props {
+  tablet?: boolean
+  reading?: boolean
+  hasGloss?: boolean
+  selectionGuard?: { freeze(): void; restore(): void }
   activeHighlightColor: HighlightColor | null
   lastHighlightColor: HighlightColor
   onFormat: (action: FormatAction) => void
@@ -78,6 +88,10 @@ export function EditorToolbar({
   onUndo,
   dismiss,
   focusEditor,
+  tablet,
+  reading,
+  hasGloss,
+  selectionGuard,
   onInteractStart,
   onInteractEnd,
   onMenuOpenChange,
@@ -130,7 +144,9 @@ export function EditorToolbar({
       ) {
         e.preventDefault()
         const buttons = Array.from(
-          panel.querySelectorAll<HTMLButtonElement>(menu ? '.ink-sub button' : '[role=toolbar] button'),
+          panel.querySelectorAll<HTMLButtonElement>(
+            menu ? '.ink-sub button' : '[role=toolbar] button',
+          ),
         )
         const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
         const delta = ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 1
@@ -162,10 +178,22 @@ export function EditorToolbar({
   return (
     <div
       ref={root}
-      className="ink-tools"
-      style={mobile ? { left: 0, right: 0, bottom } : { left, top }}
-      onPointerDownCapture={() => onInteractStart?.()}
-      onTouchStartCapture={() => onInteractStart?.()}
+      className={'ink-tools' + (reading ? ' ink-study' : tablet ? ' ink-tablet' : '')}
+      style={
+        mobile
+          ? { left: 0, right: 0, bottom: tablet && !reading ? Math.max(bottom, 28) : bottom }
+          : { left, top }
+      }
+      onPointerDownCapture={() => {
+        selectionGuard?.freeze()
+        onInteractStart?.()
+      }}
+      onTouchStartCapture={() => {
+        selectionGuard?.freeze()
+        onInteractStart?.()
+      }}
+      onFocusCapture={() => selectionGuard?.freeze()}
+      onClickCapture={() => selectionGuard?.restore()}
       onPointerUpCapture={() => onInteractEnd?.()}
       onPointerCancelCapture={() => onInteractEnd?.()}
       onTouchEndCapture={() => onInteractEnd?.()}
@@ -186,62 +214,95 @@ export function EditorToolbar({
     >
       <div
         role="toolbar"
-        aria-label={mobile ? '移动编辑' : '选区格式'}
+        aria-label={reading ? '精读批注' : mobile ? '移动编辑' : '选区格式'}
         className={mobile ? 'ink-dock' : 'ink-bubble'}
       >
+        {(reading || tablet) && (
+          <>
+            {HIGHLIGHT_PALETTE.map((p) => (
+              <button
+                key={p.id}
+                aria-label={'高亮 ' + p.label}
+                aria-pressed={activeHighlightColor === p.id}
+                onClick={() => onHighlight(p.id)}
+              >
+                <span className="ink-dot" style={{ background: p.swatch }} />
+              </button>
+            ))}
+            <button aria-label="清除高亮" onClick={() => onHighlight('clear')}>
+              <Eraser />
+            </button>
+            <span className="ink-divider" />
+          </>
+        )}
         <button aria-label="加粗" title="加粗" onClick={() => onFormat('bold')}>
           <Bold />
         </button>
-        <button aria-label="斜体" title="斜体" onClick={() => onFormat('italic')}>
-          <Italic />
-        </button>
+        {!reading && (
+          <button aria-label="斜体" title="斜体" onClick={() => onFormat('italic')}>
+            <Italic />
+          </button>
+        )}
+        {!reading && !tablet && (
+          <button
+            aria-label="高亮颜色"
+            title="荧光笔"
+            aria-expanded={menu === 'colors'}
+            onClick={() => updateMenu(menu === 'colors' ? undefined : 'colors')}
+          >
+            <Highlighter />
+            <small>▾</small>
+            <i style={{ background: tint?.swatch }} />
+          </button>
+        )}{' '}
         <button
-          aria-label="高亮颜色"
-          title="荧光笔"
-          aria-expanded={menu === 'colors'}
-          onClick={() => updateMenu(menu === 'colors' ? undefined : 'colors')}
+          data-gloss-active={hasGloss || undefined}
+          aria-label="词解/标记"
+          title="词解/标记"
+          onClick={onBadge}
         >
-          <Highlighter />
-          <small>▾</small>
-          <i style={{ background: tint?.swatch }} />
-        </button>
-        <button aria-label="词解/标记" title="词解/标记" onClick={onBadge}>
           <MessageSquarePlus />
         </button>
-        {mobile && (
+        {!reading && (
           <>
-            <button aria-label="插图" onClick={() => file.current?.click()}>
-              <ImagePlus />
-            </button>
+            {mobile && (
+              <>
+                {!tablet && (
+                  <button aria-label="插图" onClick={() => file.current?.click()}>
+                    <ImagePlus />
+                  </button>
+                )}
+                <button
+                  aria-label="插入块"
+                  onClick={() => {
+                    updateMenu(undefined)
+                    onInsert?.()
+                  }}
+                >
+                  <Plus />
+                </button>
+              </>
+            )}
+            {!mobile && (
+              <>
+                <button aria-label="行内代码" title="行内代码" onClick={() => onFormat('code')}>
+                  <Code />
+                </button>
+                <button aria-label="行内公式" title="行内公式" onClick={() => onFormat('math')}>
+                  <Sigma />
+                </button>
+              </>
+            )}
             <button
-              aria-label="插入块"
-              onClick={() => {
-                updateMenu(undefined)
-                onInsert?.()
-              }}
+              aria-label="更多格式"
+              title="更多格式"
+              aria-expanded={menu === 'more'}
+              onClick={() => updateMenu(menu === 'more' ? undefined : 'more')}
             >
-              <Plus />
+              <MoreHorizontal />
             </button>
           </>
         )}
-        {!mobile && (
-          <>
-            <button aria-label="行内代码" title="行内代码" onClick={() => onFormat('code')}>
-              <Code />
-            </button>
-            <button aria-label="行内公式" title="行内公式" onClick={() => onFormat('math')}>
-              <Sigma />
-            </button>
-          </>
-        )}
-        <button
-          aria-label="更多格式"
-          title="更多格式"
-          aria-expanded={menu === 'more'}
-          onClick={() => updateMenu(menu === 'more' ? undefined : 'more')}
-        >
-          <MoreHorizontal />
-        </button>
       </div>
       <input
         hidden
@@ -254,7 +315,7 @@ export function EditorToolbar({
           e.target.value = ''
         }}
       />
-      {menu && (
+      {!reading && menu && (
         <div
           className={'ink-sub ink-' + menu}
           style={
@@ -302,7 +363,19 @@ export function EditorToolbar({
                 </>
               )}
               {more.map(([action, label]) => (
-                <button key={action} onClick={() => onFormat(action)}>
+                <button data-action={action} key={action} onClick={() => onFormat(action)}>
+                  {(() => {
+                    const Icon = {
+                      link: Link2,
+                      strike: Strikethrough,
+                      paragraph: Pilcrow,
+                      h1: Heading1,
+                      h2: Heading2,
+                      h3: Heading3,
+                      clear: Eraser,
+                    }[action]
+                    return <Icon size={15} />
+                  })()}
                   {label}
                 </button>
               ))}

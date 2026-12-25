@@ -1,11 +1,15 @@
+import {importTitle} from './lib/callouts'
 import { normalizeViewMode, toggleViewMode } from './types/note'
 import type { BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlertTriangle, FilePlus2, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CloudSyncModal } from './components/CloudSyncModal'
-import { MarkdownEditor } from './components/MarkdownEditor'
-import { MarkdownPreview } from './components/MarkdownPreview'
+import type { EditorBridge, DocumentIndex } from './lib/tiptap/documentIndex'
+import type { ImageDimensions } from './types/note'
+const MarkdownEditor = lazy(() => import('./components/MarkdownEditor').then(m => ({default:m.MarkdownEditor})))
+const MarkdownPreview = lazy(() => import('./components/MarkdownPreview').then(m => ({default:m.MarkdownPreview})))
+const TiptapEditor = lazy(() => import('./components/TiptapEditor'))
 import { OutlinePanel } from './components/OutlinePanel'
 import { ResizeHandle, clampNumber } from './components/ResizeHandle'
 import { ScratchpadWidget } from './components/ScratchpadWidget'
@@ -230,6 +234,11 @@ export function App() {
   const activeNoteIdRef = useRef<string | null>(null)
   activeNoteIdRef.current = activeNoteId
 
+  const bridge = useRef<EditorBridge|null>(null)
+  const [docIndex,setDocIndex] = useState<DocumentIndex>()
+  const currentIndex=docIndex?.id===activeNoteId?docIndex:undefined
+  const [pendingEditor,setPendingEditor]=useState(false)
+  useEffect(()=>setPendingEditor(false),[activeNoteId])
   const dirtyNotesRef = useRef<Map<string, Note>>(new Map())
   const saveTimersRef = useRef<Map<string, number>>(new Map())
   const pendingWritesRef = useRef<Set<Promise<void>>>(new Set())
@@ -315,7 +324,7 @@ export function App() {
       const msg = event.data
       if (!msg) return
       if (msg.type === 'notes-updated') {
-        if (msg.noteId && dirtyNotesRef.current.has(msg.noteId)) {
+        if (bridge.current?.dirty() || (msg.noteId && dirtyNotesRef.current.has(msg.noteId))) {
           return
         }
         void getAllNotes()
@@ -375,23 +384,28 @@ export function App() {
     [pushToast],
   )
 
+  const perNoteWrites=useRef(new Map<string,Promise<void>>())
   const persistNoteToDb = useCallback((note: Note): Promise<void> => {
-    const writePromise = putNote(note).finally(() => {
+    const previous=perNoteWrites.current.get(note.id)
+    const writePromise = (previous?previous.catch(()=>{}).then(()=>putNote(note)):putNote(note)).finally(() => {
+      if(perNoteWrites.current.get(note.id)===writePromise)perNoteWrites.current.delete(note.id)
       pendingWritesRef.current.delete(writePromise)
     })
+    perNoteWrites.current.set(note.id,writePromise)
     pendingWritesRef.current.add(writePromise)
     return writePromise
   }, [])
 
   const flushDirtyNoteNow = useCallback(
     async (noteId: string) => {
+      if (bridge.current?.id===noteId && !bridge.current.flush()) throw new Error('无法安全写回草稿')
       const timer = saveTimersRef.current.get(noteId)
       if (timer !== undefined) {
         window.clearTimeout(timer)
         saveTimersRef.current.delete(noteId)
       }
       const dirty = dirtyNotesRef.current.get(noteId)
-      if (!dirty) return
+      if (!dirty) return perNoteWrites.current.get(noteId)
 
       dirtyNotesRef.current.delete(noteId)
       try {
@@ -413,6 +427,7 @@ export function App() {
   )
 
   const flushAllDirtyNotes = useCallback(async () => {
+    if (bridge.current && !bridge.current.flush()) throw new Error('无法安全写回草稿')
     const ids = Array.from(dirtyNotesRef.current.keys())
     let firstError: unknown = null
     for (const id of ids) {
@@ -463,7 +478,8 @@ export function App() {
           userId,
           onNoteContentReplaced: (noteId, fromUrl, toUrl) => {
             if (activeNoteIdRef.current === noteId) {
-              editorReplaceCursorRef.current?.(fromUrl, toUrl)
+              if(bridge.current)bridge.current.replace(fromUrl,toUrl)
+              else editorReplaceCursorRef.current?.(fromUrl, toUrl)
             }
             const dirty = dirtyNotesRef.current.get(noteId)
             if (dirty) {
@@ -722,6 +738,7 @@ export function App() {
       if (document.visibilityState === 'visible') {
         triggerWakeSync()
       } else if (document.visibilityState === 'hidden') {
+        bridge.current?.flush()
         const dirtyList = Array.from(dirtyNotesRef.current.values())
         if (dirtyList.length > 0) {
           saveRecoveryDrafts(dirtyList)
@@ -730,10 +747,12 @@ export function App() {
       }
     }
     const handlePageHide = () => {
+      bridge.current?.flush()
       const dirtyList = Array.from(dirtyNotesRef.current.values())
       if (dirtyList.length > 0) {
         saveRecoveryDrafts(dirtyList)
       }
+      void flushAllDirtyNotes().catch(()=>{})
     }
 
     window.addEventListener('online', handleOnline)
@@ -831,6 +850,7 @@ export function App() {
   const handleSelectNote = useCallback(
     (nextId: string) => {
       if (activeNoteIdRef.current && activeNoteIdRef.current !== nextId) {
+        if (bridge.current && !bridge.current.flush()) return
         void flushDirtyNoteNow(activeNoteIdRef.current).catch(() => {})
       }
       setActiveNoteId(nextId)
@@ -838,17 +858,20 @@ export function App() {
     [flushDirtyNoteNow],
   )
 
-  const handleCreateNote = useCallback(async () => {
+  const handleCreateNote = useCallback(async (files?:File[]) => {
+    const imported:Note[]=[]
     try {
       if (activeNoteIdRef.current) {
         await flushDirtyNoteNow(activeNoteIdRef.current)
       }
+      for(const file of files??[undefined]){
+      const source=file?await file.text():""
       const now = new Date().toISOString()
       const targetFolder = selectedFolder && selectedFolder !== '' ? selectedFolder : ''
       const newNote: Note = {
         id: generateId(),
-        title: '',
-        content: '',
+        title: file?importTitle(file.name,source):'',
+        content: source,
         folder: targetFolder,
         tags: filter !== 'trash' && selectedTag ? [selectedTag] : [],
         isPinned: filter === 'pinned',
@@ -867,11 +890,16 @@ export function App() {
       notifyOtherTabs(newNote.id)
       notesRef.current = sortNotes([newNote, ...notesRef.current])
       setNotes((prev) => sortNotes([newNote, ...prev]))
+      imported.push(newNote)
+      }
+      if(!imported.length)return
+      if(files){pushToast('已导入 '+imported.length+' 篇笔记','success');setSearchQuery('');if(window.innerWidth<768)setSidebarOpen(false)}
       if (filter === 'trash') setFilter('all')
-      setActiveNoteId(newNote.id)
+      setActiveNoteId(imported[0].id)
       if (viewMode === 'preview') setViewMode('live')
       scheduleCloudPush()
     } catch (err) {
+      if(imported.length){setActiveNoteId(imported[0].id);scheduleCloudPush()}
       const msg = formatLocalDbErrorMessage(err, '新建笔记')
       setLocalSaveError(msg)
       pushToast(msg, 'error')
@@ -947,8 +975,8 @@ export function App() {
   const registerEditorBadge = useCallback((jump: (m: BadgeMatch) => void) => { editorBadgeJump.current = jump }, [])
   const registerPreviewBadge = useCallback((jump: (m: BadgeMatch) => void) => { previewBadgeJump.current = jump }, [])
   const outlineHeadings = useMemo(
-    () => extractOutlineHeadings(activeNote?.content || ''),
-    [activeNote?.content],
+    () => currentIndex?.headings ?? extractOutlineHeadings(activeNote?.content || ''),
+    [activeNote?.content,currentIndex],
   )
 
   // Folder lists & counts
@@ -1132,6 +1160,7 @@ export function App() {
 
   const handleMoveToTrash = useCallback(() => {
     if (!activeNote) return
+    if (bridge.current && !bridge.current.flush()) return
     const deletingId = activeNote.id
     updateNoteWithDebounce(deletingId, (prev) => ({
       ...prev,
@@ -1219,13 +1248,13 @@ export function App() {
   }, [permanentlyDeleteNotes])
 
   const handleUploadImageFile = useCallback(
-    async (file: File, insertAtSelection: (markdownToken: string) => void) => {
+    async (file: File, insertAtSelection: (markdownToken: string, dimensions:ImageDimensions) => void) => {
       if (!activeNoteIdRef.current) return
       const targetNoteId = activeNoteIdRef.current
 
       try {
         const localSaved = await saveImageLocally(file)
-        insertAtSelection(localSaved.markdownToken)
+        insertAtSelection(localSaved.markdownToken,localSaved)
 
         if (supabaseClient && userId && isOnline) {
           setIsUploadingImage(true)
@@ -1239,11 +1268,13 @@ export function App() {
             const toUrl = `sb-img://${storagePath}`
 
             if (activeNoteIdRef.current === targetNoteId) {
-              editorReplaceCursorRef.current?.(fromUrl, toUrl)
+              if(bridge.current)bridge.current.replace(fromUrl,toUrl)
+              else editorReplaceCursorRef.current?.(fromUrl, toUrl)
             }
 
             updateNoteWithDebounce(targetNoteId, (prev) => {
               const nextContent = replaceMarkdownImageRef(prev.content, fromUrl, toUrl)
+              if(nextContent===prev.content)return prev
               return {
                 ...prev,
                 content: nextContent,
@@ -1272,12 +1303,10 @@ export function App() {
 
   const handleOpenShare = useCallback(() => {
     if (!activeNote || activeNote.isDeleted) return
-    void flushDirtyNoteNow(activeNote.id)
-      .catch(() => {})
-      .finally(() => {
-        setShareModalOpen(true)
-      })
-  }, [activeNote, flushDirtyNoteNow])
+    void flushDirtyNoteNow(activeNote.id).then(() => {
+      if(activeNoteIdRef.current===activeNote.id)setShareModalOpen(true)
+    }).catch(() => pushToast('保存失败，未打开分享。请保留当前草稿并重试。', 'error'))
+  }, [activeNote, flushDirtyNoteNow, pushToast])
 
   const handleExitShareView = useCallback(() => {
     const cleanUrl = stripShareParamsFromUrl(window.location.href)
@@ -1359,12 +1388,15 @@ export function App() {
     async (format: 'md' | 'html' | 'pdf') => {
       if (!activeNote) return
       try {
+        await flushDirtyNoteNow(activeNote.id)
+        const snapshot=notesRef.current.find(n=>n.id===activeNote.id)
+        if(!snapshot)return
         const res =
           format === 'md'
-            ? await exportAsMarkdown(activeNote, supabaseClient, isOnline)
+            ? await exportAsMarkdown(snapshot, supabaseClient, isOnline)
             : format === 'html'
-              ? await exportAsHtml(activeNote, theme, typography.font, supabaseClient, isOnline)
-              : await exportAsPdf(activeNote, typography.font, supabaseClient, isOnline)
+              ? await exportAsHtml(snapshot, theme, typography.font, supabaseClient, isOnline)
+              : await exportAsPdf(snapshot, typography.font, supabaseClient, isOnline)
 
         if (res.missingImages > 0) {
           pushToast(
@@ -1381,12 +1413,13 @@ export function App() {
         )
       }
     },
-    [activeNote, isOnline, pushToast, supabaseClient, theme, typography.font],
+    [activeNote, flushDirtyNoteNow, isOnline, pushToast, supabaseClient, theme, typography.font],
   )
 
   const handleSelectOutlineHeading = useCallback(
     (heading: HeadingItem, index: number) => {
-      if (viewMode === 'preview') {
+      if(bridge.current)bridge.current.jump(heading.line)
+      else if (viewMode === 'preview') {
         previewJumpToHeadingRef.current?.(index)
       } else {
         editorJumpToLineRef.current?.(heading.line)
@@ -1397,6 +1430,28 @@ export function App() {
     },
     [viewMode],
   )
+
+  const composing = useRef(false)
+  const deferredMode = useRef<ViewMode | 'toggle' | null>(null)
+  const changeMode = useCallback((mode: ViewMode | 'toggle') => {
+    if (composing.current) deferredMode.current = mode
+    else setViewMode(mode === 'toggle' ? toggleViewMode : mode)
+  }, [])
+  useEffect(() => {
+    const start = () => { composing.current = true }
+    const end = () => {
+      composing.current = false
+      const pending = deferredMode.current
+      deferredMode.current = null
+      if (pending) requestAnimationFrame(() => changeMode(pending))
+    }
+    document.addEventListener('compositionstart', start, true)
+    document.addEventListener('compositionend', end, true)
+    return () => {
+      document.removeEventListener('compositionstart', start, true)
+      document.removeEventListener('compositionend', end, true)
+    }
+  }, [changeMode])
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -1411,9 +1466,10 @@ export function App() {
       } else if (e.key === '.') {
         e.preventDefault()
         setScratchpadOpen((v) => !v)
-      } else if (e.shiftKey && e.key.toLowerCase() === 'e' && !e.isComposing && e.keyCode !== 229 && !document.querySelector('dialog[open]')) {
+      } else if (e.shiftKey && e.key.toLowerCase() === 'e' && !document.querySelector('dialog[open]')) {
         e.preventDefault()
-        setViewMode(toggleViewMode)
+        if (e.isComposing || e.keyCode === 229) deferredMode.current = 'toggle'
+        else changeMode('toggle')
       } else if (e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         setFocusMode((v) => {
@@ -1604,7 +1660,7 @@ export function App() {
 
   if (loading) {
     return (
-      <div className="h-[100dvh] w-full flex items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)] text-sm">
+      <div className="app-height w-full flex items-center justify-center bg-[var(--bg-app)] text-[var(--text-muted)] text-sm">
         正在唤醒本地笔记库…
       </div>
     )
@@ -1612,7 +1668,7 @@ export function App() {
 
   if (bootError) {
     return (
-      <div className="h-[100dvh] w-full flex items-center justify-center p-4 bg-[var(--bg-app)] text-[var(--text-primary)]">
+      <div className="app-height w-full flex items-center justify-center p-4 bg-[var(--bg-app)] text-[var(--text-primary)]">
         <div className="max-w-md w-full p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm space-y-4">
           <div className="flex items-start gap-2.5 text-rose-600 dark:text-rose-400">
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -1684,10 +1740,10 @@ export function App() {
   }
 
   return (
-    <div className="h-[100dvh] w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {!focusMode && (
         <>
-          <Sidebar
+          <Sidebar onImport={files=>void handleCreateNote(files)}
             isOpen={sidebarOpen}
             width={sidebarWidth}
             notes={filteredNotes}
@@ -1759,7 +1815,12 @@ export function App() {
             }
           }}
           onToggleOutline={() => setOutlineOpen((v) => !v)}
-          onChangeViewMode={setViewMode}
+          onReadSource={()=>{
+            if(!activeNote||bridge.current&&!bridge.current.flush())return false
+            void flushDirtyNoteNow(activeNote.id).catch(()=>{})
+            return true
+          }}
+          onChangeViewMode={changeMode}
           onToggleFocusMode={() => {
             setFocusMode((v) => {
               const next = !v
@@ -1785,6 +1846,18 @@ export function App() {
         <div className="flex-1 flex min-h-0">
           {activeNote ? (
             <div className="flex-1 flex min-w-0 min-h-0">
+              <Suspense fallback={<div className="m-auto text-sm text-[var(--text-muted)]">打开笔记…</div>}>
+              <TiptapEditor key={activeNote.id} note={activeNote} bridge={bridge} onIndex={setDocIndex}
+                allTags={allTags} readOnly={activeNote.isDeleted||viewMode==='preview'} supabase={supabaseClient}
+                isOnline={isOnline} upload={handleUploadImageFile} onAddTag={handleAddTag} onRemoveTag={handleRemoveTag}
+                onDirty={()=>setPendingEditor(true)}
+                onTitleChange={title=>updateNoteWithDebounce(activeNote.id,prev=>({...prev,title,isSeed:false,
+                  updatedAt:new Date().toISOString(),localRevision:prev.localRevision+1,syncStatus:'pending'}))}
+                onContentChange={content=>{
+                  setPendingEditor(false)
+                  updateNoteWithDebounce(activeNote.id,prev=>prev.content===content?prev:({...prev,content,isSeed:false,
+                    updatedAt:new Date().toISOString(),localRevision:prev.localRevision+1,syncStatus:'pending'}))
+                }}>
                 <div hidden={viewMode !== 'live'} className="w-full h-full min-w-0 min-h-0">
                   <MarkdownEditor
                     answers={answers} registerBadgeJump={registerEditorBadge}
@@ -1850,6 +1923,8 @@ export function App() {
                   />
                 </div>
               )}
+              </TiptapEditor>
+              </Suspense>
             </div>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-4 text-[var(--text-muted)]">
@@ -1877,9 +1952,11 @@ export function App() {
               isOpen={outlineOpen}
               noteId={activeNote.id}
               content={activeNote.content}
+              badges={currentIndex?.badges}
               onSelectBadge={m => {
-                if (viewMode !== 'preview') editorBadgeJump.current?.(m)
-                if (viewMode === 'preview') previewBadgeJump.current?.(m)
+                if(bridge.current)bridge.current.jump(m.from)
+                else if (viewMode !== 'preview') editorBadgeJump.current?.(m)
+                else if (viewMode === 'preview') previewBadgeJump.current?.(m)
                 if (window.innerWidth < 1024) setOutlineOpen(false)
               }}
               headings={outlineHeadings}
@@ -1892,7 +1969,8 @@ export function App() {
         <StatusBar
           note={activeNote}
           isOnline={isOnline}
-          isSavingLocally={isSavingLocally}
+          documentStats={currentIndex?.stats}
+          isSavingLocally={isSavingLocally||pendingEditor}
           localSaveError={localSaveError}
           isUploadingImage={isUploadingImage}
           syncSummary={syncSummary}

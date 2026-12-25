@@ -56,7 +56,14 @@ export interface RemoteNoteRow {
   updated_at: string
 }
 
-export interface LocalImageRecord {
+export interface ImageDimensions {
+  width?: number
+  height?: number
+  naturalWidth?: number
+  naturalHeight?: number
+}
+
+export interface LocalImageRecord extends ImageDimensions {
   id: string
   blob: Blob
   mimeType: string
@@ -65,7 +72,7 @@ export interface LocalImageRecord {
   uploadedPath?: string
 }
 
-export interface CachedImageRecord {
+export interface CachedImageRecord extends ImageDimensions {
   path: string
   blob: Blob
   mimeType: string

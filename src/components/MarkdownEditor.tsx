@@ -187,10 +187,15 @@ export function MarkdownEditor({
   const [ready,setReady] = useState('')
   const bridge = useRef<MenuBridge>({})
   const [focused,setFocused] = useState(false)
-  const [mobile,setMobile] = useState(false)
+  const [phone,setMobile] = useState(false)
+  const [touch,setTouch] = useState(()=>isTouchOrPenInput() || !!window.matchMedia?.('(pointer: coarse)').matches)
+  const mobile = phone || touch
+  const [cursor,setCursor] = useState<number>()
+  const showBadge = useRef<((pos:number)=>void)|null>(null)
+  const gloss = touch && cursor!==undefined ? matches.find(m=>m.badge.mode==='gloss'&&m.innerFrom<=cursor&&cursor<=m.innerTo) : undefined
   const restoreFocus = useRef(false)
   useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 639px), (pointer: coarse)')
+    const media = window.matchMedia?.('(max-width: 639px)')
     const update = () => setMobile(media?.matches ?? window.innerWidth < 640)
     update()
     media?.addEventListener?.('change',update)
@@ -288,6 +293,11 @@ export function MarkdownEditor({
       from !== to && ((m.innerFrom === from && m.innerTo === to) || (m.from === from && m.to === to)))
     setModal({ match: existing, state, mode })
   }, [restorePreservedSelection])
+  const hadModal = useRef(false)
+  useEffect(() => {
+    if (hadModal.current && !modal && !readOnly) viewRef.current?.focus()
+    hadModal.current = !!modal
+  }, [modal, readOnly])
   function applyBadge(action: Parameters<typeof computeBadgeChange>[1]) {
     const view = viewRef.current
     if (!view) return
@@ -298,7 +308,6 @@ export function MarkdownEditor({
     setModal(undefined)
     if (!spec) setWarning(true)
     else view.dispatch({ ...spec, scrollIntoView: true, userEvent: 'input.badge' })
-    view.focus()
   }
   useEffect(() => {
     registerBadgeJump?.(m => {
@@ -340,6 +349,7 @@ export function MarkdownEditor({
     const handlePointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.pointerType === 'mouse') {
         lastPointerTypeRef.current = e.pointerType
+        if (e.pointerType !== 'mouse') setTouch(true)
       }
       if (!(e.target instanceof Element && e.target.closest('.ink-tools'))) {
         clearToolbarReleaseTimer()
@@ -596,6 +606,7 @@ export function MarkdownEditor({
             if (update.focusChanged && !update.view.hasFocus && !protectedToolbar) {
               preservedSelRef.current = null
             }
+            setCursor(update.state.selection.main.empty ? update.state.selection.main.head : undefined)
             setFocused(update.view.hasFocus)
             bridge.current.update?.(update)
             syncSelectionUi(update.view)
@@ -803,7 +814,7 @@ export function MarkdownEditor({
         }
       }}
     >
-      <BadgeLayer host={editorHostRef} matches={matches} noteId={noteId} answers={answers}
+      <BadgeLayer touch={touch} showBadge={showBadge} host={editorHostRef} matches={matches} noteId={noteId} answers={answers}
         onEdit={readOnly ? undefined : openBadge}
         onDelete={readOnly ? undefined : m => applyBadge({ type: 'delete', from: m.from })} />
       {warning && <div role="status" className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[var(--bg-surface)] p-3 shadow-lg text-sm">
@@ -813,7 +824,7 @@ export function MarkdownEditor({
         initial={modal.match?.badge} defaultMode={modal.mode}
         color={modal.match ? (modal.match.explicitColor ? modal.match.color : undefined)
           : getActiveHighlightColor(modal.state) ?? undefined}
-        onClose={() => { setModal(undefined); viewRef.current?.focus() }}
+        onClose={() => setModal(undefined)}
         onDelete={modal.match && (() => applyBadge({ type: 'delete', from: modal.match!.from }))}
         onSave={(badge, color) => applyBadge(modal.match
           ? { type: 'edit', from: modal.match.from, badge, color: color ?? null }
@@ -822,7 +833,7 @@ export function MarkdownEditor({
         mobile={mobile} format={applyFormat} badge={mode=>openBadge(undefined,mode)}
         image={file=>handleImageFiles([file])}/>}
       {!readOnly && (mobile ? focused : selectionBubble) && <EditorToolbar
-        mobile={mobile}
+        mobile={mobile} tablet={touch&&!phone} hasGloss={!!gloss}
         top={selectionBubble?.top ?? 0}
         left={(selectionBubble?.left ?? BUBBLE_HALF_WIDTH) - BUBBLE_HALF_WIDTH}
         placement={selectionBubble?.placement}
@@ -831,7 +842,7 @@ export function MarkdownEditor({
         onInteractStart={handleToolbarInteractStart}
         onInteractEnd={handleToolbarInteractEnd}
         onMenuOpenChange={handleToolbarMenuOpenChange}
-        onBadge={()=>openBadge()} onInsert={()=>bridge.current.insert?.()}
+        onBadge={()=>gloss ? showBadge.current?.(gloss.from) : openBadge()} onInsert={()=>bridge.current.insert?.()}
         onUndo={()=>{if(viewRef.current) undo(viewRef.current)}}
         activeHighlightColor={activeHighlightColor} lastHighlightColor={lastHighlightColor}
         onFormat={applyFormat} onHighlight={applyHighlight} onPickImage={file=>handleImageFiles([file])}

@@ -4,6 +4,7 @@ import { countWords } from '../lib/markdown'
 import type { Note, SyncStatusSummary } from '../types/note'
 
 interface StatusBarProps {
+  documentStats?: ReturnType<typeof countWords>
   note: Note | null
   isOnline: boolean
   isSavingLocally: boolean
@@ -13,6 +14,7 @@ interface StatusBarProps {
 }
 
 export function StatusBar({
+  documentStats,
   note,
   isOnline,
   isSavingLocally,
@@ -20,7 +22,7 @@ export function StatusBar({
   isUploadingImage,
   syncSummary,
 }: StatusBarProps) {
-  const stats = useMemo(() => countWords(note?.content || ''), [note?.content])
+  const stats = useMemo(() => documentStats??countWords(note?.content || ''), [note?.content,documentStats])
 
   return (
     <footer className="min-h-7 shrink-0 px-3 sm:px-4 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--bg-app)] text-[11px] text-[var(--text-muted)] flex items-center justify-between gap-2 sm:gap-3 select-none">

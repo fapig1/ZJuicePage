@@ -1,0 +1,547 @@
+import { ScrollTools } from './ScrollTools'
+import { BlockTools, jumpEnd } from './BlockTools'
+import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
+import { Editor, Extension, type JSONContent } from '@tiptap/core'
+import { Plugin } from '@tiptap/pm/state'
+import {
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type MutableRefObject,
+} from 'react'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Note, ImageDimensions } from '../types/note'
+import { flashBadge } from '../lib/badges'
+import { folioExtensions, safeLink, type FigureAttrs } from '../lib/tiptap/extensions'
+import { chapterExtension, reveal } from '../lib/tiptap/chapters'
+import { createMedia, replaceFigure, type LightboxImage } from '../lib/tiptap/mediaViews'
+import {
+  fallbackReason,
+  markdownToTiptap,
+  parsePastedMarkdown,
+  tiptapToMarkdown,
+  UnsafeMarkdownError,
+} from '../lib/tiptap/markdownCodec'
+import { indexDocument, type DocumentIndex, type EditorBridge } from '../lib/tiptap/documentIndex'
+import { TagBar } from './TagBar'
+import { TiptapTools, type Field } from './TiptapTools'
+import './tiptap.css'
+
+interface Props {
+  note: Note
+  readOnly: boolean
+  supabase: SupabaseClient | null
+  isOnline: boolean
+  allTags: string[]
+  onAddTag: (s: string) => void
+  onRemoveTag: (s: string) => void
+  onTitleChange: (s: string) => void
+  onContentChange: (s: string) => void
+  onDirty: () => void
+  onIndex: (value?: DocumentIndex) => void
+  upload: (
+    file: File,
+    insert: (token: string, dimensions: ImageDimensions) => void,
+  ) => Promise<void>
+  bridge: MutableRefObject<EditorBridge | null>
+  children: ReactNode
+}
+
+// Bound the cache to the two most recent notes and require an exact source match.
+const recent = new Map<string, JSONContent>()
+function initialDocument(note: Note) {
+  const key = note.ownerId + ':' + note.id
+  const cached = recent.get(key)
+  const doc =
+    cached?.attrs?.source?.markdown === note.content ? cached : markdownToTiptap(note.content)
+  recent.delete(key)
+  recent.set(key, doc)
+  if (recent.size > 2) recent.delete(recent.keys().next().value!)
+  return doc
+}
+
+// The parent echoes our saved Markdown. Only an external revision starts a new session.
+export default function TiptapEditor(props: Props) {
+  const [initial, setInitial] = useState(() => initialDocument(props.note))
+  const source = useRef(props.note.content)
+  const [conflict, setConflict] = useState(false)
+  const [legacy, setLegacy] = useState(false)
+  const fallback = legacy || !!fallbackReason(initial)
+  useLayoutEffect(() => {
+    if (fallback || source.current === props.note.content) return
+    if (props.bridge.current?.dirty()) {
+      setConflict(true)
+      return
+    }
+    source.current = props.note.content
+    setInitial(initialDocument(props.note))
+  }, [props.note.content, fallback])
+  useLayoutEffect(() => {
+    if (fallback) props.onIndex()
+  }, [fallback])
+  if (fallback)
+    return (
+      <div className="relative flex w-full min-h-0">
+        <span
+          className="absolute right-4 top-1 z-10 text-[11px] text-[var(--text-muted)]"
+          title={fallbackReason(initial)}
+        >
+          兼容模式
+        </span>
+        {props.children}
+      </div>
+    )
+  return (
+    <Session
+      {...props}
+      initial={initial}
+      conflict={conflict}
+      recover={() => setLegacy(true)}
+      onContentChange={(value) => {
+        source.current = value
+        props.onContentChange(value)
+      }}
+    />
+  )
+}
+
+function Session(props: Props & { initial: JSONContent; conflict: boolean; recover: () => void }) {
+  const { note, initial, readOnly, bridge } = props
+  const latest = useRef(props)
+  latest.current = props
+  const root = useRef<HTMLDivElement>(null),
+    host = useRef<HTMLDivElement>(null)
+  const [editor, setEditor] = useState<Editor>()
+  const [badges, setBadges] = useState<DocumentIndex['badges']>([])
+  const [field, setField] = useState<Field>()
+  const [lightbox, setLightbox] = useState<LightboxImage>()
+  const [failed, setFailed] = useState(false)
+  const media = useRef<ReturnType<typeof createMedia> | null>(null)
+  const insert = useRef<(file: File, pos?: number) => void>(() => {})
+  const draftKey = 'folio:unsaved:' + note.ownerId + ':' + note.id
+  const [backup, setBackup] = useState(() => {
+    try {
+      return localStorage.getItem(draftKey)
+    } catch {
+      return null
+    }
+  })
+  const preserved = useRef(backup)
+  function download(json: string) {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+    a.download = note.id + '-private-draft.json'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  useLayoutEffect(() => {
+    let dirty = false,
+      disposed = false,
+      timer = 0,
+      maximum = 0,
+      indexTimer = 0
+    let previous = note.content
+    const scroller = root.current!
+    function upload(file: File, done: (attrs: FigureAttrs) => void) {
+      void latest.current.upload(file, (token, d) => {
+        if (disposed || !e.isEditable) return
+        const src = /\]\((.+)\)$/.exec(token)?.[1]
+        if (src) done({ src, alt: '图片', naturalWidth: d.width, naturalHeight: d.height })
+      })
+    }
+    const manager = createMedia(scroller, () => ({
+      supabase: latest.current.supabase,
+      isOnline: latest.current.isOnline,
+      lightbox: setLightbox,
+      upload,
+      math: (value, block, pos) => setField({ kind: block ? 'mathblock' : 'math', value, pos }),
+    }))
+    media.current = manager
+    function flush() {
+      if (!dirty) return true
+      clearTimeout(timer)
+      clearTimeout(maximum)
+      maximum = 0
+      try {
+        if (
+          latest.current.conflict ||
+          (latest.current.note.content !== previous && latest.current.note.content !== note.content)
+        )
+          throw new UnsafeMarkdownError('Concurrent revision')
+        const md = tiptapToMarkdown(e.getJSON(), (parsed) =>
+          recent.set(note.ownerId + ':' + note.id, parsed),
+        )
+        dirty = false
+        previous = md
+        latest.current.onContentChange(md)
+        setFailed(false)
+        try {
+          if (!preserved.current) localStorage.removeItem(draftKey)
+        } catch {
+          /* storage unavailable */
+        }
+        return true
+      } catch {
+        try {
+          if (!preserved.current) localStorage.setItem(draftKey, JSON.stringify(e.getJSON()))
+        } catch {
+          /* keep in memory */
+        }
+        setFailed(true)
+        return false
+      }
+    }
+    function index() {
+      indexTimer = 0
+      if (disposed) return
+      const value = indexDocument(e, note.id)
+      setBadges(value.badges)
+      latest.current.onIndex(value)
+    }
+    const readonlyGuard = Extension.create({
+      name: 'folioReadOnly',
+      addProseMirrorPlugins() {
+        return [
+          new Plugin({
+            filterTransaction: (tr) =>
+              !tr.docChanged ||
+              !latest.current.readOnly ||
+              !!tr.getMeta('upload') ||
+              (!latest.current.note.isDeleted &&
+                tr.getMeta('folioReadOnlyAnnotation') === true &&
+                tr.steps.every(
+                  (step) =>
+                    (step instanceof AddMarkStep || step instanceof RemoveMarkStep) &&
+                    ['bold', 'mildlinerHighlight', 'glossBadge'].includes(step.mark.type.name),
+                )),
+          }),
+        ]
+      },
+    })
+    let pastePlain = false
+    const e: Editor = new Editor({
+      element: host.current!,
+      editable: !readOnly,
+      content: initial,
+      extensions: [
+        ...folioExtensions(manager.views),
+        chapterExtension('folio:fold:' + note.ownerId + ':' + note.id, manager.refresh),
+        readonlyGuard,
+      ],
+      editorProps: {
+        attributes: {
+          class: 'markdown-prose font-writing',
+          'aria-label': '笔记正文',
+          spellcheck: 'false',
+        },
+        handleKeyDown(_view, event) {
+          pastePlain =
+            event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v'
+          return false
+        },
+        handlePaste(view, event) {
+          const literal = pastePlain
+          pastePlain = false
+          if (!e.isEditable) return true
+          const data = event.clipboardData
+          const files = Array.from(data?.files ?? []).filter((f) => f.type.startsWith('image/'))
+          if (files.length) {
+            files.forEach((file) => insert.current(file))
+            return true
+          }
+          const plain = data?.getData('text/plain')
+          if (!plain || e.isActive('codeBlock')) return false
+          function pasteText(text: string) {
+            const lines = text.replace(/\r\n?/g, '\n').split('\n')
+            if (lines.length === 1) {
+              view.dispatch(view.state.tr.insertText(text))
+              return true
+            }
+            return e.commands.insertContent(
+              lines.map((line) => ({
+                type: 'paragraph',
+                content: line ? [{ type: 'text', text: line }] : [],
+              })),
+            )
+          }
+          if (literal) return pasteText(plain)
+          if (!view.state.selection.empty && /^https?:\/\//i.test(plain) && safeLink(plain))
+            return e.commands.setLink({ href: plain })
+          if (data?.getData('text/html') && !/data-mode/i.test(plain)) return false
+          if (
+            !/(?:^|\n)(?:#{1,6} |[-*+] |\d+\. |> |\x60{3}|~~~|\||\$\$)|\*\*|~~|\$[^$\n]+\$|==|<mark\b|\]\(/.test(
+              plain,
+            )
+          )
+            return false
+          let original = ''
+          if (/data-mode/i.test(plain)) {
+            try {
+              original = tiptapToMarkdown(e.getJSON())
+            } catch {
+              setFailed(true)
+              return true
+            }
+          }
+          const parsed = parsePastedMarkdown(plain, original)
+          if (fallbackReason(parsed)) {
+            return pasteText(plain)
+          }
+          const nodes = parsed.content!
+          if (nodes.length === 1 && nodes[0].type === 'paragraph')
+            return e.commands.insertContent(nodes[0].content ?? [])
+          return e.commands.insertContent(nodes)
+        },
+        handleDrop(view, event) {
+          if (!e.isEditable) return true
+          const files = Array.from(event.dataTransfer?.files ?? [])
+          if (!files.length) return false
+          const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+          files.forEach((f) => insert.current(f, pos))
+          return true
+        },
+        handleClick(view, pos, event) {
+          const link = (event.target as Element).closest('a')
+          if (!link) return false
+          event.preventDefault()
+          const href = link.getAttribute('href') ?? ''
+          if (!safeLink(href)) return true
+          if (!view.editable || event.metaKey || event.ctrlKey)
+            window.open(href, '_blank', 'noopener,noreferrer')
+          else {
+            e.commands.setTextSelection(pos)
+            e.commands.extendMarkRange('link')
+            const range = e.state.selection
+            e.commands.setTextSelection(pos)
+            setField({
+              kind: 'link',
+              value: href,
+              selection: range,
+              anchor: link,
+              label: e.state.doc.textBetween(range.from, range.to),
+            })
+          }
+          return true
+        },
+      },
+      onUpdate({ transaction }) {
+        if (disposed) return
+        if (!dirty) {
+          dirty = true
+          latest.current.onDirty()
+        }
+        clearTimeout(timer)
+        timer = window.setTimeout(flush, 850)
+        if (!maximum) maximum = window.setTimeout(flush, 4500)
+        if (transaction.getMeta('folioBadgeChange')) {
+          clearTimeout(indexTimer)
+          index()
+        } else if (!indexTimer) indexTimer = window.setTimeout(index, 350)
+      },
+    })
+    insert.current = (file, pos) => {
+      if (!e.isEditable) return
+      let anchor = pos ?? e.state.selection.from
+      const map = ({ transaction }: { transaction: typeof e.state.tr }) => {
+        anchor = transaction.mapping.map(anchor)
+      }
+      e.on('transaction', map)
+      void latest.current
+        .upload(file, (token, d) => {
+          if (disposed || !e.isEditable) return
+          const src = /\]\((.+)\)$/.exec(token)?.[1]
+          if (src)
+            e.commands.insertContentAt(anchor, {
+              type: 'figureImage',
+              attrs: { src, alt: '图片', naturalWidth: d.width, naturalHeight: d.height },
+            })
+        })
+        .finally(() => e.off('transaction', map))
+    }
+    bridge.current = {
+      id: note.id,
+      flush,
+      dirty: () => dirty,
+      replace: (a, b) => {
+        replaceFigure(e, a, b)
+        if (!flush()) throw new UnsafeMarkdownError('Upload conflict')
+      },
+      jump: (pos) => {
+        if (pos > e.state.doc.content.size) return
+        reveal(e.view, pos)
+        requestAnimationFrame(() => {
+          if (disposed) return
+          const target =
+            Array.from(host.current?.querySelectorAll<HTMLElement>('[data-badge-from]') ?? []).find(
+              (el) => e.view.posAtDOM(el, 0) === pos,
+            ) ?? e.view.nodeDOM(pos)
+          if (target instanceof HTMLElement) {
+            target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+            flashBadge(target)
+          }
+        })
+      },
+    }
+    index()
+    setEditor(e)
+    return () => {
+      if (dirty) flush()
+      disposed = true
+      clearTimeout(indexTimer)
+      clearTimeout(timer)
+      clearTimeout(maximum)
+      bridge.current = null
+      e.destroy()
+      manager.destroy()
+      media.current = null
+    }
+  }, [initial])
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    editor.view.dom.querySelectorAll<HTMLInputElement>('input[type=checkbox]').forEach((box) => {
+      box.disabled = readOnly
+    })
+    if (editor.isEditable === !readOnly) return
+    const top = root.current!.scrollTop
+    editor.setEditable(!readOnly, false)
+    media.current?.refresh(editor.view)
+    root.current!.scrollTop = top
+  }, [editor, readOnly])
+  useEffect(() => {
+    if (props.isOnline) media.current?.retry()
+  }, [props.isOnline, props.supabase])
+  return (
+    <div
+      className={
+        'folio-scroll flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 ' +
+        (readOnly ? 'folio-reading' : '')
+      }
+      ref={root}
+      onClick={(ev) => {
+        if (readOnly || !editor || editor.isDestroyed) return
+        const last = editor.view.dom.lastElementChild
+        if (
+          last &&
+          ev.clientY > last.getBoundingClientRect().bottom &&
+          [editor.view.dom, host.current, host.current?.parentElement, root.current].includes(
+            ev.target as HTMLElement,
+          )
+        )
+          jumpEnd(editor)
+      }}
+    >
+      <div className="mx-auto max-w-[var(--editor-content-max-width,760px)] min-h-full">
+        <input
+          aria-label="笔记标题"
+          className="w-full bg-transparent outline-none text-2xl sm:text-3xl font-bold tracking-tight mb-2 font-writing text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+          value={note.title}
+          readOnly={readOnly}
+          placeholder="无标题笔记"
+          onChange={(ev) => props.onTitleChange(ev.target.value)}
+        />
+        <div className="folio-tags">
+          <TagBar
+            tags={note.tags}
+            allTags={props.allTags}
+            readOnly={readOnly}
+            onAddTag={props.onAddTag}
+            onRemoveTag={props.onRemoveTag}
+          />
+        </div>
+        <ScrollTools
+          root={root}
+          reading={readOnly}
+          jump={() => {
+            if (editor && !readOnly) jumpEnd(editor)
+          }}
+        />
+        {editor && !editor.isDestroyed && !readOnly && <BlockTools e={editor} />}
+        <div ref={host} className="folio-host" />
+        {editor && !editor.isDestroyed && (
+          <TiptapTools
+            editor={editor}
+            host={host}
+            id={note.id}
+            readOnly={readOnly}
+            archived={!!note.isDeleted}
+            badges={badges}
+            image={(file) => insert.current(file)}
+            field={field}
+            setField={setField}
+          />
+        )}
+      </div>
+      {lightbox && <Lightbox image={lightbox} close={() => setLightbox(undefined)} />}
+      {backup && !failed && !props.conflict && (
+        <div className="folio-alert" role="alert">
+          上次有未能写回的草稿。
+          <button onClick={() => download(backup)}>下载私密草稿</button>
+          <button
+            onClick={() => {
+              if (confirm('删除上次未写回的本地草稿？')) {
+                localStorage.removeItem(draftKey)
+                preserved.current = null
+                setBackup(null)
+              }
+            }}
+          >
+            删除草稿
+          </button>
+        </div>
+      )}
+      {(failed || props.conflict) && editor && (
+        <div className="folio-alert" role="alert">
+          无法安全写回，原文未覆盖。
+          <button onClick={() => download(JSON.stringify(editor.getJSON()))}>下载私密草稿</button>
+          <button
+            onClick={() => {
+              if (confirm('请先下载草稿。打开兼容模式后将显示上次保存的原文，继续吗？'))
+                props.recover()
+            }}
+          >
+            兼容模式
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Lightbox({ image, close }: { image: LightboxImage; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [zoom, setZoom] = useState(false)
+  useLayoutEffect(() => {
+    const before = document.activeElement
+    const dialog = ref.current!
+    dialog.showModal?.()
+    return () => {
+      dialog.close?.()
+      if (before instanceof HTMLElement) before.focus({ preventScroll: true })
+    }
+  }, [])
+  useEffect(() => () => image.release(), [image])
+  return (
+    <dialog
+      ref={ref}
+      className="folio-lightbox"
+      aria-label="图片预览"
+      onCancel={close}
+      onClick={(ev) => {
+        if (ev.target === ref.current) close()
+      }}
+    >
+      <button aria-label="关闭预览" onClick={close}>
+        ×
+      </button>
+      <img
+        alt={image.alt}
+        src={image.url}
+        onClick={() => setZoom(!zoom)}
+        className={zoom ? 'zoom' : ''}
+      />
+      {image.caption && <p>{image.caption}</p>}
+    </dialog>
+  )
+}

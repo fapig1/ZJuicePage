@@ -50,8 +50,10 @@ it('shows a read-only draft, copies it, falls back to selection and closes', asy
   const area = host.querySelector('textarea')!
   expect(area.readOnly).toBe(true)
   expect(area.value).toBe('未同步 **草稿**')
-  const [, copy, exit] = host.querySelectorAll('button')
+  const [, download, copy, exit] = host.querySelectorAll('button')
+  expect(download.textContent).toContain('.md')
   await act(async () => copy.click())
+  expect(copy.textContent).toContain('已复制')
   expect(writeText).toHaveBeenCalledWith(area.value)
   await act(async () => copy.click())
   expect(area.selectionEnd - area.selectionStart).toBe(area.value.length)

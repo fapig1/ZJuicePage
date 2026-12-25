@@ -74,6 +74,9 @@ export function BlockMenu({ bridge, editor, mobile, format, badge, image }: Prop
       if (!view.state.selection.main.empty)
         view.dispatch({ selection: { anchor: view.state.selection.main.head } })
       badge(id)
+    } else if (id === 'callout' || id === 'warning' || id === 'caution') {
+      const type = id === 'callout' ? 'TIP' : id.toUpperCase()
+      view.dispatch(view.state.replaceSelection('> [!' + type + ']\n> '))
     } else format(id)
   }
 
@@ -193,7 +196,8 @@ export function BlockMenu({ bridge, editor, mobile, format, badge, image }: Prop
             const view = editor.current
             if (!view) return
             const pos = view.posAtCoords({ x: plus.left + 34, y: plus.top + 5 })
-            if (pos != null) view.dispatch({ selection: { anchor: view.state.doc.lineAt(pos).from } })
+            if (pos != null)
+              view.dispatch({ selection: { anchor: view.state.doc.lineAt(pos).from } })
             view.focus()
             open()
           }}
@@ -216,6 +220,29 @@ export function BlockMenu({ bridge, editor, mobile, format, badge, image }: Prop
         >
           {choices.map(([id, name, keys], i) => (
             <button key={id} role="option" aria-selected={i === index} onClick={() => choose(id)}>
+              <span className="block-sign" aria-hidden>
+                {
+                  {
+                    h1: 'H1',
+                    h2: 'H2',
+                    h3: 'H3',
+                    quote: '❞',
+                    callout: '✧',
+                    warning: '△',
+                    caution: '!',
+                    task: '☑',
+                    bullet: '•',
+                    ordered: '1.',
+                    codeblock: '</>',
+                    mathblock: 'Σ',
+                    image: '▧',
+                    table: '⊞',
+                    rule: '—',
+                    note: '♡',
+                    answer: '?',
+                  }[id]
+                }
+              </span>
               {name}
               <small>/{id.startsWith('h') ? id : keys.split(' ')[1]}</small>
             </button>

@@ -1,5 +1,5 @@
+import {ScrollTools} from './ScrollTools'
 import { BadgeLayer, usePreviewBadges } from './BadgeLayer'
-import { staticBadges } from '../lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   AlertCircle,
@@ -46,6 +46,7 @@ export function SharedNoteView({
   onForkNote,
 }: SharedNoteViewProps) {
   const [loading, setLoading] = useState(true)
+  const scrollRoot=useRef<HTMLDivElement>(null)
   const [snapshot, setSnapshot] = useState<SharedNoteSnapshot | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [needsCloudConfig, setNeedsCloudConfig] = useState(false)
@@ -123,8 +124,8 @@ export function SharedNoteView({
   }, [target, supabase, isOnline])
 
   const articleRef = useRef<HTMLElement>(null)
-  const content = useMemo(() => staticBadges(snapshot?.content ?? '', { keepGloss: true }), [snapshot])
-  const renderedHtml = useMemo(() => renderMarkdown(content, { interactiveCheckboxes: false }), [content])
+  const content = snapshot?.content ?? ''
+  const renderedHtml = useMemo(() => renderMarkdown(content, { interactiveCheckboxes: false, omitBadgeBodies: true }), [content])
   const { matches, articleHtml } = usePreviewBadges(articleRef, content, renderedHtml)
 
   const handleForkClick = async () => {
@@ -138,7 +139,7 @@ export function SharedNoteView({
   }
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden">
+    <div className="app-height w-full flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden">
       {/* Standalone top bar */}
       <header className="shrink-0 z-20 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass)] backdrop-blur-md border-b border-[var(--border-subtle)]">
         <div className="max-w-5xl mx-auto h-13 px-3 sm:px-6 flex items-center justify-between gap-2">
@@ -204,7 +205,7 @@ export function SharedNoteView({
       </header>
 
       {/* Main scroll area */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+      <div ref={scrollRoot} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">{snapshot&&<ScrollTools root={scrollRoot} reading/>}
         <div className="max-w-[var(--editor-content-max-width,760px)] mx-auto space-y-5 pb-16">
           {loading ? (
             <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[var(--text-muted)]">
@@ -311,7 +312,7 @@ export function SharedNoteView({
                   ref={articleRef}
                   dangerouslySetInnerHTML={articleHtml}
                 />
-                <BadgeLayer host={articleRef} matches={matches} />
+                <BadgeLayer reading host={articleRef} matches={matches} />
               </div>
             </>
           ) : null}

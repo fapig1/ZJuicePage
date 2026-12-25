@@ -215,7 +215,7 @@ export function ScratchpadWidget({
       role="dialog"
       aria-label="灵感便签"
       data-state={phase}
-      className={`fixed bottom-10 inset-x-3 sm:inset-x-auto sm:bottom-11 ${rightClass} sm:w-80 md:w-96 max-h-[65dvh] z-40 flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl origin-bottom sm:origin-bottom-right ${
+      className={`fixed bottom-10 inset-x-3 sm:inset-x-auto sm:bottom-11 ${rightClass} sm:w-80 md:w-96 max-view-65 z-40 flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl origin-bottom sm:origin-bottom-right ${
         phase === 'closing' ? 'ink-popover-down-out pointer-events-none' : 'ink-popover-up-in'
       }`}
     >

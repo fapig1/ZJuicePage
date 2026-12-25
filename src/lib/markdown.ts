@@ -1,3 +1,5 @@
+import { callouts, calloutPrefix, type Callout } from './callouts'
+import { privateImagePattern, figureLayout } from './imageMarkdown'
 import DOMPurify from 'dompurify'
 import { Marked, Renderer, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import type { HeadingItem } from '../types/note'
@@ -19,6 +21,70 @@ import {
   renderKatexHtml,
   scanInlineMathAt,
 } from './math'
+
+export const emphasisTokenizer: NonNullable<import('marked').MarkedExtension['tokenizer']> = {
+  emStrong(src: string, maskedSrc: string, prevChar = '') {
+    if (!src || src.charCodeAt(0) !== 42 /* * */) {
+      return false
+    }
+
+    let effectivePrev = prevChar
+    if (
+      effectivePrev.length === 1 &&
+      effectivePrev.charCodeAt(0) >= 0xdc00 &&
+      effectivePrev.charCodeAt(0) <= 0xdfff
+    ) {
+      const posInMasked = maskedSrc.length - src.length
+      effectivePrev = codePointBefore(maskedSrc, posInMasked) || effectivePrev
+    }
+
+    const result = scanAsteriskEmphasisFromStart(src, effectivePrev)
+    if (!result) return false
+
+    if (!result.match) {
+      const raw = src.slice(0, result.unmatchedPrefix)
+      return {
+        type: 'text',
+        raw,
+        text: raw,
+      } as unknown as Tokens.Strong
+    }
+
+    const { openStart, closeEnd, size } = result.match
+    const matchRaw = src.slice(openStart, closeEnd)
+    const inner = src.slice(openStart + size, closeEnd - size)
+    const emphasisToken: Tokens.Strong | Tokens.Em =
+      size === 2
+        ? {
+            type: 'strong',
+            raw: matchRaw,
+            text: inner,
+            tokens: this.lexer.inlineTokens(inner),
+          }
+        : {
+            type: 'em',
+            raw: matchRaw,
+            text: inner,
+            tokens: this.lexer.inlineTokens(inner),
+          }
+
+    if (result.unmatchedPrefix > 0) {
+      const prefix = src.slice(0, result.unmatchedPrefix)
+      const fullRaw = src.slice(0, closeEnd)
+      return {
+        type: 'text',
+        raw: fullRaw,
+        text: `${prefix}${inner}`,
+        tokens: [
+          { type: 'text', raw: prefix, text: prefix },
+          emphasisToken,
+        ],
+      } as unknown as Tokens.Strong
+    }
+
+    return emphasisToken
+  },
+}
 
 const ALLOWED_URI_REGEXP =
   /^(?:(?:https?|mailto|tel|blob):|data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,|\/(?!\/)|#)/i
@@ -104,6 +170,7 @@ function createMathNonce(): string {
 
 export interface RenderMarkdownOptions {
   interactiveCheckboxes?: boolean
+  omitBadgeBodies?: boolean
   badgeBody?: boolean
 }
 
@@ -212,75 +279,20 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   const markedInstance = new Marked({ gfm: true, breaks: true })
   markedInstance.use({
     extensions: [mathBlockExtension, mathInlineExtension, highlightExtension],
-    tokenizer: {
-      emStrong(src: string, maskedSrc: string, prevChar = '') {
-        if (!src || src.charCodeAt(0) !== 42 /* * */) {
-          return false
-        }
-
-        let effectivePrev = prevChar
-        if (
-          effectivePrev.length === 1 &&
-          effectivePrev.charCodeAt(0) >= 0xdc00 &&
-          effectivePrev.charCodeAt(0) <= 0xdfff
-        ) {
-          const posInMasked = maskedSrc.length - src.length
-          effectivePrev = codePointBefore(maskedSrc, posInMasked) || effectivePrev
-        }
-
-        const result = scanAsteriskEmphasisFromStart(src, effectivePrev)
-        if (!result) return false
-
-        if (!result.match) {
-          const raw = src.slice(0, result.unmatchedPrefix)
-          return {
-            type: 'text',
-            raw,
-            text: raw,
-          } as unknown as Tokens.Strong
-        }
-
-        const { openStart, closeEnd, size } = result.match
-        const matchRaw = src.slice(openStart, closeEnd)
-        const inner = src.slice(openStart + size, closeEnd - size)
-        const emphasisToken: Tokens.Strong | Tokens.Em =
-          size === 2
-            ? {
-                type: 'strong',
-                raw: matchRaw,
-                text: inner,
-                tokens: this.lexer.inlineTokens(inner),
-              }
-            : {
-                type: 'em',
-                raw: matchRaw,
-                text: inner,
-                tokens: this.lexer.inlineTokens(inner),
-              }
-
-        if (result.unmatchedPrefix > 0) {
-          const prefix = src.slice(0, result.unmatchedPrefix)
-          const fullRaw = src.slice(0, closeEnd)
-          return {
-            type: 'text',
-            raw: fullRaw,
-            text: `${prefix}${inner}`,
-            tokens: [
-              { type: 'text', raw: prefix, text: prefix },
-              emphasisToken,
-            ],
-          } as unknown as Tokens.Strong
-        }
-
-        return emphasisToken
-      },
-    },
+    tokenizer: emphasisTokenizer,
   })
 
   const renderer = new Renderer()
   const defaultCode = renderer.code.bind(renderer)
   const renderTable = renderer.table.bind(renderer)
 
+  const quote=renderer.blockquote.bind(renderer)
+  renderer.blockquote=function(token){
+    const match=calloutPrefix.exec(token.text)
+    if(!match)return quote(token)
+    const type=match[1].toUpperCase() as Callout
+    return '<blockquote class="callout callout-'+type+'"><strong class="callout-label">'+callouts[type]+'</strong>'+this.parser.parse(markedInstance.lexer(token.text.slice(match[0].length)))+'</blockquote>'
+  }
   renderer.code = function (token) {
     const language = normalizeCodeLanguage(token.lang)
     if (!language) {
@@ -309,7 +321,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
     return `<input type="checkbox"${checkedAttr} disabled="" /> `
   }
 
-  const rawHtml = markedInstance.parse(markdown || '', {
+  const rawHtml = markedInstance.parse(visibleFigureCaptions(markdown || ''), {
     async: false,
     renderer,
   }) as string
@@ -321,6 +333,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
     ADD_URI_SAFE_ATTR: ['start', 'type'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],
     FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'autofocus',
+      ...(options.omitBadgeBodies ? ['data-body'] : []),
       ...(options.badgeBody ? ['data-shape', 'data-mode', 'data-id', 'data-body'] : [])],
   })
 
@@ -605,11 +618,15 @@ function stripHighlightDelimiters(text: string): string {
 }
 
 export function extractExcerpt(content: string, maxLen = 110): string {
-  const withoutFences = stripFencedCodeBlocks(content)
-  const withoutHighlights = stripHighlightDelimiters(withoutFences)
+  const withoutFences = stripFigureLayout(stripFencedCodeBlocks(content))
+    .replace(/^<!--foliotip-empty:v1-->[ \t]*$/gm, '')
+    .replace(/^[ \t]*(?=[^\n]*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/gm, '')
+    .replace(/^\s*\|.*\|\s*$/gm, row => row.replace(/\|/g, ' '))
+  const withoutHighlights = stripHighlightDelimiters(withoutFences.replace(/<\/?mark\b[^>]*>/gi,'').replace(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gim,''))
   const withoutMathDelims = replaceMathRanges(withoutHighlights, (tex) => tex.trim())
   const plain = withoutMathDelims
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '[图片]')
+    .replace(/<br\s*\/?>/gi,' ')
+    .replace(/!\[(?:\\.|[^\]\\])*\]\([^\s)]*(?:[ \t]+"(?:\\.|[^"\\])*")?\)/g, '[图片]')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*(?:>\s?)+/gm, '')
@@ -652,7 +669,7 @@ export function extractMarkdownImageRefs(content: string): {
   const localIds = new Set<string>()
   const sbPaths = new Set<string>()
 
-  const regex = /!\[[^\]]*\]\((local-img|sb-img):\/\/([^)\s]+)(?:\s+"[^"]*")?\)/g
+  const regex = privateImagePattern()
   let match: RegExpExecArray | null
   while ((match = regex.exec(withoutFences)) !== null) {
     if (match[1] === 'local-img') {
@@ -707,4 +724,37 @@ export function extractOutlineHeadings(markdown: string): HeadingItem[] {
   }
 
   return headings
+}
+
+// Layout comments belong only to an adjacent image, never to a code sample.
+function visibleFigureCaptions(markdown: string) {
+  if (!markdown.includes('caption=title-->')) return markdown
+  let fence: FenceState | null = null
+  const lines = markdown.split(/\r?\n/)
+  return lines.map((line, i) => {
+    if (fence) {
+      if (isFenceClose(line, fence)) fence = null
+      return line
+    }
+    fence = parseFenceOpen(line)
+    if (figureLayout.exec(line.trim())?.[5] !== 'title') return line
+    const match = /^!\[(?:\\.|[^\]\\])*\]\(\S+[ \t]+"((?:\\.|[^"\\])*)"\)[ \t]*$/.exec(lines[i-1] ?? '')
+    if (!match) return line
+    // Encode as text before parsing, so a caption cannot introduce Markdown or HTML.
+    const text = match[1].replace(/\\(["\\])/g, '$1')
+    return '\n*' + Array.from(text, ch => '&#' + ch.codePointAt(0) + ';').join('') + '*\n'
+  }).join('\n')
+}
+
+export function stripFigureLayout(markdown: string) {
+  let fence: FenceState | null = null
+  const lines = markdown.split(/\r?\n/)
+  return lines.filter((line,i) => {
+    if (fence) {
+      if (isFenceClose(line, fence)) fence = null
+      return true
+    }
+    fence = parseFenceOpen(line)
+    return !(figureLayout.test(line.trim()) && /^!\[.*\]\(.*\)\s*$/.test(lines[i-1] ?? ''))
+  }).join('\n')
 }

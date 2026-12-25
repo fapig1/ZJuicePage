@@ -13,6 +13,9 @@ const dbMocks = vi.hoisted(() => ({
 vi.mock('../lib/db', () => dbMocks)
 
 import { replaceMarkdownImageRef, resolveImageUrlMap } from '../lib/images'
+import { exportAsMarkdown } from '../lib/export'
+import { stripUnresolvableImagesForLocalShare } from '../lib/share'
+import type { Note } from '../types/note'
 import { extractMarkdownImageRefs } from '../lib/markdown'
 
 describe('images and markdown image ref helpers', () => {
@@ -34,6 +37,27 @@ describe('images and markdown image ref helpers', () => {
     URL.createObjectURL = originalCreateObjectURL
     URL.revokeObjectURL = originalRevokeObjectURL
     vi.restoreAllMocks()
+  })
+
+  it('exports titled private images without leaving private paths or layout comments', async () => {
+    const content = '![图](local-img://abc "说明")\n<!--foliotip-figure:v1 width=mid align=center caption=title-->'
+    dbMocks.getLocalImage.mockResolvedValueOnce({ blob: new Blob(['png'], { type: 'image/png' }) })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    let exported!: Blob
+    URL.createObjectURL = vi.fn((value: Blob | MediaSource) => {
+      exported = value as Blob
+      return 'blob:export'
+    })
+    await exportAsMarkdown({ content, title: '' } as Note, null, false)
+    const text = await new Promise<string>(resolve => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.readAsText(exported)
+    })
+    expect(text).toContain('data:image/png;base64,')
+    expect(text).toContain('"说明"')
+    expect(text).not.toMatch(/local-img|foliotip-figure/)
+    expect(stripUnresolvableImagesForLocalShare(content).content).not.toContain('local-img')
   })
 
   it('extracts and replaces markdown image refs with optional titles', () => {

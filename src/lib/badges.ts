@@ -4,11 +4,11 @@ import { findHighlightRanges, HIGHLIGHT_PALETTE, markPrefix, uniqueBadgeId,
 import { findMathRanges } from './math'
 
 export const paths = {
-  triangle: 'M12 3 22 21H2Z',
+  triangle: 'M10.7 4.8Q12 2.5 13.3 4.8L21.1 18.5Q22.4 21 19.6 21H4.4Q1.6 21 2.9 18.5Z',
   star: 'M12 2 15 9 22 9 17 14 19 22 12 17 5 22 7 14 2 9 9 9Z',
   heart: 'M12 21 3 12C-2 5 7 0 12 7C17 0 26 5 21 12Z',
   dot: 'M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14',
-  diamond: 'M12 2 21 12 12 22 3 12Z',
+  diamond: 'M10.6 3.6Q12 2 13.4 3.6L20 10.6Q21.3 12 20 13.4L13.4 20.4Q12 22 10.6 20.4L4 13.4Q2.7 12 4 10.6Z',
   question: 'M6 8C6 1 18 1 18 8C18 12 12 11 12 15M12 20v.1',
 }
 
@@ -28,7 +28,7 @@ export function collectBadges(doc: string): BadgeMatch[] {
 }
 
 export function dedupePastedBadges(text: string, doc: string) {
-  if (!/data-shape/i.test(text)) return text
+  if (!/data-(?:shape|mode)/i.test(text)) return text
   const used = new Set(collectBadges(doc).flatMap(m => m.badge.id ? [m.badge.id] : []))
   let result = ''
   let last = 0
@@ -42,7 +42,7 @@ export function dedupePastedBadges(text: string, doc: string) {
   return result + text.slice(last)
 }
 
-// Strip the payload before sharing. Static readers still see an answer placeholder.
+// Strip the payload for offline export. Static readers still see an answer placeholder.
 export function staticBadges(text: string, { keepGloss = false, printGloss = false } = {}) {
   let result = ''
   let last = 0
@@ -87,6 +87,7 @@ export function badgeButton(badge: Badge, color: HighlightColor | undefined, fro
   path.setAttribute('stroke', 'currentColor')
   path.setAttribute('stroke-width', badge.shape === 'question' ? '3' : '1')
   path.setAttribute('stroke-linecap', 'round')
+  path.setAttribute('stroke-linejoin', 'round')
   svg.append(path)
   button.append(svg)
   return button

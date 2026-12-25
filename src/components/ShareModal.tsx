@@ -255,7 +255,7 @@ export function ShareModal({
         role="dialog"
         aria-modal="true"
         aria-label="分享笔记"
-        className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in"
+        className="w-full max-w-lg max-view-88 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in"
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
@@ -274,7 +274,9 @@ export function ShareModal({
         </div>
 
         <div className="p-4 sm:p-5 space-y-4 text-sm">
-          {/* Note title preview & independence hint */}
+          <p className="text-xs text-[var(--text-muted)]">
+            分享会包含词解、留言和答案。答案默认折叠，持有链接的人可以查看并移植全部批注。
+          </p>
           <div className="p-3.5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-medium truncate">

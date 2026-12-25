@@ -10,9 +10,46 @@ export default defineConfig(({ mode }) => {
 
   return {
     base,
+    // Keep Tailwind's base declarations without its optional modern color overrides.
+    css: { postcss: { plugins: [{
+      postcssPlugin: 'legacy-colors',
+      AtRule: { supports(rule) { if (/color-mix\(/.test(rule.params)) rule.remove() } },
+    }] } },
+    build: {
+      cssTarget: ['chrome65', 'safari12'],
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return
+            if (id.includes('/@tiptap/')) return 'tiptap'
+            if (id.includes('/prosemirror-')) return 'prosemirror'
+            if (id.includes('/@codemirror/')) return 'codemirror'
+            if (id.includes('/katex/')) return 'katex'
+            if (id.includes('/@supabase/')) return 'supabase'
+            if (/\/(react-dom|react|scheduler)\//.test(id)) return 'react'
+          },
+          onlyExplicitManualChunks: true,
+        },
+      },
+    },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'check-mobile-css',
+        enforce: 'post',
+        generateBundle(_, bundle) {
+          for (const file of Object.values(bundle)) {
+            if (file.type !== 'asset' || !file.fileName.endsWith('.css')) continue
+            const css = String(file.source)
+            for (const rule of css.split('}')) {
+              if (/color-mix\(/i.test(rule) || /\d+dvh/.test(rule) && !/100vh.*100dvh/s.test(rule)) {
+                this.error('Unsupported mobile CSS in ' + file.fileName + ': ' + rule.slice(-160))
+              }
+            }
+          }
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg'],
