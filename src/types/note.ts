@@ -10,7 +10,9 @@ export interface TypographySettings {
   lineHeight: EditorLineHeight
   contentWidth: EditorContentWidth
 }
-export type ViewMode = 'live' | 'source' | 'split' | 'preview'
+export type ViewMode = 'live' | 'preview'
+export const normalizeViewMode = (value: unknown): ViewMode => value === 'preview' ? 'preview' : 'live'
+export const toggleViewMode = (mode: ViewMode): ViewMode => mode === 'live' ? 'preview' : 'live'
 export type SidebarFilter = 'all' | 'pinned' | 'trash'
 export type SyncStatus = 'synced' | 'pending' | 'error'
 

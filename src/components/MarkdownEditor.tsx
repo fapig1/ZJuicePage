@@ -5,7 +5,9 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { Annotation, Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Bold, Eraser, ImageIcon, Italic } from 'lucide-react'
+import { ImageIcon } from 'lucide-react'
+import { undo } from '@codemirror/commands'
+import { BlockMenu, type MenuBridge } from './BlockMenu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createInkMarkdownLanguage,
@@ -19,7 +21,7 @@ import {
   computeHighlightChange,
   getActiveHighlightColor,
 } from '../lib/editorFormatting'
-import { HIGHLIGHT_PALETTE, type HighlightColor, isHighlightColor } from '../lib/highlight'
+import { type HighlightColor, isHighlightColor } from '../lib/highlight'
 import { resolveImageUrlMap } from '../lib/images'
 import { extractMarkdownImageRefs } from '../lib/markdown'
 import { EditorToolbar, type FormatAction } from './EditorToolbar'
@@ -27,8 +29,8 @@ import { TagBar } from './TagBar'
 
 const externalSyncAnnotation = Annotation.define<boolean>()
 const LAST_HIGHLIGHT_COLOR_KEY = 'inkflow_last_highlight_color'
-const BUBBLE_HALF_WIDTH = 148
-const BUBBLE_HEIGHT = 40
+const BUBBLE_HALF_WIDTH = 129
+const BUBBLE_HEIGHT = 36
 const BUBBLE_GAP = 10
 const BUBBLE_VIEWPORT_MARGIN = 8
 
@@ -79,8 +81,9 @@ function computeSelectionBubblePos(view: EditorView): SelectionBubblePos | null 
     Math.max(effectiveHalf + BUBBLE_VIEWPORT_MARGIN, vw - effectiveHalf - BUBBLE_VIEWPORT_MARGIN),
   )
 
-  const topEdge = Math.min(startCoords.top, endCoords.top)
-  const bottomEdge = Math.max(startCoords.bottom, endCoords.bottom)
+  const topEdge = Math.max(8, Math.min(startCoords.top, endCoords.top))
+  const bottomEdge = Math.min(window.innerHeight - BUBBLE_HEIGHT - BUBBLE_VIEWPORT_MARGIN - BUBBLE_GAP,
+    Math.max(startCoords.bottom, endCoords.bottom))
   const canPlaceAbove = topEdge - BUBBLE_HEIGHT - BUBBLE_GAP >= BUBBLE_VIEWPORT_MARGIN
 
   return canPlaceAbove
@@ -195,7 +198,19 @@ export function MarkdownEditor({
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const matches = useMemo(() => editorMode === 'live' ? collectBadges(content) : [], [content, editorMode])
-  const [modal, setModal] = useState<{ match?: BadgeMatch; state: EditorState }>()
+  const [modal, setModal] = useState<{ match?: BadgeMatch; state: EditorState; mode?: 'note'|'answer' }>()
+  const [ready,setReady] = useState('')
+  const bridge = useRef<MenuBridge>({})
+  const [focused,setFocused] = useState(false)
+  const [mobile,setMobile] = useState(false)
+  const restoreFocus = useRef(false)
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 639px), (pointer: coarse)')
+    const update = () => setMobile(media?.matches ?? window.innerWidth < 640)
+    update()
+    media?.addEventListener?.('change',update)
+    return () => media?.removeEventListener?.('change',update)
+  }, [])
   const [warning, setWarning] = useState(false)
   useEffect(() => { setModal(undefined); setWarning(false) }, [noteId])
   useEffect(() => {
@@ -203,13 +218,13 @@ export function MarkdownEditor({
     const timer = window.setTimeout(() => setWarning(false), 3200)
     return () => clearTimeout(timer)
   }, [warning])
-  const openBadge = useCallback((match?: BadgeMatch) => {
+  const openBadge = useCallback((match?: BadgeMatch, mode?: 'note'|'answer') => {
     const state = viewRef.current?.state
     if (!state || state.readOnly) return
     const { from, to } = state.selection.main
     const existing = match ?? collectBadges(state.doc.toString()).find(m =>
       from !== to && ((m.innerFrom === from && m.innerTo === to) || (m.from === from && m.to === to)))
-    setModal({ match: existing, state })
+    setModal({ match: existing, state, mode })
   }, [])
   function applyBadge(action: Parameters<typeof computeBadgeChange>[1]) {
     const view = viewRef.current
@@ -384,7 +399,7 @@ export function MarkdownEditor({
             },
           },
           {
-            key: 'Mod-k',
+            key: 'Mod-Shift-k',
             run: () => {
               applyFormat('link')
               return true
@@ -440,7 +455,11 @@ export function MarkdownEditor({
             onContentChangeRef.current(update.state.doc.toString())
           }
           if (update.docChanged || update.selectionSet || update.focusChanged) {
+            if (update.focusChanged && !update.view.hasFocus && document.activeElement?.closest('.ink-tools')) return
+            setFocused(update.view.hasFocus)
+            bridge.current.update?.(update)
             syncSelectionUi(update.view)
+            if (update.docChanged) setSelectionBubble(null)
           }
         }),
       ],
@@ -451,7 +470,8 @@ export function MarkdownEditor({
       parent: host,
     })
     viewRef.current = view
-
+    setFocused(false)
+    setReady(noteId)
     return () => {
       view.destroy()
       viewRef.current = null
@@ -475,6 +495,7 @@ export function MarkdownEditor({
   useEffect(() => {
     if (readOnly) {
       setSelectionBubble(null)
+      restoreFocus.current = true
     }
     const view = viewRef.current
     if (!view) return
@@ -484,6 +505,10 @@ export function MarkdownEditor({
         EditorView.editable.of(!readOnly),
       ]),
     })
+    if (!readOnly && restoreFocus.current) {
+      restoreFocus.current = false
+      view.focus()
+    }
   }, [readOnly])
 
   useEffect(() => {
@@ -631,7 +656,7 @@ export function MarkdownEditor({
         请在同一行选择完整文字或标记，避开代码和跨界选区。
       </div>}
       {modal && <BadgeEditorModal attached={modal.match ? modal.match.innerFrom !== modal.match.innerTo : !modal.state.selection.main.empty}
-        initial={modal.match?.badge}
+        initial={modal.match?.badge} defaultMode={modal.mode}
         color={modal.match ? (modal.match.explicitColor ? modal.match.color : undefined)
           : getActiveHighlightColor(modal.state) ?? undefined}
         onClose={() => { setModal(undefined); viewRef.current?.focus() }}
@@ -639,20 +664,25 @@ export function MarkdownEditor({
         onSave={(badge, color) => applyBadge(modal.match
           ? { type: 'edit', from: modal.match.from, badge, color: color ?? null }
           : { type: modal.state.selection.main.empty ? 'anchor' : 'attach', badge, color: color ?? null })} />}
-      <EditorToolbar
-        onBadge={() => openBadge()}
-        disabled={readOnly}
-        activeHighlightColor={activeHighlightColor}
-        lastHighlightColor={lastHighlightColor}
-        onFormat={applyFormat}
-        onHighlight={applyHighlight}
-        onPickImage={(file) => handleImageFiles([file])}
-      />
+      {!readOnly && ready === noteId && <BlockMenu key={noteId} editor={viewRef} bridge={bridge}
+        mobile={mobile} format={applyFormat} badge={mode=>openBadge(undefined,mode)}
+        image={file=>handleImageFiles([file])}/>}
+      {!readOnly && (mobile ? focused : selectionBubble) && <EditorToolbar
+        mobile={mobile} top={selectionBubble ? selectionBubble.top - (selectionBubble.placement==='above'?36:0) : 0}
+        left={(selectionBubble?.left ?? 129)-129}
+        dismiss={()=>setSelectionBubble(null)}
+        focusEditor={()=>viewRef.current?.focus()}
+        onBadge={()=>openBadge()} onInsert={()=>bridge.current.insert?.()}
+        onUndo={()=>{if(viewRef.current) undo(viewRef.current)}}
+        activeHighlightColor={activeHighlightColor} lastHighlightColor={lastHighlightColor}
+        onFormat={applyFormat} onHighlight={applyHighlight} onPickImage={file=>handleImageFiles([file])}
+      />}
 
       <div
         ref={scrollContainerRef}
         onScroll={(e) => {
           setSelectionBubble(null)
+          bridge.current.close?.()
           if (!onScrollRatioChange) return
           const target = e.currentTarget
           const maxScroll = target.scrollHeight - target.clientHeight
@@ -660,6 +690,7 @@ export function MarkdownEditor({
             onScrollRatioChange(target.scrollTop / maxScroll)
           }
         }}
+        style={mobile && focused && !readOnly ? {marginBottom: 'calc(40px + env(safe-area-inset-bottom))'} : undefined}
         className="flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6"
       >
         <div className="max-w-[var(--editor-content-max-width,760px)] mx-auto flex flex-col min-h-full">
@@ -700,93 +731,6 @@ export function MarkdownEditor({
           />
         </div>
       </div>
-
-      {!readOnly && selectionBubble && (
-        <div
-          style={{
-            position: 'fixed',
-            top: `${selectionBubble.top}px`,
-            left: `${selectionBubble.left}px`,
-            transform:
-              selectionBubble.placement === 'above'
-                ? 'translate(-50%, -100%)'
-                : 'translate(-50%, 0)',
-            zIndex: 50,
-          }}
-        >
-          <div
-            role="toolbar"
-            aria-label="选区快捷高亮"
-            className={`flex items-center gap-1 px-2 py-1.5 max-w-[calc(100vw-16px)] overflow-x-auto ink-no-scrollbar rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[var(--shadow-soft)] select-none ${
-              selectionBubble.placement === 'above'
-                ? 'ink-popover-up-in'
-                : 'ink-dropdown-in'
-            }`}
-          >
-            <button type="button" className="shrink-0 text-xs px-1" onMouseDown={e => e.preventDefault()}
-              onClick={() => openBadge()}>插标记</button>
-            <button
-              type="button"
-              title="加粗 (Ctrl/Cmd+B)"
-              aria-label="加粗"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyFormat('bold')}
-              className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
-            >
-              <Bold className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              title="斜体 (Ctrl/Cmd+I)"
-              aria-label="斜体"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyFormat('italic')}
-              className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
-            >
-              <Italic className="w-3.5 h-3.5" />
-            </button>
-
-            <div className="w-px h-4 bg-[var(--border-subtle)] mx-0.5 shrink-0" />
-
-            {HIGHLIGHT_PALETTE.map((item) => {
-              const isActive = activeHighlightColor === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  title={`${item.label} · ${item.hint}`}
-                  aria-label={`高亮 ${item.label}`}
-                  aria-pressed={isActive}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => applyHighlight(item.id)}
-                  style={{ backgroundColor: item.swatch }}
-                  className={`w-4 h-4 mx-0.5 rounded-full transition-transform hover:scale-110 cursor-pointer shrink-0 ${
-                    isActive
-                      ? 'ring-2 ring-offset-2 ring-[var(--text-primary)] ring-offset-[var(--bg-surface)]'
-                      : 'ring-1 ring-black/15'
-                  }`}
-                />
-              )
-            })}
-
-            {activeHighlightColor && (
-              <>
-                <div className="w-px h-4 bg-[var(--border-subtle)] mx-0.5 shrink-0" />
-                <button
-                  type="button"
-                  title="清除高亮"
-                  aria-label="清除高亮"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => applyHighlight('clear')}
-                  className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
-                >
-                  <Eraser className="w-3.5 h-3.5" />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
 
       {isDraggingOver && (
         <div className="absolute inset-3 z-20 rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[var(--bg-app)]/90 backdrop-blur-xs flex flex-col items-center justify-center gap-2 pointer-events-none ink-fade-in">

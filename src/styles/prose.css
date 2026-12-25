@@ -184,6 +184,11 @@
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+.markdown-prose li > input[type="checkbox"]:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
 .markdown-prose li > input[type="checkbox"]:checked {
   background-color: var(--accent);
   border-color: var(--accent);

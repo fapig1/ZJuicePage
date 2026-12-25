@@ -964,6 +964,38 @@ export function computeFormatChange(
   const sel = state.selection.main
   const selected = state.doc.sliceString(sel.from, sel.to)
 
+  if (action === 'h3' || action === 'paragraph' || action === 'bullet' || action === 'ordered') {
+    const line = state.doc.lineAt(sel.from)
+    const prefix = /^(?:#{1,6} |[-*+] (?:\[[ xX]\] )?|\d+[.)] |> )/.exec(line.text)?.[0] ?? ''
+    const insert = { h3: '### ', paragraph: '', bullet: '- ', ordered: '1. ' }[action]
+    const map = (pos: number) => Math.max(line.from + insert.length, pos + insert.length - prefix.length)
+    return { changes: {from:line.from,to:line.from+prefix.length,insert},
+      selection:{anchor:map(sel.anchor),head:map(sel.head)} }
+  }
+  if (action === 'rule' || action === 'table') {
+    const insert = action === 'rule' ? '\n---\n' : '\n| 列一 | 列二 |\n| --- | --- |\n| 内容 | 内容 |\n'
+    const anchor = sel.from + insert.length
+    return { changes:{from:sel.from,to:sel.to,insert},selection:{anchor,head:anchor} }
+  }
+  if (action === 'strike' || action === 'clear') {
+    if (sel.empty) return null
+    const doc = state.doc.toString()
+    let {from,to} = sel
+    if (action === 'clear' && getActiveHighlightColor(state)) return computeHighlightChange(state,'clear')
+    const wrappers = action === 'strike' ? ['~~'] : ['***','**','~~','*','__','_','`','$']
+    for (const token of wrappers) {
+      if (from >= token.length && doc.slice(from-token.length,from) === token && doc.startsWith(token,to)) {
+        from -= token.length
+        to += token.length
+        return {changes:{from,to,insert:selected},selection:{anchor:from,head:from+selected.length}}
+      }
+    }
+    const insert = action === 'strike' ? '~~'+selected+'~~' :
+      selected.replace(/<[^>]*>|(\*\*\*|\*\*|~~|__|\*|_|`|\$)(.+?)\1/g, (all,marker,body) => marker ? body : all)
+    const pad = action === 'strike' ? 2 : 0
+    return {changes:{from,to,insert},selection:{anchor:from+pad,head:from+insert.length-pad}}
+  }
+
   if (action === 'codeblock') {
     const inner = selected || '// 在此输入代码'
     const block = `\n\`\`\`ts\n${inner}\n\`\`\`\n`

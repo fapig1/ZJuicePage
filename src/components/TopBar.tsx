@@ -2,9 +2,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Code2,
-  Columns2,
-  Download,
+  FileSearch,
   Eye,
   FileCode,
   FileText,
@@ -78,6 +76,8 @@ export function TopBar({
 }: TopBarProps) {
   const [exportOpen, setExportOpen] = useState(false)
   const [folderOpen, setFolderOpen] = useState(false)
+  const [raw, setRaw] = useState(false)
+  const restore = useRef<HTMLButtonElement | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [mobileFolderExpanded, setMobileFolderExpanded] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
@@ -124,20 +124,18 @@ export function TopBar({
     id: ViewMode
     label: string
     icon: React.ReactNode
-    desktopOnly?: boolean
   }> = [
-    { id: 'live', label: '实时', icon: <Sparkles className="w-3.5 h-3.5" /> },
-    { id: 'source', label: '源码', icon: <Code2 className="w-3.5 h-3.5" /> },
-    {
-      id: 'split',
-      label: '分屏',
-      icon: <Columns2 className="w-3.5 h-3.5" />,
-      desktopOnly: true,
-    },
-    { id: 'preview', label: '阅读', icon: <Eye className="w-3.5 h-3.5" /> },
+    { id: 'live', label: '实时编辑', icon: <Sparkles size={14} /> },
+    { id: 'preview', label: '纯净阅读', icon: <Eye size={14} /> },
   ]
 
-  const mobileViewModes = viewModes.filter((m) => !m.desktopOnly)
+  const rawAction = note && <button className="flex items-center gap-2 w-full px-3 py-2 text-xs hover:bg-[var(--bg-hover)]"
+    onClick={() => {
+      restore.current = (mobileMenuOpen ? mobileMenuRef : exportRef).current?.querySelector('button') ?? null
+      closeMobileMenu()
+      setExportOpen(false)
+      setRaw(true)
+    }}><FileSearch size={15}/>查看/复制原始 Markdown</button>
 
   const handleQuickCreateAndMove = (e: React.FormEvent) => {
     e.preventDefault()
@@ -151,6 +149,10 @@ export function TopBar({
 
   return (
     <div className="shrink-0 z-20 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass)] backdrop-blur-md">
+      {raw && note && <RawMarkdown content={note.content} close={() => {
+        setRaw(false)
+        requestAnimationFrame(() => restore.current?.focus({preventScroll:true}))
+      }}/>}
       {/* Mobile Header (< md) */}
       <header className="grid md:hidden h-12 px-2 grid-cols-[1fr_auto_1fr] items-center gap-1 border-b border-[var(--border-subtle)] select-none">
         {/* Left cell: Sidebar + Quick Create */}
@@ -177,14 +179,14 @@ export function TopBar({
           </button>
         </div>
 
-        {/* Center cell: Compact 3-mode switcher */}
+        {/* Center cell: Compact switcher */}
         <div className="justify-self-center">
           <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-2xs shrink-0">
-            {mobileViewModes.map((m) => {
+            {viewModes.map((m) => {
               const active = viewMode === m.id
               return (
                 <button
-                  key={m.id}
+                  key={m.id} aria-pressed={active}
                   type="button"
                   onClick={() => onChangeViewMode(m.id)}
                   className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
@@ -242,6 +244,7 @@ export function TopBar({
 
               {mobileMenuOpen && (
                 <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-h-[75dvh] overflow-y-auto py-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
+                  {rawAction}
                   {note && !note.isDeleted && (
                     <>
                       <button
@@ -569,20 +572,20 @@ export function TopBar({
           )}
         </div>
 
-        {/* Center 4-mode View Segmented Control */}
+        {/* Center View Segmented Control */}
         <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-2xs shrink-0">
           {viewModes.map((m) => {
             const active = viewMode === m.id
             return (
               <button
-                key={m.id}
+                key={m.id} aria-pressed={active}
                 type="button"
                 onClick={() => onChangeViewMode(m.id)}
                 className={`inline-flex items-center gap-1 px-2 lg:px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
                   active
                     ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs scale-[1.01]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                } ${m.desktopOnly ? 'hidden md:inline-flex' : ''}`}
+                }`}
               >
                 <span className="hidden lg:inline-flex">{m.icon}</span>
                 <span>{m.label}</span>
@@ -665,15 +668,15 @@ export function TopBar({
               <button
                 type="button"
                 onClick={() => setExportOpen((v) => !v)}
-                title="导出笔记"
+                title="更多操作" aria-label="更多操作"
                 className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
               >
-                <Download className="w-4 h-4" />
-                <span className="hidden lg:inline">导出</span>
+                <MoreHorizontal size={16}/> 更多
               </button>
 
               {exportOpen && (
                 <div className="absolute right-0 mt-1.5 w-48 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
+                  {rawAction}
                   <button
                     type="button"
                     onClick={() => {
@@ -752,4 +755,34 @@ export function TopBar({
       )}
     </div>
   )
+}
+
+export function RawMarkdown({content, close}: {content: string; close: () => void}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const [status, setStatus] = useState('')
+  useEffect(() => { dialog.current?.showModal?.() }, [])
+  function select() {
+    area.current?.focus()
+    area.current?.select()
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(content)
+      setStatus('已复制')
+    } catch {
+      select()
+      setStatus('已全选，请手动复制')
+    }
+  }
+  return <dialog ref={dialog} aria-label="原始 Markdown" onCancel={close}
+    className="ink-raw-modal z-50 m-auto rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-5 w-[min(92vw,720px)] backdrop:bg-black/30">
+    <h2 className="font-semibold">原始 Markdown</h2>
+    <p className="text-sm my-3">原文可能含折叠答案、批注与私图引用。复制不会触发保存或发布。</p>
+    <textarea ref={area} readOnly value={content} aria-label="原文" className="w-full h-[50dvh] resize-none outline-none border border-[var(--border-subtle)] focus:border-[var(--border-strong)] focus:ring-2 focus:ring-[var(--accent-soft)] font-mono text-sm p-3 rounded-lg bg-[var(--bg-app)]"/>
+    <div className="flex justify-end items-center gap-4 mt-3 text-sm">
+      <span role="status">{status}</span><button onClick={select}>全选</button>
+      <button onClick={copy} className="text-[var(--accent)]">复制</button><button onClick={close}>关闭</button>
+    </div>
+  </dialog>
 }

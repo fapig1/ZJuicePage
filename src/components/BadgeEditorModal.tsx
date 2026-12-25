@@ -5,6 +5,7 @@ import { BadgeIcon } from './BadgeIcon'
 import { animateBadgeExit, modeNames } from './BadgePopover'
 
 interface Props {
+  defaultMode?: 'note' | 'answer'
   attached: boolean
   initial?: Badge
   color?: HighlightColor
@@ -13,13 +14,17 @@ interface Props {
   onDelete?: () => void
 }
 
-export function BadgeEditorModal({ attached, initial, color, onSave, onClose, onDelete }: Props) {
+export function BadgeEditorModal({ attached, initial, defaultMode, color, onSave, onClose, onDelete }: Props) {
   const [draft, setDraft] = useState<Badge>(initial ?? {
-    shape: 'dot', mode: attached ? 'gloss' : 'note', body: '',
+    shape: 'dot', mode: defaultMode ?? (attached ? 'gloss' : 'note'), body: '',
   })
   const [tint, setTint] = useState(color)
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { ref.current?.showModal?.() }, [])
+  useEffect(() => {
+    const dialog = ref.current
+    dialog?.showModal?.()
+    dialog?.querySelector('textarea')?.focus({ preventScroll: true })
+  }, [])
   const cancel = () => animateBadgeExit(ref.current, onClose)
   const gloss = draft.mode === 'gloss'
   const swatch = HIGHLIGHT_PALETTE.find(p => p.id === tint)?.swatch ?? 'var(--accent)'
