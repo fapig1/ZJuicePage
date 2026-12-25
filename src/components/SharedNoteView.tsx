@@ -144,7 +144,7 @@ export function SharedNoteView({
         <div className="max-w-5xl mx-auto h-13 px-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <span className="font-semibold text-sm tracking-tight text-[var(--text-primary)] shrink-0">
-              InkFlow
+              FolioTip<span className="hidden sm:inline"> · 叶笺</span>
             </span>
             <span className="text-[var(--border-strong)] select-none">|</span>
             <button

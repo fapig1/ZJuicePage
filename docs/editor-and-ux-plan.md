@@ -2,7 +2,7 @@
 
 基线为 main `4666f63`。当前应用使用 React 19、Vite 6、CodeMirror 6、marked、DOMPurify、KaTeX、idb 和 Supabase JS，尚未引入 Tiptap。下文区分既有数据协议与拟交付行为。路径中的组件均位于 `src/components/`，库位于 `src/lib/`。
 
-**品牌与兼容边界**。新品牌为 **FolioTip · 叶笺**（英文简写 FolioTip，中文名「叶笺」）。原内部代号 InkFlow 仍见于现有应用与仓库。历史兼容标识符 `inkflow-db`、`inkflow_custom_folders`、`inkflow_recovery_drafts`、`local-img://` 和 `sb-img://` 必须继续读写，避免旧笔记、目录、草稿和图片失联。仓库基线仍为 `fapig1/ZJuicePage`，下文 inkflow.page 是设计参考站点。拟新增的图注注释采用新品牌前缀。
+**品牌与兼容边界**。新品牌为 **FolioTip · 叶笺**（英文简写 FolioTip，中文名「叶笺」）。原内部代号 InkFlow 仍保留在部分历史标识符中。历史兼容标识符 `inkflow-db`、`inkflow_custom_folders`、`inkflow_recovery_drafts`、`local-img://` 和 `sb-img://` 必须继续读写，避免旧笔记、目录、草稿和图片失联。仓库基线仍为 `fapig1/ZJuicePage`，下文 inkflow.page 是设计参考站点。拟新增的图注注释采用新品牌前缀。
 
 ## 1. 产品定位与路线图
 
@@ -10,7 +10,7 @@ FolioTip · 叶笺 服务于离线优先的沉浸式写作与精读笔记。Web 
 
 | 阶段 | 用户可感知的结果 |
 | --- | --- |
-| Phase 0 | 固化历史格式、交互约束和验收样例，本期只新增设计文档 |
+| Phase 0 | 固化历史格式、交互约束和验收样例，本期交付设计文档与网站品牌更新 |
 | Phase 1 | 两种视图、轻量命令入口和原文兜底，先在现有内核验证 |
 | Phase 2 | Tiptap 同源编辑与阅读，完成 5 万字压测和多图治理 |
 | Phase 3 | 简略列表、多级工作树与分章合集、搜索与聚焦阅读 |

@@ -202,7 +202,7 @@ export function Sidebar({
         <div className="flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] shadow-xs" />
           <span className="font-semibold text-sm tracking-tight text-[var(--text-primary)]">
-            InkFlow
+            FolioTip · 叶笺
           </span>
         </div>
 

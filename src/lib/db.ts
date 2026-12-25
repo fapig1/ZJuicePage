@@ -535,7 +535,7 @@ export function greet(name: string) {
 \`\`\`
 `
 
-  const syncGuideContent = `InkFlow 支持通过免费的 **Supabase** 服务在电脑与手机间实时同步笔记，并采用**私有图床**严格保护个人图片隐私。
+  const syncGuideContent = `FolioTip · 叶笺 支持通过免费的 **Supabase** 服务在电脑与手机间实时同步笔记，并采用**私有图床**严格保护个人图片隐私。
 
 ### 3 步快速开启云同步
 
@@ -552,7 +552,7 @@ export function greet(name: string) {
   const seedNotes: Note[] = [
     {
       id: generateId(),
-      title: '欢迎使用 InkFlow',
+      title: '欢迎使用 FolioTip · 叶笺',
       content: welcomeContent,
       folder: '指南',
       tags: ['入门', '指南'],

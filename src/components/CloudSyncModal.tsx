@@ -410,7 +410,7 @@ export function CloudSyncModal({
               ) : (
                 <div className="space-y-3">
                   <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    这里是你在自己 Supabase 项目中的「InkFlow 笔记本独立账号」（不是 Supabase.com 后台的 GitHub 开发者登录）。首次使用请先点「注册新账号」创建一个邮箱 + 密码。
+                    这里是你在自己 Supabase 项目中的「FolioTip · 叶笺 笔记本独立账号」（不是 Supabase.com 后台的 GitHub 开发者登录）。首次使用请先点「注册新账号」创建一个邮箱 + 密码。
                   </p>
                   <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
                     <button
