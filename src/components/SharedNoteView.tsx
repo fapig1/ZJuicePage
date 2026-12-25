@@ -1,3 +1,4 @@
+import { BadgeLayer, usePreviewBadges } from './BadgeLayer'
 import { staticBadges } from '../lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
@@ -11,7 +12,7 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderMarkdown } from '../lib/markdown'
 import {
   decodeLocalSharePayload,
@@ -121,10 +122,10 @@ export function SharedNoteView({
     }
   }, [target, supabase, isOnline])
 
-  const renderedHtml = useMemo(() => {
-    if (!snapshot) return ''
-    return renderMarkdown(staticBadges(snapshot.content), { interactiveCheckboxes: false })
-  }, [snapshot])
+  const articleRef = useRef<HTMLElement>(null)
+  const content = useMemo(() => staticBadges(snapshot?.content ?? '', { keepGloss: true }), [snapshot])
+  const renderedHtml = useMemo(() => renderMarkdown(content, { interactiveCheckboxes: false }), [content])
+  const { matches, articleHtml } = usePreviewBadges(articleRef, content, renderedHtml)
 
   const handleForkClick = async () => {
     if (!snapshot || forking) return
@@ -307,12 +308,10 @@ export function SharedNoteView({
 
                 <article
                   className="markdown-prose"
-                  dangerouslySetInnerHTML={{
-                    __html:
-                      renderedHtml ||
-                      '<p style="color:var(--text-muted)">暂无正文内容…</p>',
-                  }}
+                  ref={articleRef}
+                  dangerouslySetInnerHTML={articleHtml}
                 />
+                <BadgeLayer host={articleRef} matches={matches} />
               </div>
             </>
           ) : null}

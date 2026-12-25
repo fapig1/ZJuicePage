@@ -67,7 +67,7 @@ export function markPrefix(color?: HighlightColor, badge?: Badge) {
 
 export function parseMarkOpen(src: string) {
   if (!/^<mark\b/i.test(src)) return null
-  const attr = /[ \t]+data-(color|shape|mode|id|body)[ \t]*=[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s"'=<>\x60]+))/iy
+  const attr = /[ \t\r\n]+data-(color|shape|mode|id|body)[ \t\r\n]*=[ \t\r\n]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s"'=<>\x60]+))/iy
   const values: Record<string,string> = {}
   let pos = 5
   while (true) {
@@ -79,23 +79,27 @@ export function parseMarkOpen(src: string) {
     values[key] = m[2] ?? m[3] ?? m[4]
     pos = attr.lastIndex
   }
-  const end = /^[ \t]*>/.exec(src.slice(pos))
+  const end = /^[ \t\r\n]*>/.exec(src.slice(pos))
   if (!end) return null
-  const color = (values.color ?? 'yellow').trim().toLowerCase()
+  const rawColor = values.color?.trim().toLowerCase()
+  const noTint = values.mode === 'gloss' && (rawColor === '' || rawColor === 'none')
+  const color = noTint ? 'yellow' : rawColor ?? 'yellow'
   if (!isHighlightColor(color)) return null
   let badge: Badge | undefined
   if (Object.keys(values).some(k => k !== 'color')) {
-    const shape = BADGE_SHAPES.find(v => v === values.shape)
+    const shape = values.shape === undefined && values.mode === 'gloss'
+      ? 'dot' : BADGE_SHAPES.find(v => v === values.shape)
     const mode = BADGE_MODES.find(v => v === values.mode)
     if (!shape || !mode || (values.id !== undefined && !/^[\w-]{1,64}$/.test(values.id))) return null
     let body = values.body ?? ''
     try { body = decodeURIComponent(body) } catch { /* keep malformed input readable */ }
     badge = { shape, mode, body, id: values.id }
   }
-  return { length: pos + end[0].length, color, badge, explicitColor: values.color !== undefined }
+  return { length: pos + end[0].length, color, badge, explicitColor: !noTint && values.color !== undefined }
 }
 
-const MARK_NESTED_OPEN_RE = /^<mark(?:\s+[^>]*)?>/i
+// Quoted attributes can contain both ">" and "==". Never tokenize their contents.
+const MARK_NESTED_OPEN_RE = /^<mark\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/i
 const MARK_CLOSE_TAG_RE = /^<\/mark[ \t]*>/i
 
 function rangesOverlap(aFrom: number, aTo: number, bFrom: number, bTo: number): boolean {
@@ -172,6 +176,7 @@ export function scanEqualsHighlightAt(src: string, start: number): HighlightMatc
   if (start + 2 < src.length && src.charCodeAt(start + 2) === 61) return null
 
   let i = start + 2
+  let markDepth = 0
   while (i < src.length) {
     const ch = src.charCodeAt(i)
     if (ch === 10 /* \n */ || ch === 13 /* \r */) return null
@@ -209,9 +214,20 @@ export function scanEqualsHighlightAt(src: string, start: number): HighlightMatc
       i += 1
       continue
     }
+    if (ch === 60 /* < */) {
+      const tail = src.slice(i)
+      const open = MARK_NESTED_OPEN_RE.exec(tail)
+      const close = MARK_CLOSE_TAG_RE.exec(tail)
+      if (open || close) {
+        markDepth += open ? 1 : -1
+        if (markDepth < 0) return null
+        i += (open ?? close)![0].length
+        continue
+      }
+    }
     if (ch === 61 /* = */) {
       const runEnd = skipEqualsRun(src, i)
-      if (runEnd - i === 2) {
+      if (runEnd - i === 2 && markDepth === 0) {
         const inner = src.slice(start + 2, i)
         if (inner.trim().length === 0) return null
         return {
@@ -270,6 +286,13 @@ export function findNextEqualsHighlightStart(src: string): number {
       }
       i += 1
       continue
+    }
+    if (ch === 60 /* < */) {
+      const open = MARK_NESTED_OPEN_RE.exec(src.slice(i))
+      if (open) {
+        i += open[0].length
+        continue
+      }
     }
     if (ch === 61 /* = */) {
       const runEnd = skipEqualsRun(src, i)
@@ -372,6 +395,20 @@ export function scanMarkHighlightAt(src: string, start: number): HighlightMatch 
   return null
 }
 
+// Treat a highlight and a gloss covering exactly the same text as one badge.
+// Preserve the original outer offsets for editing and the innermost word for display.
+export function mergeGlossHighlight(src: string, outer: HighlightMatch): HighlightMatch {
+  const start = outer.innerFrom
+  const inner = src[start] === '<' ? scanMarkHighlightAt(src, start)
+    : src[start] === '=' ? scanEqualsHighlightAt(src, start) : null
+  if (!inner || inner.to !== outer.innerTo || (outer.badge && inner.badge)) return outer
+  const gloss = outer.badge ? outer : inner
+  if (gloss.badge?.mode !== 'gloss' || inner.innerFrom === inner.innerTo) return outer
+  const tint = gloss.explicitColor ? gloss : gloss === outer ? inner : outer
+  return { ...outer, badge: gloss.badge, color: tint.color, explicitColor: true,
+    innerFrom: inner.innerFrom, innerTo: inner.innerTo }
+}
+
 /**
  * Scans `docText` returning sorted, non-overlapping highlight matches (`==...==` and `<mark ...>...</mark>`)
  * whose opening and closing delimiters do not overlap any range in `excludedRanges`.
@@ -437,7 +474,7 @@ export function findHighlightRanges(
             excludedRanges,
           )
           if (!openExcluded && !closeExcluded) {
-            results.push(match)
+            results.push(mergeGlossHighlight(docText, match))
             i = match.to
             continue
           }
@@ -462,11 +499,16 @@ export function findHighlightRanges(
           excludedRanges,
         )
         if (!openExcluded && !closeExcluded) {
-          results.push(match)
+          results.push(mergeGlossHighlight(docText, match))
           i = match.to
           continue
         }
-        i += 1
+      }
+      // An unsupported or incomplete mark can still have a valid opening tag.
+      // Its attributes must not become standalone highlights.
+      const open = MARK_NESTED_OPEN_RE.exec(docText.slice(i))
+      if (open) {
+        i += open[0].length
         continue
       }
     }

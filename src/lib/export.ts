@@ -76,7 +76,7 @@ export async function exportAsHtml(
     supabase,
     isOnline,
   )
-  const htmlBody = renderMarkdown(staticBadges(resolvedMarkdown), { interactiveCheckboxes: false })
+  const htmlBody = renderMarkdown(staticBadges(resolvedMarkdown, { printGloss: true }), { interactiveCheckboxes: false })
   const safeTitle = escapeHtml(note.title.trim() || '无标题笔记')
   const updatedStr = escapeHtml(new Date(note.updatedAt).toLocaleString('zh-CN'))
   const css = buildExportCss(theme, font, false)
@@ -116,7 +116,7 @@ export async function exportAsPdf(
     supabase,
     isOnline,
   )
-  const htmlBody = renderMarkdown(staticBadges(resolvedMarkdown), { interactiveCheckboxes: false })
+  const htmlBody = renderMarkdown(staticBadges(resolvedMarkdown, { printGloss: true }), { interactiveCheckboxes: false })
   const safeTitle = escapeHtml(note.title.trim() || '无标题笔记')
   const updatedStr = escapeHtml(new Date(note.updatedAt).toLocaleString('zh-CN'))
   const css = buildExportCss('light', font, true)

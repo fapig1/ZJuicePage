@@ -307,7 +307,7 @@ export async function encodeLocalSharePayload(input: {
   const payload: LocalSharePayloadV1 = {
     v: 1,
     t: input.title ?? '',
-    c: staticBadges(stripped.content),
+    c: staticBadges(stripped.content, { keepGloss: true }),
     g: normalizeTags(input.tags),
     a: (input.authorLabel ?? '').trim(),
     d: input.createdAt || new Date().toISOString(),
@@ -504,7 +504,7 @@ export async function publishOrUpdateCloudShare(params: {
   const newlyUploadedPaths: string[] = []
   const previousPathSet = new Set(existingShare?.sharedImagePaths ?? [])
   let skippedImages = 0
-  let snapshotContent = staticBadges(note.content)
+  let snapshotContent = staticBadges(note.content, { keepGloss: true })
 
   const replaceOutsideFences = (
     content: string,

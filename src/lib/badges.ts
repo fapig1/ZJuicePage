@@ -15,7 +15,7 @@ export const paths = {
 export type BadgeMatch = HighlightMatch & { badge: Badge }
 
 export function collectBadges(doc: string): BadgeMatch[] {
-  if (!/data-shape/i.test(doc)) return []
+  if (!/data-(?:shape|mode)/i.test(doc)) return []
   const excluded: { from: number; to: number }[] = []
   parser.parse(doc).iterate({ enter(n) {
     if (['FencedCode','CodeBlock','InlineCode','URL','Image','LinkTitle'].includes(n.name)) {
@@ -36,19 +36,27 @@ export function dedupePastedBadges(text: string, doc: string) {
     const id = uniqueBadgeId(used, m.badge.id)
     if (id === m.badge.id) continue
     result += text.slice(last, m.from) + markPrefix(m.explicitColor ? m.color : undefined, { ...m.badge, id })
-    last = m.innerFrom
+    result += text.slice(m.innerFrom, m.innerTo) + '</mark>'
+    last = m.to
   }
   return result + text.slice(last)
 }
 
 // Strip the payload before sharing. Static readers still see an answer placeholder.
-export function staticBadges(text: string) {
+export function staticBadges(text: string, { keepGloss = false, printGloss = false } = {}) {
   let result = ''
   let last = 0
   for (const m of collectBadges(text)) {
+    // Shared readers can open attached definitions. Exports still need inline text.
+    if (keepGloss && m.badge.mode === 'gloss' && m.innerFrom < m.innerTo) continue
     result += text.slice(last, m.from)
     const word = text.slice(m.innerFrom, m.innerTo)
-    result += word && m.explicitColor ? markPrefix(m.color) + word + '</mark>' : word
+    if (printGloss && word && m.badge.mode === 'gloss') {
+      const color = m.explicitColor ? ' data-color="' + m.color + '"' : ''
+      result += '<mark class="ink-gloss"' + color + '>' + word + '</mark>'
+    } else {
+      result += word && m.explicitColor ? markPrefix(m.color) + word + '</mark>' : word
+    }
     const body = m.badge.body.replace(/[&<>"'*\x60_[\]~\\$|#\r\n]/g, c => '&#' + c.charCodeAt(0) + ';')
     result += m.badge.mode === 'answer' ? '〔答案已折叠〕' : '〔' + body + '〕'
     last = m.to
