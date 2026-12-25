@@ -1,3 +1,4 @@
+import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { Editor, Extension, type JSONContent } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import {
@@ -203,7 +204,16 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         return [
           new Plugin({
             filterTransaction: (tr) =>
-              !tr.docChanged || !latest.current.readOnly || !!tr.getMeta('upload'),
+              !tr.docChanged ||
+              !latest.current.readOnly ||
+              !!tr.getMeta('upload') ||
+              (!latest.current.note.isDeleted &&
+                tr.getMeta('folioReadOnlyAnnotation') === true &&
+                tr.steps.every(
+                  (step) =>
+                    (step instanceof AddMarkStep || step instanceof RemoveMarkStep) &&
+                    ['bold', 'mildlinerHighlight', 'glossBadge'].includes(step.mark.type.name),
+                )),
           }),
         ]
       },
@@ -391,6 +401,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
             host={host}
             id={note.id}
             readOnly={readOnly}
+            archived={!!note.isDeleted}
             badges={badges}
             image={(file) => insert.current(file)}
             field={field}

@@ -124,7 +124,9 @@ function inline(tokens: Token[], marks: M[] = []): J[] {
         if (!b || m.explicitColor)
           next.push({
             type: 'mildlinerHighlight',
-            attrs: { color: m.color, explicitColor: !!m.explicitColor },
+            // Plain <mark data-color> matches expose their syntax, while
+            // badge matches carry an independent optional tint flag.
+            attrs: { color: m.color, explicitColor: b ? !!m.explicitColor : m.syntax === 'mark' },
           })
         const result = inline(t.tokens!, next)
         if (!result.length || (b && !result.some((n) => n.text?.trim()))) unsafe('Empty mark')

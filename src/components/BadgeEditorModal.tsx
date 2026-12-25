@@ -6,6 +6,7 @@ import { animateBadgeExit, modeNames } from './BadgePopover'
 
 interface Props {
   defaultMode?: 'note' | 'answer'
+  glossOnly?: boolean
   attached: boolean
   initial?: Badge
   color?: HighlightColor
@@ -14,7 +15,7 @@ interface Props {
   onDelete?: () => void
 }
 
-export function BadgeEditorModal({ attached, initial, defaultMode, color, onSave, onClose, onDelete }: Props) {
+export function BadgeEditorModal({ glossOnly, attached, initial, defaultMode, color, onSave, onClose, onDelete }: Props) {
   const [draft, setDraft] = useState<Badge>(initial ?? {
     shape: 'dot', mode: defaultMode ?? (attached ? 'gloss' : 'note'), body: '',
   })
@@ -45,7 +46,7 @@ export function BadgeEditorModal({ attached, initial, defaultMode, color, onSave
           <span className="badge-sample"><BadgeIcon shape={draft.shape} color={tint} /></span>}
       </header>
       <div>
-        <div className="badge-modes">
+        <div hidden={glossOnly} className="badge-modes" style={glossOnly ? {display:"none"} : undefined}>
           <span style={{ transform: `translateX(${BADGE_MODES.indexOf(draft.mode) * 100}%)` }} />
           {BADGE_MODES.map(mode => <button key={mode} type="button" aria-pressed={draft.mode === mode}
             onClick={() => setDraft({ ...draft, mode })}>{modeNames[mode]}</button>)}

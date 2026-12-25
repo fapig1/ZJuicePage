@@ -923,11 +923,19 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
 }
 .markdown-prose mark.ink-badge-target[data-mode="gloss"],
 .ink-gloss, [data-badge-mode="gloss"] {
-  text-decoration: underline dashed color-mix(in srgb, var(--accent) 60%, transparent);
-  text-underline-offset: .24em;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  text-underline-offset: 4px;
+  text-decoration-skip-ink: auto;
   cursor: pointer;
 }
-[data-badge-mode="gloss"]:hover { background-color: var(--accent-soft); }
+[data-badge-mode="gloss"]:is(:hover,:focus,:active,[aria-expanded=true]) { text-decoration-color: var(--accent); }
+[data-short-gloss=true]:not(mark *, :has(mark), mark, .cm-md-hl) {
+  background-color: color-mix(in srgb,var(--accent) 8%, transparent);
+  border-radius: 4px;
+}
 
 .ink-cm-host .cm-line:has(.ink-badge),
 .markdown-prose :is(p, li, h1, h2, h3, h4, h5, h6, td, th):has(.ink-badge) {

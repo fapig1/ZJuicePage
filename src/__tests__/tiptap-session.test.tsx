@@ -293,11 +293,7 @@ function pointer(target: Element, type = 'touch') {
   Object.defineProperty(ev, 'pointerType', { value: type })
   target.dispatchEvent(ev)
 }
-it.each([
-  ['mouse', 10],
-  ['touch', 28],
-  ['pen', 28],
-] as const)('places %s selection and palette below', async (type, gap) => {
+it.each([['mouse', 10]] as const)('places %s selection and palette below', async (type, gap) => {
   await mount('abc')
   const e = node().editor
   vi.spyOn(e.view, 'coordsAtPos').mockReturnValue({ left: 300, right: 300, top: 220, bottom: 244 })
@@ -382,3 +378,119 @@ for (const engine of ['CM', 'PM']) {
     },
   )
 }
+
+it.each(['touch', 'pen'])('uses a direct palette on wide %s devices', async (type) => {
+  vi.stubGlobal('innerWidth', 820)
+  await mount('abcdef')
+  act(() => {
+    pointer(host, type)
+    node().editor.view.focus()
+    node().editor.commands.setTextSelection({ from: 1, to: 4 })
+  })
+  expect(host.querySelectorAll('.ink-tablet .ink-dot')).toHaveLength(6)
+  expect(host.querySelector('.ink-bubble')).toBeNull()
+  click('.ink-dot')
+  expect(host.querySelector('mark')?.textContent).toBe('abc')
+})
+it('restricts reading annotations to marks and persists them', async () => {
+  await mount('abcdef', true)
+  const e = node().editor
+  act(() => {
+    e.commands.setTextSelection({ from: 1, to: 4 })
+  })
+  expect(node().contentEditable === 'true').toBe(false)
+  expect(host.querySelectorAll('.ink-study .ink-dot')).toHaveLength(6)
+  for (const dot of host.querySelectorAll<HTMLElement>('.ink-dot')) {
+    act(() => dot.click())
+    expect(host.querySelector('mark')?.textContent).toBe('abc')
+    act(() => {
+      expect(bridge.current!.flush()).toBe(true)
+    })
+    expect(saved.mock.lastCall?.[0]).toContain('>abc</mark>def')
+  }
+  click('[aria-label="清除高亮"]')
+  expect(host.querySelector('mark')).toBeNull()
+  click('[aria-label="加粗"]')
+  expect(host.querySelector('strong')?.textContent).toBe('abc')
+  act(() => {
+    e.view.dispatch(e.state.tr.insertText('oops').setMeta('folioReadOnlyAnnotation', true))
+  })
+  expect(e.getText()).toBe('abcdef')
+  click('[aria-label="词解/标记"]')
+  const area = host.querySelector('textarea')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      area,
+      'definition',
+    )
+    area.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  click('.badge-modal [type=submit]')
+  expect(host.querySelector('.ink-gloss')?.textContent).toBe('abc')
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(saved.mock.lastCall?.[0]).toContain('definition')
+  expect(e.isEditable).toBe(false)
+})
+const shortWord = (word: string) =>
+  markPrefix(undefined, { mode: 'gloss', shape: 'dot', body: 'definition', id: 'short' }) +
+  word +
+  '</mark>'
+it('opens a touch editing sheet only through the active dock action', async () => {
+  await mount(shortWord('复习') + 'abc')
+  const el = host.querySelector<HTMLElement>('.ink-gloss')!
+  expect(el.dataset.shortGloss).toBe('true')
+  act(() => {
+    pointer(el)
+    node().editor.view.focus()
+    node().editor.commands.setTextSelection(2)
+  })
+  click('.ink-gloss')
+  expect(document.querySelector('.folio-sheet')).toBeNull()
+  click('[data-gloss-active]')
+  expect(document.querySelector('.folio-sheet')?.textContent).toContain('definition')
+})
+it('gives a single reading character a ten pixel touch margin', async () => {
+  await mount(shortWord('忆') + 'abc', true)
+  const el = host.querySelector<HTMLElement>('.ink-gloss')!
+  expect(el.dataset.shortGloss).toBe('true')
+  Object.defineProperty(el, 'getClientRects', { value: () => [new DOMRect(20, 20, 16, 18)] })
+  act(() => pointer(host))
+  const tap = (x: number) =>
+    act(() => {
+      el.parentElement!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, clientX: x, clientY: 25 }),
+      )
+    })
+  tap(47)
+  expect(document.querySelector('.folio-sheet')).toBeNull()
+  tap(46)
+  expect(document.querySelector('.folio-sheet')).toBeTruthy()
+})
+
+it('edits and removes an existing reading gloss without changing text', async () => {
+  await mount(shortWord('忆') + 'abc', true)
+  const e = node().editor
+  act(() => pointer(host))
+  click('.ink-gloss')
+  act(() => document.querySelector<HTMLButtonElement>('.folio-sheet [aria-label="编辑"]')!.click())
+  const area = host.querySelector('.badge-modal textarea')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      area,
+      'updated',
+    )
+    area.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  click('.badge-modal [type=submit]')
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(saved.mock.lastCall?.[0]).toContain('updated')
+  click('.ink-gloss')
+  act(() => document.querySelector<HTMLButtonElement>('.folio-sheet [aria-label="删除"]')!.click())
+  expect(host.querySelector('.ink-gloss')).toBeNull()
+  expect(e.getText()).toBe('忆abc')
+  expect(e.isEditable).toBe(false)
+})

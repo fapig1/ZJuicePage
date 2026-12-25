@@ -55,7 +55,22 @@ export function usePreviewBadges(
   return { matches, articleHtml }
 }
 
+export function nearbyGloss(root:HTMLElement,x:number,y:number){
+  let best:HTMLElement|undefined
+  let distance=10
+  for(const el of root.querySelectorAll<HTMLElement>('[data-badge-mode="gloss"]')){
+    for(const r of el.getClientRects()){
+      const gap=Math.hypot(Math.max(0,r.left-x,x-r.right),Math.max(0,r.top-y,y-r.bottom))
+      if(gap<=distance){distance=gap;best=el}
+    }
+  }
+  return best
+}
+
 interface Props {
+  touch?:boolean
+  reading?:boolean
+  showBadge?:RefObject<((pos:number)=>void)|null>
   positionOf?: (el:HTMLElement)=>number
   host: RefObject<HTMLElement | null>
   noteId?: string
@@ -65,7 +80,7 @@ interface Props {
   onDelete?: (m: BadgeMatch) => void
 }
 
-export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit, onDelete }: Props) {
+export function BadgeLayer({ touch, reading, showBadge, positionOf, host, noteId, answers, matches, onEdit, onDelete }: Props) {
   // CM recycles lines when scrolling. Repack each physical row after reflow.
   useEffect(() => {
     const root = host.current
@@ -103,6 +118,26 @@ export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit,
   }, [host, matches])
   const memory = useMemo(() => answers ?? new Set<string>(), [answers, noteId])
   const [active, setActive] = useState<{ m: BadgeMatch; button: HTMLElement; pinned: boolean }>()
+  useLayoutEffect(()=>{
+    const root=host.current
+    if(!root)return
+    for(const el of root.querySelectorAll<HTMLElement>('[data-badge-mode="gloss"]')){
+      const length=Array.from(el.textContent?.trim()??'').length
+      if(length>0&&length<=2)el.dataset.shortGloss='true'
+      else delete el.dataset.shortGloss
+    }
+    if(!showBadge)return
+    showBadge.current=pos=>{
+      const m=matches.find(item=>item.badge.mode==='gloss'&&item.from<=pos&&pos<=item.to)
+      if(!m)return
+      const button=Array.from(root.querySelectorAll<HTMLElement>('[data-badge-mode="gloss"]')).find(el=>{
+        const start=positionOf?.(el)??Number(el.dataset.badgeFrom)
+        return start>=m.from&&start<m.to
+      })
+      if(button)setActive({m,button,pinned:true})
+    }
+    return ()=>{showBadge.current=null}
+  },[host,showBadge,matches,positionOf])
   const panel = useRef<HTMLDivElement>(null)
   const lastPointerTypeRef = useRef<string | null>(null)
   useEffect(() => {
@@ -149,7 +184,11 @@ export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit,
     }
     function trigger(e: Event) {
       if (hasDocumentSelection()) return
-      const button = (e.target as Element).closest<HTMLElement>('[data-badge-from]')
+      const target=e.target as Element
+      let button = target.closest<HTMLElement>('[data-badge-from]')
+      if(!button&&root&&touch&&reading&&e instanceof MouseEvent&&e.type==='click'&&!target.closest('a,button,input,figure'))
+        button=nearbyGloss(root,e.clientX,e.clientY)??null
+      if(touch && (e.type!=='click'||(!reading&&button?.matches('[data-badge-mode="gloss"]'))))return
       if (!button || !root?.contains(button)) return
       const pos=positionOf?.(button)??Number(button.dataset.badgeFrom)
       const m = matches.find(item => item.from === pos || item.from<pos&&pos<item.to)
@@ -182,7 +221,7 @@ export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit,
         e.target.click()
       }
     }
-    function scroll(e: Event) { if (!panel.current?.contains(e.target as Node)) close() }
+    function scroll(e: Event) { if (!touch && !panel.current?.contains(e.target as Node)) close() }
     function selectionChange() {
       if (active && hasDocumentSelection()) close()
     }
@@ -200,7 +239,7 @@ export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit,
     document.addEventListener('keydown', key)
     document.addEventListener('scroll', scroll, true)
     document.addEventListener('selectionchange', selectionChange)
-    window.addEventListener('resize', close)
+    if(!touch) window.addEventListener('resize', close)
     return () => {
       clearTimeout(timer)
       card?.getAnimations?.().forEach(animation => animation.cancel())
@@ -215,7 +254,7 @@ export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit,
       document.removeEventListener('selectionchange', selectionChange)
       window.removeEventListener('resize', close)
     }
-  }, [active, host, matches, memory, noteId,positionOf])
+  }, [active, host, matches, memory, noteId,positionOf,touch,reading])
 
   useLayoutEffect(() => {
     if (!active || !panel.current || active.m.badge.mode === 'gloss' || window.innerWidth >= 640) return
@@ -240,6 +279,16 @@ export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit,
   })
   const key = noteId + ':' + button.dataset.badgeId
   function dismiss() { memory.delete(key); setActive(undefined) }
+  const canChange=!reading||m.badge.mode==='gloss'
+  if(touch)return createPortal(<div className="folio-scrim" onClick={e=>{if(e.target===e.currentTarget)dismiss()}}>
+    <div className="folio-sheet" ref={panel} role="dialog" aria-label="批注详情">
+      <button className="sheet-close" aria-label="关闭批注" onClick={dismiss}>×</button>
+      <BadgePopover external badge={m.badge} color={m.explicitColor?m.color:undefined}
+        word={button.textContent??'词解'} revealed={memory.has(key)} onToggleReveal={dismiss}
+        onEdit={canChange&&onEdit?()=>{dismiss();onEdit(m)}:undefined}
+        onDelete={canChange&&onDelete?()=>{dismiss();onDelete(m)}:undefined}/>
+    </div>
+  </div>,document.body)
   return createPortal(<div ref={panel} style={{ position: 'fixed', zIndex: 80,
     left: pos.left,
     ...(pos.above
@@ -247,7 +296,7 @@ export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit,
       : { top: pos.top, paddingTop: pos.paddingTop }) }}>
     <BadgePopover external badge={m.badge} color={m.explicitColor ? m.color : undefined}
       word={m.innerFrom < m.innerTo ? button.textContent ?? '' : '词解'} revealed={memory.has(key)} onToggleReveal={() => animateBadgeExit(panel.current, dismiss)}
-      onEdit={onEdit && (() => { dismiss(); onEdit(m) })}
-      onDelete={onDelete && (() => { dismiss(); onDelete(m) })} />
+      onEdit={canChange && onEdit ? () => { dismiss(); onEdit(m) } : undefined}
+      onDelete={canChange && onDelete ? () => { dismiss(); onDelete(m) } : undefined} />
   </div>, document.body)
 }

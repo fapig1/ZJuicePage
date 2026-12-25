@@ -1,3 +1,4 @@
+import { DOMSerializer } from '@tiptap/pm/model'
 import {
   getChangedRanges,
   Extension,
@@ -42,6 +43,20 @@ export const GlossBadge = Mark.create({
   name: 'glossBadge',
   inclusive: false,
   excludes: 'glossBadge',
+  // Presentation-only metadata must never trigger DOM reparsing of the mark.
+  addMarkView:
+    () =>
+    ({ mark }) => {
+      const { dom } = DOMSerializer.renderSpec(document, mark.type.spec.toDOM!(mark, true))
+      return {
+        dom: dom as HTMLElement,
+        contentDOM: dom as HTMLElement,
+        ignoreMutation: (mutation) =>
+          mutation.type === 'attributes' &&
+          mutation.target === dom &&
+          mutation.attributeName === 'data-short-gloss',
+      }
+    },
   addAttributes: () => attributes(badge),
   renderHTML: ({ mark }) => [
     'span',

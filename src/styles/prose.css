@@ -351,3 +351,5 @@
   font-family: var(--font-mono);
   font-size: 0.9em;
 }
+
+.markdown-prose :is(strong,b) { font-weight: 600; }

@@ -25,6 +25,7 @@ export type Field = {
 }
 type Props = {
   editor: Editor
+  archived: boolean
   readOnly: boolean
   host: RefObject<HTMLDivElement | null>
   id: string
@@ -41,12 +42,33 @@ export function TiptapTools({
   id,
   badges,
   readOnly,
+  archived,
   image,
   field,
   setField,
 }: Props) {
   const [bubble, setBubble] = useState<SelectionBubblePos>()
-  const [mobile, setMobile] = useState(innerWidth < 640)
+  const [phone, setMobile] = useState(innerWidth < 640)
+  const [touch, setTouch] = useState(
+    () => isTouchOrPenInput() || !!window.matchMedia?.('(pointer: coarse)').matches,
+  )
+  const tablet = touch && !phone
+  const mobile = phone || touch
+  const [hasText, setSelected] = useState(false)
+  const [gloss, setGloss] = useState<number>()
+  const showBadge = useRef<((pos: number) => void) | null>(null)
+  useEffect(() => {
+    const detect = (ev: PointerEvent) => {
+      if (ev.pointerType === 'touch' || ev.pointerType === 'pen') setTouch(true)
+    }
+    const resize = () => setMobile(innerWidth < 640)
+    document.addEventListener('pointerdown', detect, true)
+    window.addEventListener('resize', resize)
+    return () => {
+      document.removeEventListener('pointerdown', detect, true)
+      window.removeEventListener('resize', resize)
+    }
+  }, [])
   const [focused, setFocused] = useState(false)
   const [menu, setMenu] = useState<Menu>()
   const [plus, setPlus] = useState<Menu>()
@@ -70,7 +92,6 @@ export function TiptapTools({
   const pointer = useRef<string | null>(null)
   const guard = useToolbarSelection(
     () => {
-      if (!e.isEditable) return
       const {
         doc,
         selection: { from, to },
@@ -79,11 +100,93 @@ export function TiptapTools({
     },
     (from, to) => {
       e.commands.setTextSelection({ from, to })
-      e.view.focus()
+      if (e.isEditable) e.view.focus()
     },
     () => setFocused(false),
   )
   useEffect(() => guard.reset(), [e, guard, readOnly])
+  useEffect(() => {
+    function sync() {
+      const { selection, doc } = e.state
+      if (!guard.held())
+        setSelected(!selection.empty && !!doc.textBetween(selection.from, selection.to).trim())
+      setGloss(
+        selection.empty && selection.$from.marks().some((m) => m.type.name === 'glossBadge')
+          ? selection.from
+          : undefined,
+      )
+      if (readOnly) guard.remember(doc, selection, false)
+    }
+    // A non-editable ProseMirror view does not own the browser selection.
+    function tapped(event: MouseEvent) {
+      if (readOnly || !touch || !e.state.selection.empty) return
+      const word = (event.target as Element).closest('.ink-gloss')
+      if (word) setGloss(e.view.posAtDOM(word, 0))
+      else setGloss(undefined)
+    }
+    function native() {
+      if (!readOnly || guard.held() || e.isDestroyed) return
+      const sel = window.getSelection()
+      const root = e.view.dom
+      if (
+        !sel?.rangeCount ||
+        sel.isCollapsed ||
+        !root.contains(sel.anchorNode) ||
+        !root.contains(sel.focusNode)
+      ) {
+        setSelected(false)
+        return
+      }
+      const range = sel.getRangeAt(0)
+      const from = e.view.posAtDOM(range.startContainer, range.startOffset)
+      const to = e.view.posAtDOM(range.endContainer, range.endOffset)
+      if (from >= 0 && to > from) {
+        e.commands.setTextSelection({ from, to })
+        sync()
+      }
+    }
+    sync()
+    e.on('selectionUpdate', sync).on('update', sync)
+    const root = e.view.dom
+    root.addEventListener('click', tapped)
+    document.addEventListener('selectionchange', native)
+    return () => {
+      e.off('selectionUpdate', sync).off('update', sync)
+      root.removeEventListener('click', tapped)
+      document.removeEventListener('selectionchange', native)
+    }
+  }, [e, guard, readOnly, touch])
+  function annotate(action: 'bold' | 'clear' | HighlightColor) {
+    const {
+      selection: { from, to, empty },
+      schema,
+      doc,
+      tr,
+    } = e.state
+    if (empty || archived) return
+    const mark = action === 'bold' ? schema.marks.bold : schema.marks.mildlinerHighlight
+    if (
+      action !== 'bold' &&
+      [from, to].some((pos) =>
+        doc
+          .resolve(pos)
+          .marks()
+          .some((m) => m.type.name === 'glossBadge'),
+      )
+    ) {
+      warn('请选中完整词解')
+      return
+    }
+    if (action === 'clear' || (action === 'bold' && doc.rangeHasMark(from, to, mark)))
+      tr.removeMark(from, to, mark)
+    else
+      tr.addMark(
+        from,
+        to,
+        mark.create(action === 'bold' ? {} : { color: action, explicitColor: true }),
+      )
+    e.view.dispatch(tr.setMeta('folioReadOnlyAnnotation', true))
+  }
   function open(query?: string) {
     if (!e.isEditable) return
     const from = e.state.selection.head - (query === undefined ? 0 : query.length + 1)
@@ -367,7 +470,11 @@ export function TiptapTools({
     hadModal.current = !!modal
   }, [modal, e])
   function badgeChange(old?: BadgeMatch, value?: Badge, color?: HighlightColor) {
-    if (!e.isEditable) return
+    if (
+      archived ||
+      (readOnly && ((old && old.badge.mode !== 'gloss') || (value && value.mode !== 'gloss')))
+    )
+      return
     const { doc, selection, schema } = e.state
     const tr = e.state.tr
     const current = indexDocument(e, id).badges
@@ -407,6 +514,7 @@ export function TiptapTools({
           )
       } else tr.insert(from, schema.nodes.anchorBadge.create({ ...attrs, color: color ?? null }))
     }
+    if (readOnly) tr.setMeta('folioReadOnlyAnnotation', true)
     e.view.dispatch(tr)
     setModal(undefined)
   }
@@ -415,169 +523,177 @@ export function TiptapTools({
   return (
     <>
       <BadgeLayer
+        touch={touch}
+        reading={readOnly}
+        showBadge={showBadge}
         positionOf={(el) => e.view.posAtDOM(el, 0)}
         host={host}
         matches={badges}
         noteId={id}
-        onEdit={readOnly ? undefined : (match) => setModal({ match })}
-        onDelete={readOnly ? undefined : (m) => badgeChange(m)}
+        onEdit={archived ? undefined : (match) => setModal({ match })}
+        onDelete={archived ? undefined : (m) => badgeChange(m)}
       />
       {warning && (
         <div className="folio-alert" role="status">
           {warning}
         </div>
       )}
-      {!readOnly && (
-        <>
-          {modal && (
-            <BadgeEditorModal
-              attached={
-                modal.match
-                  ? modal.match.badge.mode === 'gloss'
-                  : !(modal.selection ?? e.state.selection).empty
+      <>
+        {modal && (
+          <BadgeEditorModal
+            glossOnly={readOnly}
+            attached={
+              modal.match
+                ? modal.match.badge.mode === 'gloss'
+                : !(modal.selection ?? e.state.selection).empty
+            }
+            initial={modal.match?.badge}
+            defaultMode={modal.mode}
+            color={
+              modal.match
+                ? modal.match.explicitColor
+                  ? modal.match.color
+                  : undefined
+                : e.getAttributes('mildlinerHighlight').color
+            }
+            onClose={() => {
+              setModal(undefined)
+            }}
+            onSave={(b, c) => badgeChange(modal.match, b, c)}
+            onDelete={modal.match ? () => badgeChange(modal.match) : undefined}
+          />
+        )}
+        {!readOnly && field && (
+          <form
+            className="folio-field"
+            role="dialog"
+            onKeyDown={(ev) => {
+              if (ev.key === 'Escape') {
+                setField()
+                e.view.focus()
               }
-              initial={modal.match?.badge}
-              defaultMode={modal.mode}
-              color={
-                modal.match
-                  ? modal.match.explicitColor
-                    ? modal.match.color
-                    : undefined
-                  : e.getAttributes('mildlinerHighlight').color
+            }}
+            onSubmit={(ev) => {
+              ev.preventDefault()
+              if (field.selection) {
+                if (field.selection.$from.doc !== e.state.doc) return
+                e.view.dispatch(e.state.tr.setSelection(field.selection))
               }
-              onClose={() => {
-                setModal(undefined)
-              }}
-              onSave={(b, c) => badgeChange(modal.match, b, c)}
-              onDelete={modal.match ? () => badgeChange(modal.match) : undefined}
-            />
-          )}
-          {field && (
-            <form
-              className="folio-field"
-              role="dialog"
-              onKeyDown={(ev) => {
-                if (ev.key === 'Escape') {
-                  setField()
-                  e.view.focus()
+              if (field.kind === 'link') {
+                if (!field.value) e.chain().extendMarkRange('link').unsetLink().run()
+                else if (safeLink(field.value))
+                  e.chain().extendMarkRange('link').setLink({ href: field.value }).run()
+                else {
+                  warn('链接地址无效')
+                  return
                 }
-              }}
-              onSubmit={(ev) => {
-                ev.preventDefault()
-                if (field.selection) {
-                  if (field.selection.$from.doc !== e.state.doc) return
-                  e.view.dispatch(e.state.tr.setSelection(field.selection))
-                }
-                if (field.kind === 'link') {
-                  if (!field.value) e.chain().extendMarkRange('link').unsetLink().run()
-                  else if (safeLink(field.value))
-                    e.chain().extendMarkRange('link').setLink({ href: field.value }).run()
-                  else {
-                    warn('链接地址无效')
-                    return
-                  }
-                } else if (field.pos !== undefined) {
-                  const node = e.state.doc.nodeAt(field.pos)
-                  if (node && ['inlineMath', 'blockMath'].includes(node.type.name))
-                    e.view.dispatch(
-                      e.state.tr.setNodeMarkup(field.pos, undefined, { tex: field.value }),
-                    )
-                } else insertMath(e, field.value, field.kind === 'mathblock')
+              } else if (field.pos !== undefined) {
+                const node = e.state.doc.nodeAt(field.pos)
+                if (node && ['inlineMath', 'blockMath'].includes(node.type.name))
+                  e.view.dispatch(
+                    e.state.tr.setNodeMarkup(field.pos, undefined, { tex: field.value }),
+                  )
+              } else insertMath(e, field.value, field.kind === 'mathblock')
+              setField()
+              e.view.focus()
+            }}
+          >
+            <label>
+              {field.kind === 'link' ? '链接地址' : 'TeX 公式'}
+              <input
+                autoFocus
+                value={field.value}
+                onChange={(ev) => setField({ ...field, value: ev.target.value })}
+              />
+            </label>
+            {field.kind === 'link' && safeLink(field.value) && (
+              <a href={field.value} target="_blank" rel="noopener noreferrer">
+                打开
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => {
                 setField()
                 e.view.focus()
               }}
             >
-              <label>
-                {field.kind === 'link' ? '链接地址' : 'TeX 公式'}
-                <input
-                  autoFocus
-                  value={field.value}
-                  onChange={(ev) => setField({ ...field, value: ev.target.value })}
-                />
-              </label>
-              {field.kind === 'link' && safeLink(field.value) && (
-                <a href={field.value} target="_blank" rel="noopener noreferrer">
-                  打开
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setField()
-                  e.view.focus()
-                }}
-              >
-                取消
-              </button>
-              <button>确定</button>
-            </form>
-          )}
-          {!modal && !field && (mobile ? focused : bubble) && (
-            <EditorToolbar
-              mobile={mobile}
-              top={bubble?.top}
-              selectionGuard={guard}
-              placement={bubble?.placement}
-              left={(bubble?.left ?? BUBBLE_HALF_WIDTH) - BUBBLE_HALF_WIDTH}
-              lastHighlightColor={last}
-              activeHighlightColor={e.getAttributes('mildlinerHighlight').color ?? null}
-              onFormat={format}
-              onHighlight={highlight}
-              onBadge={() => setModal({ selection: e.state.selection })}
-              onPickImage={image}
-              onUndo={() => e.commands.undo()}
-              onInsert={() => open()}
-              focusEditor={() => e.view.focus()}
-              dismiss={() => setBubble(undefined)}
-            />
-          )}
-          {plus && !mobile && !menu && (
-            <button
-              title="插入块"
-              aria-label="插入块"
-              className="ink-line-plus"
-              style={{ left: plus.left, top: plus.top }}
-              onMouseDown={(ev) => ev.preventDefault()}
-              onClick={() => {
-                e.commands.setTextSelection(plus.from)
-                e.view.focus()
-                requestAnimationFrame(() => {
-                  if (!e.isDestroyed) open()
-                })
-              }}
-            >
-              +
+              取消
             </button>
-          )}
-          {menu && (
-            <div
-              role="listbox"
-              aria-label="插入块"
-              ref={list}
-              className="ink-blocks"
-              onMouseDown={(ev) => ev.preventDefault()}
-              style={{
-                left: Math.max(8, Math.min(innerWidth - 258, menu.left)),
-                top: Math.max(8, Math.min(bottom - 288, menu.top)),
-                maxHeight: Math.min(288, bottom - 12),
-              }}
-            >
-              {choices.map(([action, name, keys], i) => (
-                <button
-                  key={action}
-                  role="option"
-                  aria-selected={selected === i}
-                  onClick={() => choose(action)}
-                >
-                  {name}
-                  <small>/{action.startsWith('h') ? action : keys.split(' ')[1]}</small>
-                </button>
-              ))}
-              {!choices.length && <p className="p-2">没有匹配的命令</p>}
-            </div>
-          )}
-        </>
-      )}
+            <button>确定</button>
+          </form>
+        )}
+        {!modal && !field && (readOnly ? hasText && !archived : mobile ? focused : bubble) && (
+          <EditorToolbar
+            mobile={mobile || readOnly}
+            tablet={tablet}
+            reading={readOnly}
+            hasGloss={touch && gloss !== undefined}
+            top={bubble?.top}
+            selectionGuard={guard}
+            placement={bubble?.placement}
+            left={(bubble?.left ?? BUBBLE_HALF_WIDTH) - BUBBLE_HALF_WIDTH}
+            lastHighlightColor={last}
+            activeHighlightColor={e.getAttributes('mildlinerHighlight').color ?? null}
+            onFormat={readOnly ? () => annotate('bold') : format}
+            onHighlight={readOnly ? annotate : highlight}
+            onBadge={() => {
+              if (touch && !readOnly && gloss !== undefined) showBadge.current?.(gloss)
+              else setModal({ selection: e.state.selection })
+            }}
+            onPickImage={image}
+            onUndo={() => e.commands.undo()}
+            onInsert={() => open()}
+            focusEditor={() => e.view.focus()}
+            dismiss={() => setBubble(undefined)}
+          />
+        )}
+        {plus && !mobile && !menu && (
+          <button
+            title="插入块"
+            aria-label="插入块"
+            className="ink-line-plus"
+            style={{ left: plus.left, top: plus.top }}
+            onMouseDown={(ev) => ev.preventDefault()}
+            onClick={() => {
+              e.commands.setTextSelection(plus.from)
+              e.view.focus()
+              requestAnimationFrame(() => {
+                if (!e.isDestroyed) open()
+              })
+            }}
+          >
+            +
+          </button>
+        )}
+        {menu && (
+          <div
+            role="listbox"
+            aria-label="插入块"
+            ref={list}
+            className="ink-blocks"
+            onMouseDown={(ev) => ev.preventDefault()}
+            style={{
+              left: Math.max(8, Math.min(innerWidth - 258, menu.left)),
+              top: Math.max(8, Math.min(bottom - 288, menu.top)),
+              maxHeight: Math.min(288, bottom - 12),
+            }}
+          >
+            {choices.map(([action, name, keys], i) => (
+              <button
+                key={action}
+                role="option"
+                aria-selected={selected === i}
+                onClick={() => choose(action)}
+              >
+                {name}
+                <small>/{action.startsWith('h') ? action : keys.split(' ')[1]}</small>
+              </button>
+            ))}
+            {!choices.length && <p className="p-2">没有匹配的命令</p>}
+          </div>
+        )}
+      </>
     </>
   )
 }

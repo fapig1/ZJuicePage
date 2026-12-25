@@ -166,7 +166,7 @@ describe('overlayPosition helpers', () => {
 })
 
 describe('MarkdownEditor and EditorToolbar integration', () => {
-  it('renders ink-bubble below the selected word and adjusts gap after touch pointerdown', async () => {
+  it('renders ink-bubble below the selected word and uses the tablet palette after touch pointerdown', async () => {
     vi.stubGlobal('matchMedia', () => ({
       matches: false,
       addEventListener: vi.fn(),
@@ -231,9 +231,8 @@ describe('MarkdownEditor and EditorToolbar integration', () => {
       document.dispatchEvent(ev)
       view.dispatch({ selection: { anchor: 1, head: 5 } })
     })
-    expect(host.querySelector<HTMLElement>('.ink-tools')!.style.top).toBe(
-      `${244 + BUBBLE_GAP_TOUCH_BELOW}px`,
-    )
+    expect(host.querySelector('.ink-bubble')).toBeNull()
+    expect(host.querySelectorAll('.ink-tablet .ink-dot')).toHaveLength(6)
   })
 
   it('opens EditorToolbar submenu upward when placement is above near the bottom edge', () => {
