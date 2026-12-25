@@ -1,3 +1,4 @@
+import { privateImagePattern, figureLayout } from './imageMarkdown'
 import DOMPurify from 'dompurify'
 import { Marked, Renderer, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import type { HeadingItem } from '../types/note'
@@ -19,6 +20,70 @@ import {
   renderKatexHtml,
   scanInlineMathAt,
 } from './math'
+
+export const emphasisTokenizer: NonNullable<import('marked').MarkedExtension['tokenizer']> = {
+  emStrong(src: string, maskedSrc: string, prevChar = '') {
+    if (!src || src.charCodeAt(0) !== 42 /* * */) {
+      return false
+    }
+
+    let effectivePrev = prevChar
+    if (
+      effectivePrev.length === 1 &&
+      effectivePrev.charCodeAt(0) >= 0xdc00 &&
+      effectivePrev.charCodeAt(0) <= 0xdfff
+    ) {
+      const posInMasked = maskedSrc.length - src.length
+      effectivePrev = codePointBefore(maskedSrc, posInMasked) || effectivePrev
+    }
+
+    const result = scanAsteriskEmphasisFromStart(src, effectivePrev)
+    if (!result) return false
+
+    if (!result.match) {
+      const raw = src.slice(0, result.unmatchedPrefix)
+      return {
+        type: 'text',
+        raw,
+        text: raw,
+      } as unknown as Tokens.Strong
+    }
+
+    const { openStart, closeEnd, size } = result.match
+    const matchRaw = src.slice(openStart, closeEnd)
+    const inner = src.slice(openStart + size, closeEnd - size)
+    const emphasisToken: Tokens.Strong | Tokens.Em =
+      size === 2
+        ? {
+            type: 'strong',
+            raw: matchRaw,
+            text: inner,
+            tokens: this.lexer.inlineTokens(inner),
+          }
+        : {
+            type: 'em',
+            raw: matchRaw,
+            text: inner,
+            tokens: this.lexer.inlineTokens(inner),
+          }
+
+    if (result.unmatchedPrefix > 0) {
+      const prefix = src.slice(0, result.unmatchedPrefix)
+      const fullRaw = src.slice(0, closeEnd)
+      return {
+        type: 'text',
+        raw: fullRaw,
+        text: `${prefix}${inner}`,
+        tokens: [
+          { type: 'text', raw: prefix, text: prefix },
+          emphasisToken,
+        ],
+      } as unknown as Tokens.Strong
+    }
+
+    return emphasisToken
+  },
+}
 
 const ALLOWED_URI_REGEXP =
   /^(?:(?:https?|mailto|tel|blob):|data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,|\/(?!\/)|#)/i
@@ -212,69 +277,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   const markedInstance = new Marked({ gfm: true, breaks: true })
   markedInstance.use({
     extensions: [mathBlockExtension, mathInlineExtension, highlightExtension],
-    tokenizer: {
-      emStrong(src: string, maskedSrc: string, prevChar = '') {
-        if (!src || src.charCodeAt(0) !== 42 /* * */) {
-          return false
-        }
-
-        let effectivePrev = prevChar
-        if (
-          effectivePrev.length === 1 &&
-          effectivePrev.charCodeAt(0) >= 0xdc00 &&
-          effectivePrev.charCodeAt(0) <= 0xdfff
-        ) {
-          const posInMasked = maskedSrc.length - src.length
-          effectivePrev = codePointBefore(maskedSrc, posInMasked) || effectivePrev
-        }
-
-        const result = scanAsteriskEmphasisFromStart(src, effectivePrev)
-        if (!result) return false
-
-        if (!result.match) {
-          const raw = src.slice(0, result.unmatchedPrefix)
-          return {
-            type: 'text',
-            raw,
-            text: raw,
-          } as unknown as Tokens.Strong
-        }
-
-        const { openStart, closeEnd, size } = result.match
-        const matchRaw = src.slice(openStart, closeEnd)
-        const inner = src.slice(openStart + size, closeEnd - size)
-        const emphasisToken: Tokens.Strong | Tokens.Em =
-          size === 2
-            ? {
-                type: 'strong',
-                raw: matchRaw,
-                text: inner,
-                tokens: this.lexer.inlineTokens(inner),
-              }
-            : {
-                type: 'em',
-                raw: matchRaw,
-                text: inner,
-                tokens: this.lexer.inlineTokens(inner),
-              }
-
-        if (result.unmatchedPrefix > 0) {
-          const prefix = src.slice(0, result.unmatchedPrefix)
-          const fullRaw = src.slice(0, closeEnd)
-          return {
-            type: 'text',
-            raw: fullRaw,
-            text: `${prefix}${inner}`,
-            tokens: [
-              { type: 'text', raw: prefix, text: prefix },
-              emphasisToken,
-            ],
-          } as unknown as Tokens.Strong
-        }
-
-        return emphasisToken
-      },
-    },
+    tokenizer: emphasisTokenizer,
   })
 
   const renderer = new Renderer()
@@ -652,7 +655,7 @@ export function extractMarkdownImageRefs(content: string): {
   const localIds = new Set<string>()
   const sbPaths = new Set<string>()
 
-  const regex = /!\[[^\]]*\]\((local-img|sb-img):\/\/([^)\s]+)(?:\s+"[^"]*")?\)/g
+  const regex = privateImagePattern()
   let match: RegExpExecArray | null
   while ((match = regex.exec(withoutFences)) !== null) {
     if (match[1] === 'local-img') {
@@ -707,4 +710,18 @@ export function extractOutlineHeadings(markdown: string): HeadingItem[] {
   }
 
   return headings
+}
+
+// Layout comments belong only to an adjacent image, never to a code sample.
+export function stripFigureLayout(markdown: string) {
+  let fence: FenceState | null = null
+  const lines = markdown.split('\n')
+  return lines.filter((line,i) => {
+    if (fence) {
+      if (isFenceClose(line, fence)) fence = null
+      return true
+    }
+    fence = parseFenceOpen(line)
+    return !(figureLayout.test(line.trim()) && /^!\[.*\]\(.*\)\s*$/.test(lines[i-1] ?? ''))
+  }).join('\n')
 }

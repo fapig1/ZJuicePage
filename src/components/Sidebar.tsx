@@ -30,6 +30,16 @@ import type {
 } from '../types/note'
 import { TypographyPopover } from './TypographyPopover'
 
+// Notes are immutable snapshots. Avoid rescanning large manuscripts on each UI update.
+const excerpts = new WeakMap<Note, string>()
+function noteExcerpt(note: Note) {
+  const cached = excerpts.get(note)
+  if (cached !== undefined) return cached
+  const text = extractExcerpt(note.content, 90)
+  excerpts.set(note, text)
+  return text
+}
+
 interface SidebarProps {
   isOpen: boolean
   width: number
@@ -549,7 +559,7 @@ export function Sidebar({
                 </div>
 
                 <p className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed mb-1.5">
-                  {extractExcerpt(n.content, 90)}
+                  {noteExcerpt(n)}
                 </p>
 
                 <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]">

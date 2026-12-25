@@ -46,6 +46,7 @@ interface TopBarProps {
   onRestoreFromTrash: () => void
   onPermanentDelete: () => void
   onSyncNow: () => void
+  onReadSource?:()=>boolean
   onOpenShare: () => void
   onExport: (format: 'md' | 'html' | 'pdf') => void
 }
@@ -71,6 +72,7 @@ export function TopBar({
   onRestoreFromTrash,
   onPermanentDelete,
   onSyncNow,
+  onReadSource,
   onOpenShare,
   onExport,
 }: TopBarProps) {
@@ -134,7 +136,7 @@ export function TopBar({
       restore.current = (mobileMenuOpen ? mobileMenuRef : exportRef).current?.querySelector('button') ?? null
       closeMobileMenu()
       setExportOpen(false)
-      setRaw(true)
+      if(onReadSource?.()!==false)setRaw(true)
     }}><FileSearch size={15}/>查看/复制原始 Markdown</button>
 
   const handleQuickCreateAndMove = (e: React.FormEvent) => {

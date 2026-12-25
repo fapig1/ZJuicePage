@@ -8,6 +8,7 @@ import { getFoldableOutlineKeys, getVisibleOutlineRows } from '../lib/outline'
 import type { HeadingItem } from '../types/note'
 
 interface OutlinePanelProps {
+  badges?:(BadgeMatch & {label?:string})[]
   content?: string
   onSelectBadge?: (match: BadgeMatch) => void
   isOpen: boolean
@@ -21,7 +22,7 @@ const DEFAULT_NOTE_KEY = '__default__'
 const EMPTY_COLLAPSED: ReadonlySet<string> = new Set()
 
 export function OutlinePanel({
-  isOpen, content = "", onSelectBadge,
+  badges, isOpen, content = "", onSelectBadge,
   noteId,
   headings,
   onSelectHeading,
@@ -75,7 +76,7 @@ export function OutlinePanel({
   const [showBadges, setShowBadges] = useState(false)
   const [shape, setShape] = useState<Badge['shape']>()
   const [mode, setMode] = useState<Badge['mode']>()
-  const matches = useMemo(() => isOpen ? collectBadges(content) : [], [content, isOpen])
+  const matches = useMemo(() => isOpen ? badges??collectBadges(content) : [], [content, isOpen,badges])
   const filtered = matches.filter(m => (!shape || m.badge.shape === shape) && (!mode || m.badge.mode === mode))
   if (!isOpen) return null
 
@@ -128,8 +129,8 @@ export function OutlinePanel({
           </div>
           {!filtered.length && <div className="text-center text-xs py-6 text-[var(--text-muted)]">暂无标记</div>}
           {filtered.map(m => {
-            const target = content.slice(m.innerFrom, m.innerTo)
-            const prefix = content.slice(Math.max(0, m.from - 160), m.from).split('\n').pop()?.replace(/^[^<>]*>|<[^>]*>/g, '').trim().slice(-20)
+            const target = badges ? ('label' in m ? String(m.label??''):'') : content.slice(m.innerFrom, m.innerTo)
+            const prefix = badges ? undefined : content.slice(Math.max(0, m.from - 160), m.from).split('\n').pop()?.replace(/^[^<>]*>|<[^>]*>/g, '').trim().slice(-20)
             return <button key={m.from} className="flex items-center w-full gap-2 px-1 py-2 rounded text-xs hover:bg-[var(--bg-hover)]"
               onClick={() => onSelectBadge?.(m)}>
               {m.badge.mode === 'gloss' ? <span className="ink-gloss">词</span> :

@@ -10,6 +10,22 @@ export default defineConfig(({ mode }) => {
 
   return {
     base,
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return
+            if (id.includes('/@tiptap/')) return 'tiptap'
+            if (id.includes('/prosemirror-')) return 'prosemirror'
+            if (id.includes('/@codemirror/')) return 'codemirror'
+            if (id.includes('/katex/')) return 'katex'
+            if (id.includes('/@supabase/')) return 'supabase'
+            if (/\/(react-dom|react|scheduler)\//.test(id)) return 'react'
+          },
+          onlyExplicitManualChunks: true,
+        },
+      },
+    },
     plugins: [
       react(),
       tailwindcss(),

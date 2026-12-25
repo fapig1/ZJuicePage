@@ -1,10 +1,11 @@
+import { imageAtUrl } from './imageMarkdown'
 import { staticBadges } from './badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import katexCssUrl from 'katex/dist/katex.min.css?url'
 import { buildExportCss } from '../styles/exportCss'
 import type { FontMode, Note, ThemeMode } from '../types/note'
 import { resolveExportImages } from './images'
-import { renderMarkdown } from './markdown'
+import { renderMarkdown, stripFigureLayout } from './markdown'
 import { escapeHtml, sanitizeFilename } from './utils'
 
 function resolveKatexStylesheetUrl(): string {
@@ -37,19 +38,16 @@ export async function exportAsMarkdown(
     isOnline,
   )
 
-  let body = staticBadges(note.content)
+  let body = stripFigureLayout(staticBadges(note.content))
   const refLines: string[] = []
   let imgCounter = 0
 
   for (const [refUrl, dataUri] of dataUriByRef.entries()) {
-    imgCounter += 1
-    const refId = `img-${imgCounter}`
-    const escapedRef = refUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    body = body.replace(
-      new RegExp(`!\\[([^\\]]*)\\]\\(${escapedRef}\\)`, 'g'),
-      (_m, alt: string) => `![${alt || '图片'}][${refId}]`,
-    )
-    refLines.push(`[${refId}]: ${dataUri}`)
+    body = body.replace(imageAtUrl(refUrl), (_match, alt: string, title?: string) => {
+      const refId = 'img-' + ++imgCounter
+      refLines.push('[' + refId + ']: ' + dataUri + (title ? ' "' + title + '"' : ''))
+      return '![' + (alt || '图片') + '][' + refId + ']'
+    })
   }
 
   const trimmedStart = body.trimStart()

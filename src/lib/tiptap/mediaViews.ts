@@ -1,0 +1,374 @@
+import type { NodeViewRenderer, Editor } from '@tiptap/core'
+import type { EditorView } from '@tiptap/pm/view'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { ImageViewportManager } from '../imageViewportManager'
+import { resolveNoteImageBlob } from '../images'
+import { renderKatexHtml } from '../math'
+import { badgeButton } from '../badges'
+import type { Badge } from '../highlight'
+import { chapters, hiddenAt } from './chapters'
+import type { FigureAttrs } from './extensions'
+
+export interface LightboxImage {
+  url: string
+  caption: string
+  alt: string
+  release: () => void
+}
+interface Options {
+  supabase: SupabaseClient | null
+  isOnline: boolean
+  lightbox: (image: LightboxImage) => void
+  upload: (file: File, insert: (attrs: FigureAttrs) => void) => void
+  math: (tex: string, block: boolean, pos: number) => void
+}
+type Resource = { activate: (near: boolean, visible: boolean) => void; release: () => void }
+
+export function createMedia(root: HTMLElement, options: () => Options) {
+  const mobile = innerWidth < 640
+  const pool = new ImageViewportManager(mobile ? 9 : 24, mobile ? 60 * 1024 * 1024 : Infinity)
+  const resources = new Map<Element, Resource>()
+  const updates = new Set<(view: EditorView) => void>()
+  let near: IntersectionObserver | undefined, far: IntersectionObserver | undefined
+  const observe = (el: Element) => {
+    if (near) {
+      near.observe(el)
+      far?.observe(el)
+    } else resources.get(el)?.activate(true, true)
+  }
+  function resize() {
+    if (typeof IntersectionObserver === 'undefined') return
+    near?.disconnect()
+    far?.disconnect()
+    const height = root.clientHeight || innerHeight
+    near = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const box = e.rootBounds ?? root.getBoundingClientRect()
+          const visible =
+            e.boundingClientRect.top < box.bottom - (e.rootBounds ? Math.ceil(height * 1.5) : 0) &&
+            e.boundingClientRect.bottom > box.top + (e.rootBounds ? Math.ceil(height * 1.5) : 0)
+          resources.get(e.target)?.activate(e.isIntersecting, visible)
+        }
+      },
+      { root, rootMargin: Math.ceil(height * 1.5) + 'px 0px' },
+    )
+    far = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) if (!e.isIntersecting) resources.get(e.target)?.release()
+      },
+      { root, rootMargin: height * 3 + 'px 0px' },
+    )
+    resources.forEach((_, el) => observe(el))
+  }
+  resize()
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize)
+  observer?.observe(root)
+  function register(view: EditorView, fn: (view: EditorView) => void) {
+    updates.add(fn)
+    queueMicrotask(() => {
+      if (updates.has(fn)) fn(view)
+    })
+    return () => updates.delete(fn)
+  }
+  const math: NodeViewRenderer = ({ node, getPos, view, editor }) => {
+    const block = node.type.name === 'blockMath'
+    const dom = document.createElement(block ? 'div' : 'span')
+    dom.className = block ? 'ink-math-block' : 'ink-math-inline'
+    dom.contentEditable = 'false'
+    let active = false
+    const resource: Resource = {
+      activate(inRange) {
+        if (active && inRange && !dom.childNodes.length)
+          dom.innerHTML = renderKatexHtml(node.attrs.tex, block)
+      },
+      release() {
+        /* Preserve mounted math while scrolling to keep line metrics stable. */
+      },
+    }
+    const unregister = register(view, (v) => {
+      const pos = getPos()
+      const show = pos !== undefined && !hiddenAt(chapters.getState(v.state), pos)
+      if (active === show) return
+      active = show
+      if (show) {
+        resources.set(dom, resource)
+        observe(dom)
+      } else {
+        resources.delete(dom)
+        near?.unobserve(dom)
+        far?.unobserve(dom)
+        dom.replaceChildren()
+      }
+    })
+    function destroy() {
+      unregister()
+      resources.delete(dom)
+      near?.unobserve(dom)
+      far?.unobserve(dom)
+    }
+    dom.onclick = () => {
+      const pos = getPos()
+      if (editor.isEditable && pos !== undefined) options().math(node.attrs.tex, block, pos)
+    }
+    return { dom, destroy, ignoreMutation: () => true }
+  }
+  const anchor: NodeViewRenderer = ({ node, getPos }) => {
+    const dom = badgeButton(node.attrs as Badge, node.attrs.color, getPos() ?? 0)
+    dom.contentEditable = 'false'
+    return { dom, stopEvent: () => true, ignoreMutation: () => true }
+  }
+  const figure: NodeViewRenderer = ({ node, getPos, view, editor }) => {
+    const dom = document.createElement('figure')
+    dom.className = 'folio-figure'
+    dom.contentEditable = 'false'
+    const frame = document.createElement('button')
+    frame.type = 'button'
+    frame.className = 'folio-frame'
+    frame.setAttribute('aria-label', '查看大图')
+    const caption = document.createElement('textarea')
+    caption.rows = 1
+    caption.placeholder = '添加图注'
+    caption.setAttribute('aria-label', '图片图注')
+    const tools = document.createElement('div')
+    tools.className = 'folio-figure-tools'
+    dom.append(frame, caption, tools)
+    let current = node,
+      alive = true,
+      active = false,
+      generation = 0,
+      loading = false
+    let lease: ReturnType<typeof pool.acquire> | undefined
+    let blob: Blob | undefined
+    const img = new Image()
+    img.decoding = 'async'
+    function patch(attrs: Partial<FigureAttrs>) {
+      const pos = getPos()
+      if (
+        !alive ||
+        !editor.isEditable ||
+        pos === undefined ||
+        view.state.doc.nodeAt(pos) !== current
+      )
+        return
+      view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, ...attrs }))
+    }
+    function release() {
+      generation++
+      loading = false
+      img.removeAttribute('src')
+      img.remove()
+      lease?.release()
+      lease = undefined
+      blob = undefined
+    }
+    async function activate(inRange: boolean, visible: boolean) {
+      if (!active || !inRange || loading || img.hasAttribute('src')) return
+      const id = ++generation
+      const { src, alt } = current.attrs
+      const { supabase, isOnline } = options()
+      const valid = () => alive && active && id === generation && src === current.attrs.src
+      mountControls()
+      loading = true
+      delete frame.dataset.failed
+      try {
+        const match = /^(local|sb)-img:\/\/(.+)$/.exec(src)
+        let url = src
+        if (match) {
+          const result = await resolveNoteImageBlob(
+            { kind: match[1] === 'local' ? 'local' : 'sb', value: match[2] },
+            supabase,
+            isOnline,
+            visible ? 'viewport' : 'prefetch',
+          )
+          if (!valid()) return
+          if (!result) throw new Error('missing')
+          blob = result.blob
+          lease = pool.acquire(src, blob, result.width, result.height)
+          url = lease.url
+          if (result.width && result.height) ratio(result.width, result.height)
+        } else if (!/^(https?:\/\/|[./])/i.test(url)) throw new Error('scheme')
+        img.alt = alt
+        img.src = url
+        if (img.decode) await img.decode()
+        if (!valid()) return
+        if (img.naturalWidth) ratio(img.naturalWidth, img.naturalHeight)
+        frame.replaceChildren(img)
+      } catch {
+        if (valid()) {
+          release()
+          frame.dataset.failed = '图片暂不可用 · 点击重试'
+        }
+      } finally {
+        if (valid()) loading = false
+      }
+    }
+    function ratio(w: number, h: number) {
+      const before = dom.getBoundingClientRect()
+      frame.style.aspectRatio = w + ' / ' + h
+      if (before.bottom < root.getBoundingClientRect().top)
+        root.scrollTop += dom.getBoundingClientRect().height - before.height
+    }
+    frame.onclick = () => {
+      if (!img.parentElement) {
+        void activate(true, true)
+        return
+      }
+      const pin = blob ? pool.acquire(current.attrs.src, blob) : null
+      options().lightbox({
+        url: img.src,
+        caption: current.attrs.caption,
+        alt: img.alt,
+        release: () => pin?.release(),
+      })
+    }
+    let composing = false
+    caption.addEventListener('compositionstart', () => {
+      composing = true
+    })
+    caption.addEventListener('compositionend', () => {
+      composing = false
+      patch({ caption: caption.value })
+    })
+    caption.oninput = () => {
+      if (!composing) patch({ caption: caption.value })
+    }
+    let initial = ''
+    caption.onfocus = () => {
+      initial = caption.value
+    }
+    caption.onkeydown = (e) => {
+      if (e.key === 'Escape' && !composing) {
+        caption.value = initial
+        patch({ caption: initial })
+        caption.blur()
+      }
+    }
+    function control(label: string, run: () => void) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = label
+      button.title = label
+      button.onclick = () => {
+        if (editor.isEditable) run()
+      }
+      tools.append(button)
+      return button
+    }
+    const toggles: Array<() => void> = []
+    function mountControls() {
+      if (tools.childElementCount) return
+      for (const [name, width] of [
+        ['窄', 'narrow'],
+        ['中', 'medium'],
+        ['全宽', 'full'],
+      ] as const) {
+        const b = control(name, () => patch({ width }))
+        toggles.push(() => b.setAttribute('aria-pressed', String(current.attrs.width === width)))
+      }
+      for (const [name, align] of [
+        ['左', 'left'],
+        ['居中', 'center'],
+        ['右', 'right'],
+      ] as const) {
+        const b = control(name, () => patch({ align }))
+        toggles.push(() => b.setAttribute('aria-pressed', String(current.attrs.align === align)))
+      }
+      control('替换', () => {
+        const picker = document.createElement('input')
+        picker.type = 'file'
+        picker.accept = 'image/*'
+        const old = current.attrs.src
+        picker.onchange = () => {
+          const file = picker.files?.[0]
+          if (file)
+            options().upload(file, (a) => {
+              if (alive && old === current.attrs.src) patch(a)
+            })
+        }
+        picker.click()
+      })
+      control('删除', () => {
+        const p = getPos()
+        if (p !== undefined) view.dispatch(view.state.tr.delete(p, p + 1))
+      })
+      toggles.forEach((fn) => fn())
+    }
+    function sync() {
+      const a = current.attrs
+      dom.dataset.width = a.width
+      dom.dataset.align = a.align
+      if (!composing && caption.value !== a.caption) caption.value = a.caption
+      caption.dataset.empty = String(!a.caption)
+      caption.readOnly = !editor.isEditable
+      toggles.forEach((fn) => fn())
+      if (a.naturalWidth && a.naturalHeight)
+        frame.style.aspectRatio = a.naturalWidth + ' / ' + a.naturalHeight
+    }
+    sync()
+    const unregister = register(view, (v) => {
+      const p = getPos()
+      const show = p !== undefined && !hiddenAt(chapters.getState(v.state), p)
+      caption.readOnly = !editor.isEditable
+      if (show === active) return
+      active = show
+      if (active) {
+        resources.set(dom, { activate, release })
+        observe(dom)
+      } else {
+        resources.delete(dom)
+        near?.unobserve(dom)
+        far?.unobserve(dom)
+        release()
+      }
+    })
+    return {
+      dom,
+      stopEvent: (e) => !(e.type === 'dragstart' && editor.isEditable && e.target === dom),
+      ignoreMutation: () => true,
+      update(next) {
+        if (next.type !== current.type) return false
+        const changed = next.attrs.src !== current.attrs.src
+        current = next
+        sync()
+        if (changed) {
+          release()
+          if (active) observe(dom)
+        }
+        return true
+      },
+      destroy() {
+        alive = false
+        unregister()
+        resources.delete(dom)
+        near?.unobserve(dom)
+        far?.unobserve(dom)
+        release()
+      },
+    }
+  }
+  return {
+    views: { inlineMath: math, blockMath: math, figureImage: figure, anchorBadge: anchor },
+    refresh(view: EditorView) {
+      updates.forEach((fn) => fn(view))
+    },
+    retry() {
+      resources.forEach((_, el) => observe(el))
+    },
+    destroy() {
+      near?.disconnect()
+      far?.disconnect()
+      observer?.disconnect()
+      pool.dispose()
+    },
+  }
+}
+
+export function replaceFigure(editor: Editor, from: string, to: string) {
+  const tr = editor.state.tr
+  editor.state.doc.descendants((n, p) => {
+    if (n.type.name === 'figureImage' && n.attrs.src === from)
+      tr.setNodeMarkup(p, undefined, { ...n.attrs, src: to })
+  })
+  if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta('upload', true))
+}

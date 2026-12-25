@@ -38,6 +38,7 @@ export type FormatAction =
   | 'rule'
 
 interface Props {
+  selectionGuard?: { freeze(): void; restore(): void }
   activeHighlightColor: HighlightColor | null
   lastHighlightColor: HighlightColor
   onFormat: (action: FormatAction) => void
@@ -78,6 +79,7 @@ export function EditorToolbar({
   onUndo,
   dismiss,
   focusEditor,
+  selectionGuard,
   onInteractStart,
   onInteractEnd,
   onMenuOpenChange,
@@ -164,8 +166,10 @@ export function EditorToolbar({
       ref={root}
       className="ink-tools"
       style={mobile ? { left: 0, right: 0, bottom } : { left, top }}
-      onPointerDownCapture={() => onInteractStart?.()}
-      onTouchStartCapture={() => onInteractStart?.()}
+      onPointerDownCapture={() => { selectionGuard?.freeze(); onInteractStart?.() }}
+      onTouchStartCapture={() => { selectionGuard?.freeze(); onInteractStart?.() }}
+      onFocusCapture={() => selectionGuard?.freeze()}
+      onClickCapture={() => selectionGuard?.restore()}
       onPointerUpCapture={() => onInteractEnd?.()}
       onPointerCancelCapture={() => onInteractEnd?.()}
       onTouchEndCapture={() => onInteractEnd?.()}

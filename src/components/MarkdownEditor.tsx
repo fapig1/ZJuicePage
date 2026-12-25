@@ -190,7 +190,7 @@ export function MarkdownEditor({
   const [mobile,setMobile] = useState(false)
   const restoreFocus = useRef(false)
   useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 639px), (pointer: coarse)')
+    const media = window.matchMedia?.('(max-width: 639px)')
     const update = () => setMobile(media?.matches ?? window.innerWidth < 640)
     update()
     media?.addEventListener?.('change',update)
@@ -288,6 +288,11 @@ export function MarkdownEditor({
       from !== to && ((m.innerFrom === from && m.innerTo === to) || (m.from === from && m.to === to)))
     setModal({ match: existing, state, mode })
   }, [restorePreservedSelection])
+  const hadModal = useRef(false)
+  useEffect(() => {
+    if (hadModal.current && !modal && !readOnly) viewRef.current?.focus()
+    hadModal.current = !!modal
+  }, [modal, readOnly])
   function applyBadge(action: Parameters<typeof computeBadgeChange>[1]) {
     const view = viewRef.current
     if (!view) return
@@ -298,7 +303,6 @@ export function MarkdownEditor({
     setModal(undefined)
     if (!spec) setWarning(true)
     else view.dispatch({ ...spec, scrollIntoView: true, userEvent: 'input.badge' })
-    view.focus()
   }
   useEffect(() => {
     registerBadgeJump?.(m => {
@@ -813,7 +817,7 @@ export function MarkdownEditor({
         initial={modal.match?.badge} defaultMode={modal.mode}
         color={modal.match ? (modal.match.explicitColor ? modal.match.color : undefined)
           : getActiveHighlightColor(modal.state) ?? undefined}
-        onClose={() => { setModal(undefined); viewRef.current?.focus() }}
+        onClose={() => setModal(undefined)}
         onDelete={modal.match && (() => applyBadge({ type: 'delete', from: modal.match!.from }))}
         onSave={(badge, color) => applyBadge(modal.match
           ? { type: 'edit', from: modal.match.from, badge, color: color ?? null }

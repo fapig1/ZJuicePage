@@ -1,3 +1,4 @@
+import { dimensionsOf, measureImage } from './imageDimensions'
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type {
   CachedImageRecord,
@@ -321,7 +322,22 @@ export async function saveLocalImage(record: LocalImageRecord): Promise<void> {
 }
 
 export async function getLocalImage(id: string): Promise<LocalImageRecord | undefined> {
-  return withDbRetry('读取本地图片', (db) => db.get('local_images', id))
+  return withDbRetry('读取本地图片', async db => {
+    const record = await db.get('local_images', id)
+    if (record && !record.width) {
+      const size = await measureImage(record.blob)
+      if (size.width) {
+        Object.assign(record, size)
+        try {
+          const tx = db.transaction('local_images', 'readwrite')
+          const current = await tx.store.get(id)
+          if (current && !current.width) await tx.store.put({ ...current, ...size })
+          await tx.done
+        } catch { /* optional hint */ }
+      }
+    }
+    return record
+  })
 }
 
 export async function markLocalImageUploaded(id: string, uploadedPath: string): Promise<void> {
@@ -346,10 +362,18 @@ export async function getCachedImage(path: string): Promise<CachedImageRecord | 
   return withDbRetry('读取图片缓存', async (db) => {
     const record = await db.get('image_cache', path)
     if (record) {
-      // Refresh LRU timestamp asynchronously without blocking read or leaking rejections
-      void db
-        .put('image_cache', { ...record, cachedAt: new Date().toISOString() })
-        .catch(() => {})
+      if (!record.width) Object.assign(record, await measureImage(record.blob))
+      // Decode outside the transaction, then refresh only a still-present
+      // record so clearing the cache during decode cannot resurrect it.
+      void (async () => {
+        const tx = db.transaction('image_cache', 'readwrite')
+        const current = await tx.store.get(path)
+        if (current) {
+          const hints = current.width ? {} : dimensionsOf(record)
+          await tx.store.put({ ...current, ...hints, cachedAt: new Date().toISOString() })
+        }
+        await tx.done
+      })().catch(() => {})
     }
     return record
   })

@@ -1,3 +1,7 @@
+import { imageAtUrl } from './imageMarkdown'
+import { dimensionsOf, measureImage } from './imageDimensions'
+import type { ImageDimensions } from '../types/note'
+import { ImageDownloadQueue, type ImagePriority } from './imageViewportManager'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Note } from '../types/note'
 import {
@@ -21,13 +25,13 @@ export const ALLOWED_IMAGE_MIMES = new Set([
 
 export const MAX_RAW_BYTES = 10 * 1024 * 1024 // 10 MB
 export const MAX_COMPRESSED_BYTES = 5 * 1024 * 1024 // 5 MB
-const MAX_WIDTH = 1920
+const MAX_WIDTH = 1600
 const STORAGE_BUCKET = 'note-images'
 
 const inFlightImageUploads = new Map<string, Promise<string>>()
 const inFlightImageDownloads = new WeakMap<
   SupabaseClient,
-  Map<string, Promise<{ blob: Blob; mimeType: string } | null>>
+  ImageDownloadQueue<ImageDimensions & { blob: Blob; mimeType: string } | null>
 >()
 
 function inferImageMime(path: string, blobType: string): string {
@@ -66,13 +70,9 @@ function mimeToExt(mimeType: string): string {
   }
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 export async function validateAndCompressImage(
   file: File,
-): Promise<{ blob: Blob; mimeType: string; ext: string }> {
+): Promise<ImageDimensions & { blob: Blob; mimeType: string; ext: string }> {
   const mime = (file.type || '').toLowerCase()
   if (!ALLOWED_IMAGE_MIMES.has(mime)) {
     if (mime === 'image/svg+xml') {
@@ -85,12 +85,13 @@ export async function validateAndCompressImage(
     throw new Error('图片体积超过 10 MB 上限，请先裁剪或压缩后再插入')
   }
 
-  // Keep animated GIF or small images intact unless huge
+  let dimensions: ImageDimensions = {}
+  // Keep animated GIFs intact and enforce the storage limit on every fallback.
   if (mime === 'image/gif' || typeof document === 'undefined') {
     if (file.size > MAX_COMPRESSED_BYTES) {
       throw new Error('GIF 图片体积超过 5 MB 上限')
     }
-    return { blob: file, mimeType: mime, ext: mimeToExt(mime) }
+    return { ...await measureImage(file), blob: file, mimeType: mime, ext: mimeToExt(mime) }
   }
 
   try {
@@ -103,10 +104,12 @@ export async function validateAndCompressImage(
         el.src = imgUrl
       })
 
+      const { naturalWidth, naturalHeight } = img
+      dimensions = { naturalWidth, naturalHeight, width: naturalWidth, height: naturalHeight }
       const needsResize = img.naturalWidth > MAX_WIDTH
-      const needsCompress = file.size > 1.5 * 1024 * 1024
+      const needsCompress = file.size > 200 * 1024
       if (!needsResize && !needsCompress) {
-        return { blob: file, mimeType: mime, ext: mimeToExt(mime) }
+        return { ...dimensions, blob: file, mimeType: mime, ext: mimeToExt(mime) }
       }
 
       const scale = needsResize ? MAX_WIDTH / img.naturalWidth : 1
@@ -117,21 +120,20 @@ export async function validateAndCompressImage(
       canvas.width = targetWidth
       canvas.height = targetHeight
       const ctx = canvas.getContext('2d')
-      if (!ctx) {
-        return { blob: file, mimeType: mime, ext: mimeToExt(mime) }
-      }
+      if (!ctx) throw new Error('Canvas unavailable')
       ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
 
-      const targetMime = mime === 'image/png' ? 'image/webp' : 'image/jpeg'
+      const targetMime = 'image/webp'
       const compressed = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, targetMime, 0.85),
+        canvas.toBlob(resolve, targetMime, 0.84),
       )
 
-      if (compressed && compressed.size < file.size) {
+      if (compressed?.type === targetMime && compressed.size < file.size) {
         if (compressed.size > MAX_COMPRESSED_BYTES) {
           throw new Error('压缩后图片仍超过 5 MB 上限，请换用更小的图片')
         }
         return {
+          naturalWidth, naturalHeight, width: targetWidth, height: targetHeight,
           blob: compressed,
           mimeType: targetMime,
           ext: mimeToExt(targetMime),
@@ -150,19 +152,20 @@ export async function validateAndCompressImage(
   if (file.size > MAX_COMPRESSED_BYTES) {
     throw new Error('图片压缩后仍超过 5 MB 上限，请换用更小的图片')
   }
-  return { blob: file, mimeType: mime, ext: mimeToExt(mime) }
+  return { ...dimensions, blob: file, mimeType: mime, ext: mimeToExt(mime) }
 }
 
-export async function saveImageLocally(file: File): Promise<{
+export async function saveImageLocally(file: File): Promise<ImageDimensions & {
   id: string
   markdownToken: string
   ext: string
   mimeType: string
   blob: Blob
 }> {
-  const { blob, mimeType, ext } = await validateAndCompressImage(file)
+  const { blob, mimeType, ext, ...dimensions } = await validateAndCompressImage(file)
   const id = generateId()
   await saveLocalImage({
+    ...dimensions,
     id,
     blob,
     mimeType,
@@ -171,6 +174,7 @@ export async function saveImageLocally(file: File): Promise<{
   })
 
   return {
+    ...dimensions,
     id,
     markdownToken: `![图片](local-img://${id})`,
     ext,
@@ -202,7 +206,7 @@ export async function uploadLocalImageIdempotent(
       if (!cached) {
         await putCachedImage({
           path: record.uploadedPath,
-          blob: record.blob,
+          ...dimensionsOf(record), blob: record.blob,
           mimeType: record.mimeType,
           cachedAt: new Date().toISOString(),
           sizeBytes: record.blob.size,
@@ -227,7 +231,7 @@ export async function uploadLocalImageIdempotent(
 
     await putCachedImage({
       path: storagePath,
-      blob: record.blob,
+      ...dimensionsOf(record), blob: record.blob,
       mimeType: record.mimeType,
       cachedAt: new Date().toISOString(),
       sizeBytes: record.blob.size,
@@ -247,9 +251,10 @@ export function replaceMarkdownImageRef(
   fromUrl: string,
   toUrl: string,
 ): string {
-  const escaped = escapeRegExp(fromUrl)
-  const regex = new RegExp(`(!\\[[^\\]]*\\]\\()${escaped}((?:\\s+"[^"]*")?\\))`, 'g')
-  return content.replace(regex, `$1${toUrl}$2`)
+  return content.replace(imageAtUrl(fromUrl), (match, alt: string) => {
+    const start = alt.length + 4
+    return match.slice(0, start) + toUrl + match.slice(start + fromUrl.length)
+  })
 }
 
 export async function cleanupUnusedLocalImage(
@@ -269,11 +274,12 @@ async function resolveStorageBlob(
   storagePath: string,
   supabase: SupabaseClient | null,
   isOnline: boolean,
-): Promise<{ blob: Blob; mimeType: string } | null> {
+  priority: ImagePriority = 'prefetch',
+): Promise<ImageDimensions & { blob: Blob; mimeType: string } | null> {
   try {
     const cached = await getCachedImage(storagePath)
     if (cached) {
-      return { blob: cached.blob, mimeType: cached.mimeType }
+      return { ...dimensionsOf(cached), blob: cached.blob, mimeType: cached.mimeType }
     }
   } catch {
     // Fall back to network download if IndexedDB read fails
@@ -285,16 +291,11 @@ async function resolveStorageBlob(
 
   let clientDownloads = inFlightImageDownloads.get(supabase)
   if (!clientDownloads) {
-    clientDownloads = new Map()
+    clientDownloads = new ImageDownloadQueue()
     inFlightImageDownloads.set(supabase, clientDownloads)
   }
 
-  const existingDownload = clientDownloads.get(storagePath)
-  if (existingDownload) {
-    return existingDownload
-  }
-
-  const downloadTask = (async () => {
+  return clientDownloads.enqueue(storagePath, async () => {
     try {
       const { data, error } = await supabase.storage
         .from(STORAGE_BUCKET)
@@ -305,11 +306,12 @@ async function resolveStorageBlob(
         }
         return null
       }
+      const dimensions = await measureImage(data)
       const mimeType = inferImageMime(storagePath, data.type)
       try {
         await putCachedImage({
           path: storagePath,
-          blob: data,
+          ...dimensions, blob: data,
           mimeType,
           cachedAt: new Date().toISOString(),
           sizeBytes: data.size,
@@ -317,23 +319,19 @@ async function resolveStorageBlob(
       } catch {
         // Ignore IndexedDB cache write errors so the downloaded image still renders
       }
-      return { blob: data, mimeType }
+      return { ...dimensions, blob: data, mimeType }
     } catch {
       return null
-    } finally {
-      clientDownloads?.delete(storagePath)
     }
-  })()
-
-  clientDownloads.set(storagePath, downloadTask)
-  return downloadTask
+  }, priority)
 }
 
 export async function resolveNoteImageBlob(
   ref: { kind: 'local' | 'sb'; value: string },
   supabase: SupabaseClient | null,
   isOnline: boolean,
-): Promise<{ blob: Blob; mimeType: string; ext: string } | null> {
+  priority: ImagePriority = 'prefetch',
+): Promise<ImageDimensions & { blob: Blob; mimeType: string; ext: string } | null> {
   if (ref.kind === 'local') {
     try {
       const record = await getLocalImage(ref.value)
@@ -343,7 +341,7 @@ export async function resolveNoteImageBlob(
         record.mimeType || record.blob.type,
       )
       return {
-        blob: record.blob,
+        ...dimensionsOf(record), blob: record.blob,
         mimeType,
         ext: mimeToExt(mimeType),
       }
@@ -352,10 +350,10 @@ export async function resolveNoteImageBlob(
     }
   }
 
-  const resolved = await resolveStorageBlob(ref.value, supabase, isOnline)
+  const resolved = await resolveStorageBlob(ref.value, supabase, isOnline, priority)
   if (!resolved) return null
   return {
-    blob: resolved.blob,
+    ...dimensionsOf(resolved), blob: resolved.blob,
     mimeType: resolved.mimeType,
     ext: mimeToExt(resolved.mimeType),
   }
@@ -475,7 +473,7 @@ export async function resolveExportImages(
     } else {
       missingCount += 1
       next = next.replace(
-        new RegExp(`!\\[([^\\]]*)\\]\\(${escapeRegExp(ref)}\\)`, 'g'),
+        imageAtUrl(ref),
         '> *[图片未缓存，当前离线无法加载]*',
       )
     }

@@ -56,6 +56,7 @@ export function usePreviewBadges(
 }
 
 interface Props {
+  positionOf?: (el:HTMLElement)=>number
   host: RefObject<HTMLElement | null>
   noteId?: string
   answers?: Set<string>
@@ -64,7 +65,7 @@ interface Props {
   onDelete?: (m: BadgeMatch) => void
 }
 
-export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }: Props) {
+export function BadgeLayer({ positionOf, host, noteId, answers, matches, onEdit, onDelete }: Props) {
   // CM recycles lines when scrolling. Repack each physical row after reflow.
   useEffect(() => {
     const root = host.current
@@ -79,7 +80,7 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
         blocks.set(block, group)
       }
       for (const [block, group] of blocks) {
-        block.style.setProperty('--orb-space', 5 + 29 * group.length + 'px')
+        if(!positionOf)block.style.setProperty('--orb-space', 5 + 29 * group.length + 'px')
       }
       for (const group of blocks.values()) {
         const rows = new Map<number, HTMLElement[]>()
@@ -120,6 +121,7 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
   useEffect(() => {
     if (!active) return
     const { button, m } = active
+    if(positionOf&&m.badge.mode==='gloss')return
     button.setAttribute('aria-expanded', 'true')
     if (m.badge.mode === 'answer') button.setAttribute('aria-label', '收起答案')
     return () => {
@@ -149,7 +151,8 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
       if (hasDocumentSelection()) return
       const button = (e.target as Element).closest<HTMLElement>('[data-badge-from]')
       if (!button || !root?.contains(button)) return
-      const m = matches.find(item => item.from === Number(button.dataset.badgeFrom))
+      const pos=positionOf?.(button)??Number(button.dataset.badgeFrom)
+      const m = matches.find(item => item.from === pos || item.from<pos&&pos<item.to)
       if (!m) return
       const pinned = e.type === 'click'
       if (!pinned && (m.badge.mode !== 'gloss' || active?.pinned ||
@@ -212,7 +215,7 @@ export function BadgeLayer({ host, noteId, answers, matches, onEdit, onDelete }:
       document.removeEventListener('selectionchange', selectionChange)
       window.removeEventListener('resize', close)
     }
-  }, [active, host, matches, memory, noteId])
+  }, [active, host, matches, memory, noteId,positionOf])
 
   useLayoutEffect(() => {
     if (!active || !panel.current || active.m.badge.mode === 'gloss' || window.innerWidth >= 640) return

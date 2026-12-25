@@ -1,3 +1,4 @@
+import { privateImagePattern, imageAtUrl } from './imageMarkdown'
 import { staticBadges } from './badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Note, OwnedShareRecord, SharedNoteSnapshot } from '../types/note'
@@ -106,10 +107,6 @@ function transformOutsideFences(
   })
 
   return out.join('\n')
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function toShareError(err: unknown): Error & { code?: string } {
@@ -283,8 +280,7 @@ export function stripUnresolvableImagesForLocalShare(content: string): {
   strippedCount: number
 } {
   let strippedCount = 0
-  const regex =
-    /!\[[^\]]*\]\((?:local-img|sb-img):\/\/[^)\s]+(?:\s+"[^"]*")?\)/g
+  const regex = privateImagePattern()
 
   const next = transformOutsideFences(content, (line) =>
     line.replace(regex, () => {
@@ -512,11 +508,7 @@ export async function publishOrUpdateCloudShare(params: {
     replacement: string,
     isPlaceholder: boolean,
   ): string => {
-    const escaped = escapeRegExp(fromUrl)
-    const imgPattern = new RegExp(
-      `!\\[[^\\]]*\\]\\(${escaped}(?:\\s+"[^"]*")?\\)`,
-      'g',
-    )
+    const imgPattern = imageAtUrl(fromUrl)
     return transformOutsideFences(content, (line) =>
       isPlaceholder
         ? line.replace(imgPattern, replacement)
@@ -779,8 +771,7 @@ export async function forkSharedNoteToLocalNote(params: {
 
   // Strip untrusted internal image refs outside code fences so crafted share
   // payloads cannot probe or resolve the recipient's local/private images.
-  const untrustedInternalImgRegex =
-    /!\[[^\]]*\]\((?:local-img|sb-img):\/\/[^)\s]+(?:\s+"[^"]*")?\)/g
+  const untrustedInternalImgRegex = privateImagePattern()
   const sanitizedContent = transformOutsideFences(snapshot.content, (line) =>
     line.replace(untrustedInternalImgRegex, () => FORK_UNTRUSTED_IMG_PLACEHOLDER),
   )

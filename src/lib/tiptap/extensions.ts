@@ -1,0 +1,282 @@
+import {
+  getChangedRanges,
+  Extension,
+  InputRule,
+  Mark,
+  Node,
+  markInputRule,
+  type Editor,
+  type NodeViewRenderer,
+} from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import Link from '@tiptap/extension-link'
+import { Plugin } from '@tiptap/pm/state'
+import { HIGHLIGHT_PALETTE, isHighlightColor, type Badge, type HighlightColor } from '../highlight'
+import { renderKatexHtml, scanInlineMathAt } from '../math'
+import { CodeDecorations } from './codeDecorations'
+
+export const safeLink = (url: string) =>
+  !/[\s\\\u0000-\u001f]/.test(url) &&
+  /^(?:https?:\/\/|mailto:|tel:|[./#?]|[^:/?#]+(?:[/?#]|$))/i.test(url)
+
+function attributes(defaults: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(defaults).map(([key, value]) => [key, { default: value, rendered: false }]),
+  )
+}
+
+export const MildlinerHighlight = Mark.create({
+  name: 'mildlinerHighlight',
+  inclusive: false,
+  addAttributes: () => attributes({ color: 'yellow', explicitColor: false }),
+  renderHTML({ mark }) {
+    const color = HIGHLIGHT_PALETTE.find((c) => c.id === mark.attrs.color) ?? HIGHLIGHT_PALETTE[0]
+    return ['mark', { 'data-color': color.id, style: 'background-color:' + color.swatch + '66' }, 0]
+  },
+})
+
+const badge = { id: null, shape: 'dot', body: '', color: null }
+export const GlossBadge = Mark.create({
+  name: 'glossBadge',
+  inclusive: false,
+  excludes: 'glossBadge',
+  addAttributes: () => attributes(badge),
+  renderHTML: ({ mark }) => [
+    'span',
+    {
+      class: 'ink-gloss',
+      role: 'button',
+      tabindex: '0',
+      'data-badge-mode': 'gloss',
+      'data-badge-id': mark.attrs.id ?? '',
+      'data-badge-from': 'gloss',
+    },
+    0,
+  ],
+})
+
+export const AnchorBadge = Node.create({
+  name: 'anchorBadge',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  addAttributes: () => attributes({ ...badge, mode: 'note' }),
+  renderHTML: ({ node }) => [
+    'span',
+    {
+      class: 'ink-anchor',
+      'data-mode': node.attrs.mode,
+      'aria-label': node.attrs.mode === 'answer' ? '答案已折叠' : '留言',
+    },
+  ],
+})
+
+function mathNode(block: boolean) {
+  return Node.create({
+    name: block ? 'blockMath' : 'inlineMath',
+    group: block ? 'block' : 'inline',
+    inline: !block,
+    atom: true,
+    addAttributes: () => attributes({ tex: '' }),
+    renderHTML({ node }) {
+      const el = document.createElement(block ? 'div' : 'span')
+      el.className = block ? 'ink-math-block' : 'ink-math-inline'
+      el.innerHTML = renderKatexHtml(node.attrs.tex, block)
+      return el
+    },
+  })
+}
+export const InlineMath = mathNode(false)
+export const BlockMath = mathNode(true)
+
+export const FigureImage = Node.create({
+  name: 'figureImage',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes: () =>
+    attributes({
+      src: '',
+      alt: '',
+      title: null,
+      caption: '',
+      width: 'full',
+      align: 'center',
+      naturalWidth: null,
+      naturalHeight: null,
+    }),
+  renderHTML({ node }) {
+    const a = node.attrs
+    return [
+      'figure',
+      { 'data-align': a.align, 'data-width': a.width },
+      [
+        'div',
+        {
+          role: 'img',
+          'aria-label': a.alt,
+          style:
+            'aspect-ratio:' +
+            (a.naturalWidth && a.naturalHeight ? a.naturalWidth + '/' + a.naturalHeight : '16/9'),
+        },
+      ],
+      ['figcaption', {}, a.caption],
+    ]
+  },
+})
+
+// A source snapshot belongs to the session, never to rendered HTML.
+const Protocol = Extension.create({
+  name: 'folioProtocol',
+  priority: 1100,
+  addGlobalAttributes: () => [{ types: ['doc'], attributes: attributes({ source: null }) }],
+  addInputRules() {
+    const marks = this.editor.schema.marks
+    return [
+      markInputRule({ type: marks.bold, find: /(?<![\\*])\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*$/ }),
+      markInputRule({ type: marks.italic, find: /(?<![\\*])\*([^\s*](?:[^*\n]*[^\s*])?)\*$/ }),
+      markInputRule({ type: marks.strike, find: /(?<![\\~])~~([^\s~](?:[^~\n]*[^\s~])?)~~$/ }),
+      markInputRule({ type: marks.code, find: /(?<![\\\x60])\x60([^\x60\n]+)\x60$/ }),
+      markInputRule({
+        type: marks.mildlinerHighlight,
+        find: /(?<![\\=])==([^=\n]*[^\s=\\][^=\n]*)==$/,
+      }),
+      new InputRule({
+        find: /(?<![\\$])\$([^$\n]+)\$$/,
+        handler({ match, range, commands }) {
+          const math = scanInlineMathAt(match[0], 0).match
+          if (!math || /^\d+(?:[.,]\d+)?$/.test(math.tex)) return null
+          commands.insertContentAt(range, { type: 'inlineMath', attrs: { tex: math.tex } })
+        },
+      }),
+      new InputRule({
+        find: /^\$\$\n$/,
+        handler({ range, commands }) {
+          commands.insertContentAt(range, { type: 'blockMath' })
+        },
+      }),
+      // "- " has already wrapped the paragraph when the checkbox closes.
+      new InputRule({
+        find: /^\[([ xX])\] $/,
+        handler({ state, match, range, chain }) {
+          const p = state.doc.resolve(range.from)
+          if (p.depth < 3 || p.node(-1).type.name !== 'listItem') return null
+          chain()
+            .deleteRange(range)
+            .liftListItem('listItem')
+            .toggleTaskList()
+            .updateAttributes('taskItem', { checked: match[1] !== ' ' })
+            .run()
+        },
+      }),
+    ]
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        filterTransaction(tr) {
+          if (!tr.docChanged) return true
+          let valid = true
+          for (const {
+            newRange: { from, to },
+          } of getChangedRanges(tr)) {
+            tr.doc.nodesBetween(from, to, (node) => {
+              if (node.type.name !== 'table') return
+              const columns = node.firstChild?.childCount
+              node.forEach((row) => {
+                if (row.childCount !== columns) valid = false
+                row.forEach((cell) => {
+                  if (cell.attrs.rowspan !== 1 || cell.attrs.colspan !== 1) valid = false
+                })
+              })
+              return false
+            })
+          }
+          return valid
+        },
+      }),
+    ]
+  },
+})
+
+const GfmTable = Table.extend({
+  addCommands() {
+    return { ...this.parent?.(), mergeCells: () => () => false, mergeOrSplit: () => () => false }
+  },
+})
+
+export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
+  return [
+    StarterKit.configure({ link: false, underline: false, trailingNode: false }),
+    Link.configure({ openOnClick: false, autolink: false, isAllowedUri: safeLink }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    GfmTable,
+    TableRow,
+    TableHeader.extend({ content: 'paragraph' }),
+    TableCell.extend({ content: 'paragraph' }),
+    MildlinerHighlight,
+    GlossBadge,
+    views ? AnchorBadge.extend({ addNodeView: () => views.anchorBadge }) : AnchorBadge,
+    views ? InlineMath.extend({ addNodeView: () => views.inlineMath }) : InlineMath,
+    views ? BlockMath.extend({ addNodeView: () => views.blockMath }) : BlockMath,
+    views ? FigureImage.extend({ addNodeView: () => views.figureImage }) : FigureImage,
+    Protocol,
+    CodeDecorations,
+  ]
+}
+
+export function applyBadge(editor: Editor, value: Badge, color?: HighlightColor) {
+  if (!editor.isEditable || (color && !isHighlightColor(color))) return false
+  const { from, to, $from, $to } = editor.state.selection
+  if (value.mode !== 'gloss')
+    return editor.commands.insertContentAt(from, {
+      type: 'anchorBadge',
+      attrs: { ...value, color: color ?? null },
+    })
+  if (
+    from === to ||
+    !$from.sameParent($to) ||
+    !editor.state.doc.textBetween(from, to).trim() ||
+    editor.state.doc.rangeHasMark(from, to, editor.schema.marks.glossBadge)
+  )
+    return false
+  const chain = editor.chain().setMark('glossBadge', value)
+  if (color) chain.setMark('mildlinerHighlight', { color, explicitColor: true })
+  return chain.run()
+}
+
+export function applyHighlight(editor: Editor, color?: HighlightColor) {
+  const { from, to, empty } = editor.state.selection
+  if (!editor.isEditable || empty || (color && !isHighlightColor(color))) return false
+  for (const pos of [from, to]) {
+    const p = editor.state.doc.resolve(pos)
+    if (p.marks().some((mark) => mark.type.name === 'glossBadge')) return false
+  }
+  return color
+    ? editor.commands.setMark('mildlinerHighlight', { color, explicitColor: true })
+    : editor.commands.unsetMark('mildlinerHighlight')
+}
+
+export interface FigureAttrs {
+  src: string
+  alt: string
+  caption?: string
+  title?: string | null
+  width?: 'narrow' | 'medium' | 'full'
+  align?: 'left' | 'center' | 'right'
+  naturalWidth?: number
+  naturalHeight?: number
+}
+
+export function insertFigure(editor: Editor, attrs: FigureAttrs) {
+  if (!editor.isEditable || !/^(?:https?:|sb-img:|local-img:)\/\//i.test(attrs.src)) return false
+  return editor.commands.insertContent({ type: 'figureImage', attrs })
+}
+
+export function insertMath(editor: Editor, tex: string, block = false) {
+  if (!editor.isEditable || !tex.trim()) return false
+  return editor.commands.insertContent({ type: block ? 'blockMath' : 'inlineMath', attrs: { tex } })
+}

@@ -1,0 +1,384 @@
+import { MarkdownEditor } from '../components/MarkdownEditor'
+import { EditorView } from '@codemirror/view'
+
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import type { Editor } from '@tiptap/core'
+import type { Note } from '../types/note'
+import TiptapEditor from '../components/TiptapEditor'
+import type { EditorBridge, DocumentIndex } from '../lib/tiptap/documentIndex'
+import { markPrefix } from '../lib/highlight'
+import { getMeta, setMeta } from '../lib/db'
+import { resolveNoteImageBlob } from '../lib/images'
+
+vi.mock('../lib/db', () => ({ getMeta: vi.fn(async () => null), setMeta: vi.fn(async () => {}) }))
+vi.mock('../lib/images', () => ({
+  resolveImageUrlMap: vi.fn(async () => ({ urlMap: {}, objectUrls: [] })),
+  resolveNoteImageBlob: vi.fn(async () => ({ blob: new Blob(), width: 640, height: 320 })),
+}))
+const host = document.createElement('div')
+let root: ReturnType<typeof createRoot>
+let index: DocumentIndex | undefined
+const bridge = { current: null as EditorBridge | null }
+const saved = vi.fn()
+const picture =
+  '![测试](local-img://image)\n<!--foliotip-figure:v1 width=mid align=center size=640x320-->'
+const answer =
+  markPrefix(undefined, { mode: 'answer', body: 'hidden-answer', id: 'qa', shape: 'dot' }) +
+  '</mark>'
+const node = () => host.querySelector('.tiptap') as HTMLElement & { editor: Editor }
+const click = (sel: string) => act(() => host.querySelector<HTMLElement>(sel)!.click())
+async function mount(content: string, readOnly = false) {
+  const note = {
+    id: 'test-' + expect.getState().currentTestName,
+    content,
+    title: 'Test',
+    tags: [],
+  } as unknown as Note
+  await act(async () =>
+    root.render(
+      <TiptapEditor
+        note={note}
+        readOnly={readOnly}
+        supabase={null}
+        isOnline={false}
+        allTags={[]}
+        onAddTag={vi.fn()}
+        onRemoveTag={vi.fn()}
+        onDirty={vi.fn()}
+        bridge={bridge}
+        upload={vi.fn()}
+        onTitleChange={vi.fn()}
+        onContentChange={saved}
+        onIndex={(v) => (index = v)}
+      >
+        <div>legacy editor</div>
+      </TiptapEditor>,
+    ),
+  )
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:img')
+      static revokeObjectURL = vi.fn()
+    },
+  )
+  Object.defineProperties(Range.prototype, {
+    getClientRects: { configurable: true, value: () => [] },
+    getBoundingClientRect: { configurable: true, value: () => new DOMRect() },
+  })
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => null })
+  document.body.append(host)
+  root = createRoot(host)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  Reflect.deleteProperty(document, 'elementFromPoint')
+  host.remove()
+  vi.unstubAllGlobals()
+  Reflect.deleteProperty(Range.prototype, 'getClientRects')
+  Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect')
+})
+it('falls back before mounting unsafe HTML and preserves the source', async () => {
+  await mount('<script>bad()</script>')
+  expect(host.textContent).toContain('兼容模式')
+  expect(host.textContent).toContain('legacy editor')
+  expect(bridge.current).toBeNull()
+  expect(saved).not.toHaveBeenCalled()
+})
+it('keeps the exact view, selection, document, undo history and scroll position', async () => {
+  const md = 'abc\n\n- [ ] item'
+  await mount(md)
+  const el = node(),
+    e = el.editor,
+    scroll = host.querySelector('.folio-scroll')!
+  act(() => {
+    e.commands.insertContentAt(2, 'Z')
+  })
+  const { doc, selection } = e.state
+  scroll.scrollTop = 125
+  await mount(md, true)
+  expect(node()).toBe(el)
+  expect(e.isEditable).toBe(false)
+  expect(scroll.scrollTop).toBe(125)
+  expect(e.state.selection).toBe(selection)
+  act(() => {
+    e.commands.insertContent('bad')
+  })
+  click('input[type=checkbox]')
+  expect(e.state.doc).toBe(doc)
+  expect(saved).not.toHaveBeenCalled()
+  await mount(md, false)
+  act(() => {
+    e.commands.undo()
+  })
+  expect(e.getText()).toContain('abc')
+})
+it('reads the latest unsaved snapshot once and echoes it without remounting', async () => {
+  await mount('abc')
+  const e = node().editor
+  act(() => {
+    e.commands.insertContentAt(4, '中')
+  })
+  expect(saved).not.toHaveBeenCalled()
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(saved).toHaveBeenCalledWith('abc中')
+  await mount('abc中')
+  expect(node().editor).toBe(e)
+  expect(bridge.current!.flush()).toBe(true)
+  expect(saved).toHaveBeenCalledOnce()
+})
+it('retains lightbox and caption geometry in both modes, disables caption writes', async () => {
+  await mount(picture)
+  const fig = host.querySelector('figure')!
+  const cap = fig.querySelector('textarea')!
+  expect(fig.dataset.width).toBe('medium')
+  click('[title=窄]')
+  click('[title=右]')
+  act(() => {
+    cap.value = '图注'
+    cap.dispatchEvent(new Event('input'))
+  })
+  expect(fig.dataset.width).toBe('narrow')
+  expect(fig.dataset.align).toBe('right')
+  act(() => {
+    bridge.current!.flush()
+  })
+  expect(saved.mock.calls[0][0]).toContain('caption=title')
+  await mount(saved.mock.calls[0][0], true)
+  expect(cap.readOnly).toBe(true)
+  expect(host.querySelector('figure')).toBe(fig)
+  click('.folio-frame')
+  expect(host.querySelector('dialog p')?.textContent).toBe('图注')
+  click('[aria-label=关闭预览]')
+  expect(host.querySelector('dialog')).toBeNull()
+})
+it('keeps a single private answer popover accessible in read-only mode', async () => {
+  await mount('正文' + answer, true)
+  expect(host.innerHTML).not.toContain('hidden-answer')
+  expect(index?.badges).toHaveLength(1)
+  click('.ink-badge')
+  expect(document.querySelectorAll('.badge-card')).toHaveLength(1)
+  expect(document.querySelector('.badge-card')?.textContent).toContain('hidden-answer')
+  expect(saved).not.toHaveBeenCalled()
+})
+it('defers hidden math, code and image requests and reveals ancestors from the outline', async () => {
+  await mount(
+    '# 一\n\n' +
+      '正'.repeat(20001) +
+      '\n\n# 二\n\n## 小节\n\n$x$\n\n' +
+      picture +
+      '\n\n~~~c\nint x;\n~~~',
+  )
+  expect(host.querySelector('.katex')).toBeNull()
+  expect(host.querySelector('.ink-code-keyword')).toBeNull()
+  expect(resolveNoteImageBlob).not.toHaveBeenCalled()
+  await act(async () => {
+    bridge.current!.jump(index!.headings[2].line)
+  })
+  expect(host.querySelector('.katex')).toBeTruthy()
+  expect(host.querySelector('.ink-code-keyword')).toBeTruthy()
+  expect(resolveNoteImageBlob).toHaveBeenCalledOnce()
+  expect(setMeta).toHaveBeenCalledWith(expect.stringContaining('test'), '[]')
+  expect(saved).not.toHaveBeenCalled()
+})
+it('restores local fold state without changing Markdown', async () => {
+  vi.mocked(getMeta).mockResolvedValueOnce('["1-标题-1"]')
+  await mount('# 标题\n\n文本')
+  expect(host.querySelector('.folio-folded')?.textContent).toBe('文本')
+  click('.folio-fold')
+  expect(host.querySelector('.folio-folded')).toBeNull()
+  expect(saved).not.toHaveBeenCalled()
+})
+it('shows a desktop toolbar and applies bold to a real PM selection', async () => {
+  await mount('abc')
+  const e = node().editor
+  await act(async () => {
+    e.view.focus()
+    e.commands.setTextSelection({ from: 1, to: 3 })
+    await new Promise((r) => setTimeout(r, 36))
+  })
+  click('.ink-bubble [aria-label=加粗]')
+  expect(host.querySelector('strong')?.textContent).toBe('ab')
+})
+it('uses the mobile dock and slash insertion commands', async () => {
+  vi.stubGlobal('innerWidth', 390)
+  await mount('')
+  const e = node().editor
+  await act(async () => {
+    e.view.focus()
+    e.commands.insertContent('/bg')
+    await new Promise((r) => setTimeout(r, 36))
+  })
+  expect(host.querySelector('.ink-dock')).toBeTruthy()
+  expect(host.querySelector('.ink-blocks')?.textContent).toContain('表格')
+  click('.ink-blocks button')
+  expect(host.querySelectorAll('td')).toHaveLength(6)
+  expect(e.getText()).not.toContain('/bg')
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+})
+
+it('prevents an incoming revision from overwriting a dirty editor or being overwritten', async () => {
+  await mount('本地原文')
+  const e = node().editor
+  act(() => {
+    e.commands.insertContentAt(1, '未保存')
+  })
+  await mount('远端原文')
+  expect(node().editor).toBe(e)
+  expect(e.getText()).toContain('未保存')
+  act(() => {
+    expect(bridge.current!.flush()).toBe(false)
+  })
+  expect(saved).not.toHaveBeenCalled()
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('下载私密草稿')
+})
+it('preserves pending edits on an unrepresentable write and resumes after undo', async () => {
+  await mount('原文')
+  const e = node().editor
+  act(() => {
+    e.commands.insertContentAt(1, { type: 'inlineMath', attrs: { tex: '$' } })
+  })
+  act(() => {
+    expect(bridge.current!.flush()).toBe(false)
+  })
+  expect(saved).not.toHaveBeenCalled()
+  expect(bridge.current!.dirty()).toBe(true)
+  act(() => {
+    e.commands.undo()
+  })
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(saved).toHaveBeenCalledWith('原文')
+})
+it('maps an upload onto the latest image without losing edits or recreating removed nodes', async () => {
+  await mount('正文\n\n' + picture)
+  const e = node().editor
+  act(() => {
+    e.commands.insertContentAt(1, '新')
+  })
+  act(() => {
+    bridge.current!.replace('local-img://image', 'sb-img://user/x.webp')
+  })
+  expect(saved.mock.calls[0][0]).toContain('新正文')
+  expect(saved.mock.calls[0][0]).toContain('sb-img://user/x.webp')
+  await mount(saved.mock.calls[0][0])
+  click('[title=删除]')
+  act(() => {
+    bridge.current!.replace('sb-img://user/x.webp', 'sb-img://user/y.webp')
+  })
+  expect(saved.mock.calls.at(-1)?.[0]).toBe('新正文')
+  expect(host.querySelector('figure')).toBeNull()
+})
+it('opens a math field without exposing source delimiters and cancels without edits', async () => {
+  await mount('关系 $a+b$。')
+  click('.ink-math-inline')
+  expect(host.querySelector<HTMLInputElement>('.folio-field input')?.value).toBe('a+b')
+  click('.folio-field button[type=button]')
+  expect(bridge.current!.dirty()).toBe(false)
+  expect(host.querySelector('.tiptap')?.textContent).not.toContain('$a+b$')
+})
+function pointer(target: Element, type = 'touch') {
+  const ev = new Event('pointerdown', { bubbles: true, cancelable: true })
+  Object.defineProperty(ev, 'pointerType', { value: type })
+  target.dispatchEvent(ev)
+}
+it.each([
+  ['mouse', 10],
+  ['touch', 28],
+  ['pen', 28],
+] as const)('places %s selection and palette below', async (type, gap) => {
+  await mount('abc')
+  const e = node().editor
+  vi.spyOn(e.view, 'coordsAtPos').mockReturnValue({ left: 300, right: 300, top: 220, bottom: 244 })
+  await act(async () => {
+    pointer(host, type)
+    e.view.focus()
+    e.commands.setTextSelection({ from: 1, to: 3 })
+    await new Promise((r) => setTimeout(r, 40))
+  })
+  expect(host.querySelector<HTMLElement>('.ink-tools')?.style.top).toBe(244 + gap + 'px')
+  click('[aria-label="高亮颜色"]')
+  expect(host.querySelector<HTMLElement>('.ink-colors')?.style.top).toBe('42px')
+  click('[aria-label="更多格式"]')
+  expect(host.querySelector<HTMLElement>('.ink-more')?.style.top).toBe('42px')
+})
+for (const engine of ['CM', 'PM']) {
+  it.each(['bold', 'color', 'badge'])(
+    engine + ' restores a collapsed mobile range for %s',
+    async (action) => {
+      vi.stubGlobal('innerWidth', 390)
+      if (engine === 'PM') await mount('abcdef')
+      else
+        await act(async () =>
+          root.render(
+            <MarkdownEditor
+              noteId="mobile"
+              title=""
+              content="abcdef"
+              tags={[]}
+              allTags={[]}
+              editorMode="live"
+              supabase={null}
+              isOnline={false}
+              onContentChange={saved}
+              onTitleChange={vi.fn()}
+              onAddTag={vi.fn()}
+              onRemoveTag={vi.fn()}
+              onUploadImageFile={vi.fn()}
+            />,
+          ),
+        )
+      const e = node()?.editor
+      const cm = e ? null : EditorView.findFromDOM(host.querySelector('.cm-content')!)!
+      act(() => {
+        if (cm) {
+          cm.focus()
+          cm.dispatch({ selection: { anchor: 0, head: 3 } })
+        } else {
+          e.view.focus()
+          e.commands.setTextSelection({ from: 1, to: 4 })
+        }
+      })
+      async function tap(sel: string) {
+        const button = host.querySelector<HTMLElement>(sel)!
+        act(() => pointer(button))
+        await act(async () => {
+          if (cm) {
+            cm.contentDOM.blur()
+            cm.dispatch({ selection: { anchor: 6 } })
+          } else {
+            e.view.dom.blur()
+            e.commands.setTextSelection(7)
+          }
+          await new Promise((r) => setTimeout(r, 35))
+        })
+        expect(button.isConnected).toBe(true)
+        act(() => button.click())
+      }
+      if (action === 'badge') {
+        await tap('[aria-label="词解/标记"]')
+        expect(host.querySelector('.badge-modal')?.textContent).toContain('悬停在词上查看释义')
+      } else if (action === 'bold') {
+        await tap('[aria-label="加粗"]')
+        if (cm) expect(cm.state.doc.toString()).toBe('**abc**def')
+        else expect(host.querySelector('strong')?.textContent).toBe('abc')
+      } else {
+        await tap('[aria-label="高亮颜色"]')
+        await tap('.ink-colors button:nth-of-type(2)')
+        if (cm) expect(cm.state.doc.toString()).toMatch(/>abc<\/mark>def$/)
+        else expect(e.state.doc.rangeHasMark(1, 4, e.schema.marks.mildlinerHighlight)).toBe(true)
+      }
+    },
+  )
+}
