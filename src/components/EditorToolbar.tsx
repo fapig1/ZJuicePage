@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { HIGHLIGHT_PALETTE, type HighlightColor } from '../lib/highlight'
+import { calculateSubmenuPlacement, getViewportBounds } from '../lib/overlayPosition'
 import './editorMenus.css'
 
 export type FormatAction =
@@ -50,6 +51,7 @@ interface Props {
   focusEditor?: () => void
   top?: number
   left?: number
+  placement?: 'above' | 'below'
 }
 
 const more = [
@@ -76,6 +78,7 @@ export function EditorToolbar({
   mobile,
   top = 0,
   left = 0,
+  placement = 'below',
 }: Props) {
   const [menu, setMenu] = useState<'colors' | 'more'>()
   const root = useRef<HTMLDivElement>(null)
@@ -136,8 +139,13 @@ export function EditorToolbar({
     }
   }, [menu, mobile, dismiss, focusEditor])
   const tint = HIGHLIGHT_PALETTE.find((p) => p.id === (activeHighlightColor ?? lastHighlightColor))
-  const height = menu === 'colors' ? 48 : 248
-  const above = top >= height + 14
+  const viewport = getViewportBounds()
+  const subPlacement = calculateSubmenuPlacement({
+    bubbleTop: top,
+    bubblePlacement: placement,
+    menuHeight: menu === 'colors' ? 48 : 248,
+    viewport,
+  })
   return (
     <div
       ref={root}
@@ -226,11 +234,11 @@ export function EditorToolbar({
               ? {
                   bottom: 'calc(100% + 6px)',
                   left: 8,
-                  maxHeight: (window.visualViewport?.height ?? innerHeight) - 64,
+                  maxHeight: Math.max(80, viewport.height - 64),
                 }
-              : above
-                ? { bottom: 42 }
-                : { top: 42, maxHeight: innerHeight - top - 50 }
+              : subPlacement.openAbove
+                ? { bottom: 42, maxHeight: subPlacement.maxHeight }
+                : { top: 42, maxHeight: subPlacement.maxHeight }
           }
           role="dialog"
           aria-label={menu === 'colors' ? '选择高亮颜色' : '更多格式'}
