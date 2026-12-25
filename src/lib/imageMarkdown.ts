@@ -23,5 +23,5 @@ export function normalizeCaption(value: string) {
   return value
     .replace(/\r\n?/g, '\n')
     .replace(/\n(?:[ \t]*\n)+/g, ' ')
-    .replace(/\n(?=[ \t]*(?:[#>*_~+-]|\d+[.)]|\x60|<|\|| {4}))/g, ' ')
+    .replace(/\n(?=[ \t]*(?:[=#>*_~+-]|\d+[.)]|\x60|<|\|| {4}))/g, ' ')
 }

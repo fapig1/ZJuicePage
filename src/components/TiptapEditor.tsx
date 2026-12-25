@@ -1,3 +1,5 @@
+import { ScrollTools } from './ScrollTools'
+import { BlockTools, jumpEnd } from './BlockTools'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
 import { Editor, Extension, type JSONContent } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
@@ -218,6 +220,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         ]
       },
     })
+    let pastePlain = false
     const e: Editor = new Editor({
       element: host.current!,
       editable: !readOnly,
@@ -233,7 +236,14 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           'aria-label': '笔记正文',
           spellcheck: 'false',
         },
+        handleKeyDown(_view, event) {
+          pastePlain =
+            event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v'
+          return false
+        },
         handlePaste(view, event) {
+          const literal = pastePlain
+          pastePlain = false
           if (!e.isEditable) return true
           const data = event.clipboardData
           const files = Array.from(data?.files ?? []).filter((f) => f.type.startsWith('image/'))
@@ -243,6 +253,29 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           }
           const plain = data?.getData('text/plain')
           if (!plain || e.isActive('codeBlock')) return false
+          function pasteText(text: string) {
+            const lines = text.replace(/\r\n?/g, '\n').split('\n')
+            if (lines.length === 1) {
+              view.dispatch(view.state.tr.insertText(text))
+              return true
+            }
+            return e.commands.insertContent(
+              lines.map((line) => ({
+                type: 'paragraph',
+                content: line ? [{ type: 'text', text: line }] : [],
+              })),
+            )
+          }
+          if (literal) return pasteText(plain)
+          if (!view.state.selection.empty && /^https?:\/\//i.test(plain) && safeLink(plain))
+            return e.commands.setLink({ href: plain })
+          if (data?.getData('text/html') && !/data-mode/i.test(plain)) return false
+          if (
+            !/(?:^|\n)(?:#{1,6} |[-*+] |\d+\. |> |\x60{3}|~~~|\||\$\$)|\*\*|~~|\$[^$\n]+\$|==|<mark\b|\]\(/.test(
+              plain,
+            )
+          )
+            return false
           let original = ''
           if (/data-mode/i.test(plain)) {
             try {
@@ -254,8 +287,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           }
           const parsed = parsePastedMarkdown(plain, original)
           if (fallbackReason(parsed)) {
-            view.dispatch(view.state.tr.insertText(plain))
-            return true
+            return pasteText(plain)
           }
           const nodes = parsed.content!
           if (nodes.length === 1 && nodes[0].type === 'paragraph')
@@ -280,7 +312,16 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
             window.open(href, '_blank', 'noopener,noreferrer')
           else {
             e.commands.setTextSelection(pos)
-            setField({ kind: 'link', value: href })
+            e.commands.extendMarkRange('link')
+            const range = e.state.selection
+            e.commands.setTextSelection(pos)
+            setField({
+              kind: 'link',
+              value: href,
+              selection: range,
+              anchor: link,
+              label: e.state.doc.textBetween(range.from, range.to),
+            })
           }
           return true
         },
@@ -337,7 +378,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
               (el) => e.view.posAtDOM(el, 0) === pos,
             ) ?? e.view.nodeDOM(pos)
           if (target instanceof HTMLElement) {
-            target.scrollIntoView({ block: 'center' })
+            target.scrollIntoView({ block: 'center', behavior: 'smooth' })
             flashBadge(target)
           }
         })
@@ -378,6 +419,18 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         (readOnly ? 'folio-reading' : '')
       }
       ref={root}
+      onClick={(ev) => {
+        if (readOnly || !editor || editor.isDestroyed) return
+        const last = editor.view.dom.lastElementChild
+        if (
+          last &&
+          ev.clientY > last.getBoundingClientRect().bottom &&
+          [editor.view.dom, host.current, host.current?.parentElement, root.current].includes(
+            ev.target as HTMLElement,
+          )
+        )
+          jumpEnd(editor)
+      }}
     >
       <div className="mx-auto max-w-[var(--editor-content-max-width,760px)] min-h-full">
         <input
@@ -397,6 +450,14 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
             onRemoveTag={props.onRemoveTag}
           />
         </div>
+        <ScrollTools
+          root={root}
+          reading={readOnly}
+          jump={() => {
+            if (editor && !readOnly) jumpEnd(editor)
+          }}
+        />
+        {editor && !editor.isDestroyed && !readOnly && <BlockTools e={editor} />}
         <div ref={host} className="folio-host" />
         {editor && !editor.isDestroyed && (
           <TiptapTools

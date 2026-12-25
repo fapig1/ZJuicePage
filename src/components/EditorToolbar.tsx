@@ -1,4 +1,10 @@
 import {
+  Link2,
+  Strikethrough,
+  Pilcrow,
+  Heading1,
+  Heading2,
+  Heading3,
   Bold,
   Code,
   Eraser,
@@ -357,7 +363,19 @@ export function EditorToolbar({
                 </>
               )}
               {more.map(([action, label]) => (
-                <button key={action} onClick={() => onFormat(action)}>
+                <button data-action={action} key={action} onClick={() => onFormat(action)}>
+                  {(() => {
+                    const Icon = {
+                      link: Link2,
+                      strike: Strikethrough,
+                      paragraph: Pilcrow,
+                      h1: Heading1,
+                      h2: Heading2,
+                      h3: Heading3,
+                      clear: Eraser,
+                    }[action]
+                    return <Icon size={15} />
+                  })()}
                   {label}
                 </button>
               ))}

@@ -1,3 +1,6 @@
+import { callouts, type Callout } from '../callouts'
+import { GapCursor } from '@tiptap/pm/gapcursor'
+import { TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { DOMSerializer } from '@tiptap/pm/model'
@@ -167,10 +170,66 @@ function orbSpace(doc: PMNode, set: DecorationSet, from: number, to: number) {
   return set
 }
 
+export function insertParagraph(editor: Editor, pos: number) {
+  if (!editor.isEditable) return false
+  const { tr, schema } = editor.state
+  tr.insert(pos, schema.nodes.paragraph.create())
+  editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1)).scrollIntoView())
+  editor.view.focus()
+  return true
+}
+export function exitBlock(editor: Editor) {
+  const { $from, node } = editor.state.selection as typeof editor.state.selection & {
+    node?: PMNode
+  }
+  if (node?.isBlock) return insertParagraph(editor, editor.state.selection.to)
+  for (let i = $from.depth; i > 0; i--)
+    if (['codeBlock', 'table', 'blockquote'].includes($from.node(i).type.name))
+      return insertParagraph(editor, $from.after(i))
+  return false
+}
 const Protocol = Extension.create({
   name: 'folioProtocol',
   priority: 1100,
-  addGlobalAttributes: () => [{ types: ['doc'], attributes: attributes({ source: null }) }],
+
+  addKeyboardShortcuts() {
+    return {
+      'Mod-Enter': () => exitBlock(this.editor),
+      Enter: () => {
+        const { selection } = this.editor.state
+        if (selection instanceof GapCursor) return insertParagraph(this.editor, selection.from)
+        const p = selection.$from
+        if (
+          !selection.empty ||
+          p.parent.type.name !== 'codeBlock' ||
+          p.parentOffset !== p.parent.content.size ||
+          !p.parent.textContent.endsWith('\n')
+        )
+          return false
+        this.editor.commands.deleteRange({ from: p.pos - 1, to: p.pos })
+        return exitBlock(this.editor)
+      },
+    }
+  },
+  addGlobalAttributes: () => [
+    {
+      types: ['blockquote'],
+      attributes: {
+        callout: {
+          default: null,
+          renderHTML: (a) =>
+            a.callout && Object.hasOwn(callouts, a.callout)
+              ? {
+                  class: 'callout callout-' + a.callout,
+                  'data-callout': a.callout,
+                  'data-label': callouts[a.callout as Callout],
+                }
+              : {},
+        },
+      },
+    },
+    { types: ['doc'], attributes: attributes({ source: null }) },
+  ],
   addInputRules() {
     const marks = this.editor.schema.marks
     return [
@@ -214,6 +273,54 @@ const Protocol = Extension.create({
   },
   addProseMirrorPlugins() {
     return [
+      new Plugin({
+        props: {
+          handleKeyDown(view, event) {
+            if (
+              !view.editable ||
+              event.isComposing ||
+              event.shiftKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.altKey
+            )
+              return false
+            const { selection, doc, tr } = view.state
+            const dir = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+            if (!dir || selection instanceof GapCursor) return false
+            const point = selection.$from
+            if (!point.depth || !selection.empty) return false
+            const pos = dir > 0 ? point.after(1) : point.before(1)
+            if (!pos || pos >= doc.content.size) return false
+            const edge = TextSelection.findFrom(doc.resolve(pos), -dir, true)
+            if (edge?.head !== point.pos) return false
+            const gap = doc.resolve(pos)
+            if (
+              ![gap.nodeBefore, gap.nodeAfter].every(
+                (n) =>
+                  n &&
+                  ['table', 'codeBlock', 'blockMath', 'figureImage', 'blockquote'].includes(
+                    n.type.name,
+                  ),
+              )
+            )
+              return false
+            view.dispatch(tr.setSelection(new GapCursor(gap)).scrollIntoView())
+            return true
+          },
+          handleTextInput(view, from, _to, text) {
+            if (!view.editable || !(view.state.selection instanceof GapCursor)) return false
+            const { schema, tr } = view.state
+            tr.insert(from, schema.nodes.paragraph.create(null, schema.text(text)))
+            view.dispatch(
+              tr
+                .setSelection(TextSelection.create(tr.doc, from + 1 + text.length))
+                .scrollIntoView(),
+            )
+            return true
+          },
+        },
+      }),
       new Plugin<DecorationSet>({
         state: {
           init: (_, { doc }) => orbSpace(doc, DecorationSet.empty, 0, doc.content.size),
@@ -234,6 +341,44 @@ const Protocol = Extension.create({
         },
       }),
       new Plugin({
+        // GFM has exactly one header and one alignment per column. PM can
+        // create plain cells when adding rows or deleting the first row.
+        appendTransaction(transactions, _old, state) {
+          const changed = new Set<number>()
+          for (const tr of transactions)
+            if (tr.docChanged)
+              for (const {
+                newRange: { from, to },
+              } of getChangedRanges(tr)) {
+                const end = Math.min(to, state.doc.content.size)
+                if (from <= end)
+                  state.doc.nodesBetween(from, end, (n, pos) => {
+                    if (n.type.name === 'table') {
+                      changed.add(pos)
+                      return false
+                    }
+                  })
+              }
+          const tr = state.tr
+          for (const pos of changed) {
+            const table = state.doc.nodeAt(pos)!
+            const align = Array.from({ length: table.firstChild!.childCount }, (_, col) => {
+              let value = null
+              table.forEach((row) => {
+                value ??= row.child(col).attrs.align
+              })
+              return value
+            })
+            table.forEach((row, y, r) =>
+              row.forEach((cell, x, col) => {
+                const type = r === 0 ? state.schema.nodes.tableHeader : state.schema.nodes.tableCell
+                if (cell.type !== type || cell.attrs.align !== align[col])
+                  tr.setNodeMarkup(pos + 2 + y + x, type, { ...cell.attrs, align: align[col] })
+              }),
+            )
+          }
+          return tr.docChanged ? tr : null
+        },
         filterTransaction(tr) {
           if (!tr.docChanged) return true
           let valid = true

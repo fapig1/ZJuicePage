@@ -17,7 +17,10 @@ import { BadgeEditorModal } from './BadgeEditorModal'
 import { BadgeLayer } from './BadgeLayer'
 import { indexDocument } from '../lib/tiptap/documentIndex'
 
+import { LinkTools } from './BlockTools'
 export type Field = {
+  anchor?: Element
+  label?: string
   selection?: Editor['state']['selection']
   kind: 'link' | 'math' | 'mathblock'
   value: string
@@ -319,6 +322,11 @@ export function TiptapTools({
     }
     if (!clean()) return
     if (action === 'note' || action === 'answer') setModal({ mode: action })
+    else if (action === 'callout' || action === 'warning' || action === 'caution')
+      e.chain()
+        .focus()
+        .wrapIn('blockquote', { callout: action === 'callout' ? 'TIP' : action.toUpperCase() })
+        .run()
     else format(action)
   }
   useEffect(() => {
@@ -568,7 +576,8 @@ export function TiptapTools({
             onDelete={modal.match ? () => badgeChange(modal.match) : undefined}
           />
         )}
-        {!readOnly && field && (
+        {!readOnly && field?.anchor && <LinkTools e={e} field={field} change={setField} />}
+        {!readOnly && field && !field.anchor && (
           <form
             className="folio-field"
             role="dialog"
@@ -586,9 +595,18 @@ export function TiptapTools({
               }
               if (field.kind === 'link') {
                 if (!field.value) e.chain().extendMarkRange('link').unsetLink().run()
-                else if (safeLink(field.value))
-                  e.chain().extendMarkRange('link').setLink({ href: field.value }).run()
-                else {
+                else if (safeLink(field.value)) {
+                  const { from, to } = e.state.selection
+                  if (field.label && field.label !== e.state.doc.textBetween(from, to)) {
+                    const tr = e.state.tr.insertText(field.label, from, to)
+                    tr.addMark(
+                      from,
+                      from + field.label.length,
+                      e.schema.marks.link.create({ href: field.value }),
+                    )
+                    e.view.dispatch(tr)
+                  } else e.chain().extendMarkRange('link').setLink({ href: field.value }).run()
+                } else {
                   warn('链接地址无效')
                   return
                 }
@@ -605,6 +623,13 @@ export function TiptapTools({
               e.view.focus()
             }}
           >
+            {field.label !== undefined && (
+              <input
+                aria-label="链接文本"
+                value={field.label}
+                onChange={(ev) => setField({ ...field, label: ev.target.value })}
+              />
+            )}
             <label>
               {field.kind === 'link' ? '链接地址' : 'TeX 公式'}
               <input
@@ -693,6 +718,29 @@ export function TiptapTools({
                 aria-selected={selected === i}
                 onClick={() => choose(action)}
               >
+                <span className="block-sign" aria-hidden>
+                  {
+                    {
+                      h1: 'H1',
+                      h2: 'H2',
+                      h3: 'H3',
+                      quote: '❞',
+                      callout: '✧',
+                      warning: '△',
+                      caution: '!',
+                      task: '☑',
+                      bullet: '•',
+                      ordered: '1.',
+                      codeblock: '</>',
+                      mathblock: 'Σ',
+                      image: '▧',
+                      table: '⊞',
+                      rule: '—',
+                      note: '♡',
+                      answer: '?',
+                    }[action]
+                  }
+                </span>
                 {name}
                 <small>/{action.startsWith('h') ? action : keys.split(' ')[1]}</small>
               </button>

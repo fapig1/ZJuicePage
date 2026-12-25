@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./prose.css";
+@import "./polish.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="nord"], [data-theme="nord"] *));
 

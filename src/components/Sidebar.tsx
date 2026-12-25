@@ -59,6 +59,7 @@ interface SidebarProps {
   syncSummary: SyncStatusSummary
   onCloseMobile: () => void
   onCollapseDesktop: () => void
+  onImport?: (files:File[])=>void
   onCreateNote: () => void
   onSelectNote: (id: string) => void
   onChangeSearch: (q: string) => void
@@ -105,7 +106,7 @@ export function Sidebar({
   syncSummary,
   onCloseMobile,
   onCollapseDesktop,
-  onCreateNote,
+  onImport,onCreateNote,
   onSelectNote,
   onChangeSearch,
   onChangeFilter,
@@ -204,6 +205,8 @@ export function Sidebar({
 
   const renderSidebarBody = (customWidth?: number) => (
     <aside
+      onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()}}
+      onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();onImport?.(Array.from(e.dataTransfer.files).filter(f=>/\.(md|markdown)$/i.test(f.name)))}}}
       style={customWidth ? { width: `${customWidth}px` } : undefined}
       className="w-[82vw] max-w-[300px] md:w-full h-full flex flex-col bg-[var(--bg-sidebar)] select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:pt-0 md:pb-0"
     >
@@ -217,6 +220,7 @@ export function Sidebar({
         </div>
 
         <div className="flex items-center gap-1">
+          <label title="导入 .md" className="import-md">↥<input hidden type="file" multiple accept=".md,.markdown" aria-label="导入 .md" onChange={e=>{onImport?.(Array.from(e.target.files??[]).filter(f=>/\.(md|markdown)$/i.test(f.name)));e.target.value=''}}/></label>
           <button
             type="button"
             onClick={onCreateNote}

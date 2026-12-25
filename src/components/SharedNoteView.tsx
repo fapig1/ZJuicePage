@@ -1,3 +1,4 @@
+import {ScrollTools} from './ScrollTools'
 import { BadgeLayer, usePreviewBadges } from './BadgeLayer'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
@@ -45,6 +46,7 @@ export function SharedNoteView({
   onForkNote,
 }: SharedNoteViewProps) {
   const [loading, setLoading] = useState(true)
+  const scrollRoot=useRef<HTMLDivElement>(null)
   const [snapshot, setSnapshot] = useState<SharedNoteSnapshot | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [needsCloudConfig, setNeedsCloudConfig] = useState(false)
@@ -203,7 +205,7 @@ export function SharedNoteView({
       </header>
 
       {/* Main scroll area */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+      <div ref={scrollRoot} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">{snapshot&&<ScrollTools root={scrollRoot} reading/>}
         <div className="max-w-[var(--editor-content-max-width,760px)] mx-auto space-y-5 pb-16">
           {loading ? (
             <div className="py-20 flex flex-col items-center justify-center gap-3 text-sm text-[var(--text-muted)]">

@@ -1,3 +1,4 @@
+import { importTitle } from '../lib/callouts'
 import { describe, it, expect } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { markPrefix, HIGHLIGHT_PALETTE } from '../lib/highlight'
@@ -220,3 +221,27 @@ it('cleans CRLF layout and table syntax from excerpts and prints visible caption
 it.each(['//host/path', 'https://example.org/a"b'])('rejects unsafe link %s', (href) =>
   expect(safeLink(href)).toBe(false),
 )
+
+it.each(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'])('round trips %s callouts', (type) => {
+  expect(write(parse('> [!' + type + ']'))).toBe('> [!' + type + ']')
+  const md = '> [!' + type + ']\n> **复习** $x$\n>\n> 第二段'
+  const doc = parse(md)
+  expect(fallbackReason(doc)).toBeFalsy()
+  expect(doc.content![0].attrs?.callout).toBe(type)
+  doc.content![0].attrs!.callout = 'WARNING'
+  const out = write(doc)
+  expect(out).toContain('> [!WARNING]')
+  expect(parse(out).content).toEqual(doc.content)
+  expect(renderMarkdown(md)).toContain('callout-' + type)
+})
+it('derives import titles and cleans hard breaks', () => {
+  expect(importTitle('a.md', '# 标题\n正文')).toBe('标题')
+  expect(importTitle('abc.markdown', '正文')).toBe('abc')
+  expect(extractExcerpt('| aaa<br>bbb |')).toBe('aaa bbb')
+  expect(fallbackReason(parse('| A | B |\n| --- | --- |\n| $a\\\\|b$ | keep |'))).toBeTruthy()
+  for (const line of ['===', '---']) {
+    const doc = parse('![图](local-img://abc)')
+    doc.content![0].attrs!.caption = 'a\n' + line
+    expect(parse(write(doc)).content![0].attrs!.caption).toBe('a ' + line)
+  }
+})

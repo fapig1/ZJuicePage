@@ -1,3 +1,4 @@
+import { calloutPrefix } from '../callouts'
 import { emphasisTokenizer } from '../markdown'
 import { figureLayout as layout, normalizeCaption } from '../imageMarkdown'
 import { getSchema, type JSONContent } from '@tiptap/core'
@@ -157,8 +158,16 @@ function block(t: Token): J {
       return { type: 'heading', attrs: { level: t.depth }, content: inline(t.tokens!) }
     case 'hr':
       return { type: 'horizontalRule' }
-    case 'blockquote':
-      return { type: 'blockquote', content: blocks(t.tokens!) }
+    case 'blockquote': {
+      const match = calloutPrefix.exec(t.text)
+      if (!match) return { type: 'blockquote', content: blocks(t.tokens!) }
+      const content = blocks(lexer.lexer(t.text.slice(match[0].length)))
+      return {
+        type: 'blockquote',
+        attrs: { callout: match[1].toUpperCase() },
+        content: content.length ? content : [paragraph()],
+      }
+    }
     case 'blockMath':
       return { type: 'blockMath', attrs: { tex: t.tex } }
     case 'code':
@@ -172,7 +181,8 @@ function block(t: Token): J {
       for (const line of t.raw.split('\n')) {
         for (let i = line.indexOf('$'); i >= 0; i = line.indexOf('$', i + 1)) {
           const math = scanInlineMathAt(line, i).match
-          if (math && /(?<!\\)\|/.test(math.tex)) unsafe('Unescaped math pipe in table')
+          if (math && /(?:^|[^\\])(?:\\\\)*\|/.test(math.tex))
+            unsafe('Unescaped math pipe in table')
           if (math) i = math.to - 1
         }
       }
@@ -453,7 +463,17 @@ function writeBlock(n: J): string {
     case 'horizontalRule':
       return '---'
     case 'blockquote':
-      return children.map(writeBlock).join('\n\n').replace(/^/gm, '> ')
+      if (
+        a.callout &&
+        children.length === 1 &&
+        children[0].type === 'paragraph' &&
+        !children[0].content?.length
+      )
+        return '> [!' + a.callout + ']'
+      return (
+        (a.callout ? '> [!' + a.callout + ']\n' : '') +
+        children.map(writeBlock).join('\n\n').replace(/^/gm, '> ')
+      )
     case 'codeBlock': {
       const raw = children[0]?.text ?? ''
       const fence = '\x60'.repeat(

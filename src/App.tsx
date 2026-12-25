@@ -1,3 +1,4 @@
+import {importTitle} from './lib/callouts'
 import { normalizeViewMode, toggleViewMode } from './types/note'
 import type { BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -857,17 +858,20 @@ export function App() {
     [flushDirtyNoteNow],
   )
 
-  const handleCreateNote = useCallback(async () => {
+  const handleCreateNote = useCallback(async (files?:File[]) => {
+    const imported:Note[]=[]
     try {
       if (activeNoteIdRef.current) {
         await flushDirtyNoteNow(activeNoteIdRef.current)
       }
+      for(const file of files??[undefined]){
+      const source=file?await file.text():""
       const now = new Date().toISOString()
       const targetFolder = selectedFolder && selectedFolder !== '' ? selectedFolder : ''
       const newNote: Note = {
         id: generateId(),
-        title: '',
-        content: '',
+        title: file?importTitle(file.name,source):'',
+        content: source,
         folder: targetFolder,
         tags: filter !== 'trash' && selectedTag ? [selectedTag] : [],
         isPinned: filter === 'pinned',
@@ -886,11 +890,16 @@ export function App() {
       notifyOtherTabs(newNote.id)
       notesRef.current = sortNotes([newNote, ...notesRef.current])
       setNotes((prev) => sortNotes([newNote, ...prev]))
+      imported.push(newNote)
+      }
+      if(!imported.length)return
+      if(files){pushToast('已导入 '+imported.length+' 篇笔记','success');setSearchQuery('');if(window.innerWidth<768)setSidebarOpen(false)}
       if (filter === 'trash') setFilter('all')
-      setActiveNoteId(newNote.id)
+      setActiveNoteId(imported[0].id)
       if (viewMode === 'preview') setViewMode('live')
       scheduleCloudPush()
     } catch (err) {
+      if(imported.length){setActiveNoteId(imported[0].id);scheduleCloudPush()}
       const msg = formatLocalDbErrorMessage(err, '新建笔记')
       setLocalSaveError(msg)
       pushToast(msg, 'error')
@@ -1734,7 +1743,7 @@ export function App() {
     <div className="h-[100dvh] w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       {!focusMode && (
         <>
-          <Sidebar
+          <Sidebar onImport={files=>void handleCreateNote(files)}
             isOpen={sidebarOpen}
             width={sidebarWidth}
             notes={filteredNotes}

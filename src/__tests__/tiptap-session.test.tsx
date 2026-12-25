@@ -1,3 +1,6 @@
+import { alignColumn, jumpEnd } from '../components/BlockTools'
+import { OutlinePanel } from '../components/OutlinePanel'
+import { exitBlock } from '../lib/tiptap/extensions'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { EditorView } from '@codemirror/view'
 
@@ -609,4 +612,138 @@ it('ignores a detached DOM selection during reading', async () => {
   expect(bridge.current?.dirty()).toBe(false)
   expect(host.querySelector('.folio-alert')).toBeNull()
   sel.removeAllRanges()
+})
+
+it('aligns a whole column and jumps out of the final table', async () => {
+  await mount('| A | B |\n| --- | --- |\n| x | y |')
+  const e = node().editor
+  act(() => {
+    e.commands.setTextSelection(e.view.posAtDOM(host.querySelector('td p')!, 0))
+    alignColumn(e, 'center')
+  })
+  expect(host.querySelector('.table-tools')).toBeTruthy()
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(saved.mock.lastCall![0]).toContain(':---:')
+  act(() => {
+    e.commands.addRowAfter()
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(host.querySelectorAll('tr')).toHaveLength(3)
+  act(() => {
+    jumpEnd(e)
+  })
+  expect(e.state.doc.lastChild?.type.name).toBe('paragraph')
+})
+it('exits a code block and appends paragraphs below trailing blocks', async () => {
+  await mount('~~~python\nx\n~~~')
+  const e = node().editor
+  act(() => {
+    e.commands.setTextSelection(1)
+    exitBlock(e)
+  })
+  expect(e.state.doc.childCount).toBe(2)
+  act(() => {
+    e.commands.undo()
+  })
+  act(() => {
+    node().dispatchEvent(new MouseEvent('click', { clientY: 400, bubbles: true }))
+  })
+  expect(e.state.doc.lastChild?.type.name).toBe('paragraph')
+})
+it('pastes a URL over a word and renders pasted Markdown', async () => {
+  await mount('word')
+  const e = node().editor
+  const paste = (text: string) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', {
+      value: { files: [], getData: (key: string) => (key === 'text/plain' ? text : '') },
+    })
+    node().dispatchEvent(event)
+  }
+  act(() => {
+    e.commands.setTextSelection({ from: 1, to: 5 })
+    paste('https://example.org')
+  })
+  expect(host.querySelector('a')?.textContent).toBe('word')
+  act(() => {
+    e.commands.setTextSelection(2)
+    const a = host.querySelector('a')!
+    e.view.someProp('handleClick', (fn) =>
+      fn(e.view, 2, { target: a, preventDefault: vi.fn() } as unknown as MouseEvent),
+    )
+  })
+  expect(host.querySelector('.link-tools')).toBeTruthy()
+  click('[title="取消链接"]')
+  act(() => {
+    e.commands.selectAll()
+    paste('# 标题\n\n**内容**')
+  })
+  expect(host.querySelector('h1')?.textContent).toContain('标题')
+})
+it('persists keyboard resizing on the right', () => {
+  act(() =>
+    root.render(<OutlinePanel isOpen headings={[]} onSelectHeading={vi.fn()} onClose={vi.fn()} />),
+  )
+  act(() => {
+    host
+      .querySelector('[role=separator]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  })
+  expect(localStorage.getItem('inkflow_right_sidebar_width')).toBe('276')
+  localStorage.removeItem('inkflow_right_sidebar_width')
+})
+it('previews a badge with sanitized math', async () => {
+  await mount(shortWord('字'))
+  click('.ink-gloss')
+  act(() => document.querySelector<HTMLButtonElement>('.badge-card [aria-label="编辑"]')!.click())
+  const area = host.querySelector('textarea')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      area,
+      '**例子** $x$',
+    )
+    area.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  click('.badge-format button:last-child')
+  expect(host.querySelector('.badge-preview .katex')).toBeTruthy()
+})
+
+it('moves from the last table cell into a fresh aligned row on Tab', async () => {
+  await mount('| A | B |\n| --- | :---: |\n| x | y |')
+  const e = node().editor
+  act(() => {
+    e.view.focus()
+    e.commands.setTextSelection(e.view.posAtDOM(host.querySelectorAll('td p')[1], 0))
+    node().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }),
+    )
+  })
+  expect(host.querySelectorAll('tr')).toHaveLength(3)
+  expect(e.state.selection.$from.index(2)).toBe(0)
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+})
+it('handles a second Enter at the end of code and verifies the resulting Markdown', async () => {
+  await mount('~~~js\nfoo\n~~~')
+  const e = node().editor
+  act(() => {
+    e.view.focus()
+    e.commands.setTextSelection(4)
+    for (let i = 0; i < 2; i++)
+      node().dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      )
+  })
+  expect(e.state.doc.lastChild?.type.name).toBe('paragraph')
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
 })

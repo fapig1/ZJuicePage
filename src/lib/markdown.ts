@@ -1,3 +1,4 @@
+import { callouts, calloutPrefix, type Callout } from './callouts'
 import { privateImagePattern, figureLayout } from './imageMarkdown'
 import DOMPurify from 'dompurify'
 import { Marked, Renderer, type TokenizerAndRendererExtension, type Tokens } from 'marked'
@@ -285,6 +286,13 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   const defaultCode = renderer.code.bind(renderer)
   const renderTable = renderer.table.bind(renderer)
 
+  const quote=renderer.blockquote.bind(renderer)
+  renderer.blockquote=function(token){
+    const match=calloutPrefix.exec(token.text)
+    if(!match)return quote(token)
+    const type=match[1].toUpperCase() as Callout
+    return '<blockquote class="callout callout-'+type+'"><strong class="callout-label">'+callouts[type]+'</strong>'+this.parser.parse(markedInstance.lexer(token.text.slice(match[0].length)))+'</blockquote>'
+  }
   renderer.code = function (token) {
     const language = normalizeCodeLanguage(token.lang)
     if (!language) {
@@ -614,9 +622,10 @@ export function extractExcerpt(content: string, maxLen = 110): string {
     .replace(/^<!--foliotip-empty:v1-->[ \t]*$/gm, '')
     .replace(/^[ \t]*(?=[^\n]*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/gm, '')
     .replace(/^\s*\|.*\|\s*$/gm, row => row.replace(/\|/g, ' '))
-  const withoutHighlights = stripHighlightDelimiters(withoutFences)
+  const withoutHighlights = stripHighlightDelimiters(withoutFences.replace(/<\/?mark\b[^>]*>/gi,'').replace(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gim,''))
   const withoutMathDelims = replaceMathRanges(withoutHighlights, (tex) => tex.trim())
   const plain = withoutMathDelims
+    .replace(/<br\s*\/?>/gi,' ')
     .replace(/!\[(?:\\.|[^\]\\])*\]\([^\s)]*(?:[ \t]+"(?:\\.|[^"\\])*")?\)/g, '[图片]')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')
