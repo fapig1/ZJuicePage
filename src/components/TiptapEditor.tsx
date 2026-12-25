@@ -263,10 +263,26 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         readonlyGuard,
       ],
       editorProps: {
-        attributes: {
+        attributes: () => ({
+          tabindex: latest.current.readOnly ? '-1' : '0',
           class: 'markdown-prose font-writing',
           'aria-label': '笔记正文',
           spellcheck: 'false',
+        }),
+        // ProseMirror skips editing keymaps when the document is read-only.
+        handleDOMEvents: {
+          keydown(view, event) {
+            if (
+              view.editable ||
+              event.target !== view.dom ||
+              event.key !== 'Tab' ||
+              event.ctrlKey ||
+              event.altKey ||
+              event.metaKey
+            ) return false
+            event.preventDefault()
+            return true
+          },
         },
         handleKeyDown(_view, event) {
           pastePlain =

@@ -60,6 +60,7 @@ function layout(doc: Node, saved?: Set<string>): Folds {
         (view) => {
           const button = document.createElement('button')
           button.type = 'button'
+          button.tabIndex = -1
           button.className = 'folio-fold'
           button.setAttribute('aria-expanded', String(!shut))
           button.title = shut ? '展开章节' : '折叠章节'

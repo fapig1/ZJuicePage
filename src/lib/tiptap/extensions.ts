@@ -201,12 +201,57 @@ export function exitBlock(editor: Editor) {
       return insertParagraph(editor, $from.after(i))
   return false
 }
+function handleTab(editor: Editor, backwards: boolean) {
+  if (!editor.isEditable) return true
+  const { selection, tr } = editor.state
+  const { $from, $to, empty } = selection
+  // A failed command (especially sink on the first item) must still suppress browser focus traversal.
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const name = $from.node(depth).type.name
+    if (name === 'table') {
+      if (backwards) editor.commands.goToPreviousCell()
+      else if (!editor.commands.goToNextCell() && editor.can().addRowAfter())
+        editor.chain().addRowAfter().goToNextCell().run()
+      break
+    }
+    if (name === 'listItem' || name === 'taskItem') {
+      if (backwards) editor.commands.liftListItem(name)
+      else editor.commands.sinkListItem(name)
+      break
+    }
+    if (name === 'codeBlock' && $from.sameParent($to)) {
+      if (empty && !backwards) {
+        editor.view.dispatch(tr.insertText('  ').scrollIntoView())
+        break
+      }
+      const text = $from.parent.textContent
+      const start = $from.start()
+      // Work backwards so edits do not change the remaining line offsets.
+      let end = empty ? $to.parentOffset : $to.parentOffset - 1
+      while (end >= 0) {
+        const line = text.slice(0, end).lastIndexOf('\n') + 1
+        if (backwards) {
+          const width = text.slice(line, line + 2).match(/^(?: {1,2}|\t)/)?.[0].length
+          if (width) tr.delete(start + line, start + line + width)
+        } else tr.insertText('  ', start + line)
+        if (line <= $from.parentOffset) break
+        end = line - 1
+      }
+      if (tr.docChanged) editor.view.dispatch(tr.scrollIntoView())
+      break
+    }
+  }
+  return true
+}
+
 const Protocol = Extension.create({
   name: 'folioProtocol',
   priority: 1100,
 
   addKeyboardShortcuts() {
     return {
+      Tab: () => handleTab(this.editor, false),
+      'Shift-Tab': () => handleTab(this.editor, true),
       'Mod-Enter': () => exitBlock(this.editor),
       Enter: () => {
         const { selection } = this.editor.state
