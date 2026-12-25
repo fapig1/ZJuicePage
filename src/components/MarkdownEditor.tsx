@@ -35,6 +35,7 @@ import { EditorToolbar, type FormatAction } from './EditorToolbar'
 import { TagBar } from './TagBar'
 
 const externalSyncAnnotation = Annotation.define<boolean>()
+const toolbarActionAnnotation = Annotation.define<boolean>()
 const LAST_HIGHLIGHT_COLOR_KEY = 'inkflow_last_highlight_color'
 
 function loadLastHighlightColor(): HighlightColor {
@@ -202,19 +203,98 @@ export function MarkdownEditor({
     const timer = window.setTimeout(() => setWarning(false), 3200)
     return () => clearTimeout(timer)
   }, [warning])
+  const preservedSelRef = useRef<{ from: number; to: number; anchor: number; head: number } | null>(null)
+  const toolbarInteractingRef = useRef(false)
+  const submenuOpenRef = useRef(false)
+  const toolbarReleaseTimerRef = useRef<number | null>(null)
+
+  const clearToolbarReleaseTimer = useCallback(() => {
+    if (toolbarReleaseTimerRef.current !== null) {
+      window.clearTimeout(toolbarReleaseTimerRef.current)
+      toolbarReleaseTimerRef.current = null
+    }
+  }, [])
+
+  const isToolbarProtected = useCallback(() => {
+    return (
+      toolbarInteractingRef.current ||
+      submenuOpenRef.current ||
+      Boolean(document.activeElement?.closest('.ink-tools'))
+    )
+  }, [])
+
+  const snapshotSelection = useCallback((view: EditorView | null) => {
+    if (!view) return
+    const sel = view.state.selection.main
+    if (!sel.empty) {
+      preservedSelRef.current = {
+        from: sel.from,
+        to: sel.to,
+        anchor: sel.anchor,
+        head: sel.head,
+      }
+    }
+  }, [])
+
+  const handleToolbarInteractStart = useCallback(() => {
+    clearToolbarReleaseTimer()
+    toolbarInteractingRef.current = true
+    snapshotSelection(viewRef.current)
+  }, [clearToolbarReleaseTimer, snapshotSelection])
+
+  const handleToolbarInteractEnd = useCallback(() => {
+    clearToolbarReleaseTimer()
+    toolbarReleaseTimerRef.current = window.setTimeout(() => {
+      toolbarReleaseTimerRef.current = null
+      toolbarInteractingRef.current = false
+    }, 450)
+  }, [clearToolbarReleaseTimer])
+
+  const handleToolbarMenuOpenChange = useCallback((open: boolean) => {
+    submenuOpenRef.current = open
+  }, [])
+
+  const restorePreservedSelection = useCallback((view: EditorView): boolean => {
+    if (!view.state.selection.main.empty) return false
+    const snap = preservedSelRef.current
+    if (!snap) return false
+    const docLen = view.state.doc.length
+    if (snap.from < 0 || snap.from >= snap.to || snap.to > docLen) {
+      preservedSelRef.current = null
+      return false
+    }
+    const anchor = Math.min(Math.max(0, snap.anchor), docLen)
+    const head = Math.min(Math.max(0, snap.head), docLen)
+    if (anchor === head) {
+      preservedSelRef.current = null
+      return false
+    }
+    // Restore selection via CM6 dispatch only; never call empty view.focus() beforehand
+    view.dispatch({
+      selection: { anchor, head },
+    })
+    return true
+  }, [])
+
   const openBadge = useCallback((match?: BadgeMatch, mode?: 'note'|'answer') => {
-    const state = viewRef.current?.state
-    if (!state || state.readOnly) return
+    const view = viewRef.current
+    if (!view || view.state.readOnly) return
+    if (!match && !mode) {
+      restorePreservedSelection(view)
+    }
+    const state = view.state
     const { from, to } = state.selection.main
     const existing = match ?? collectBadges(state.doc.toString()).find(m =>
       from !== to && ((m.innerFrom === from && m.innerTo === to) || (m.from === from && m.to === to)))
     setModal({ match: existing, state, mode })
-  }, [])
+  }, [restorePreservedSelection])
   function applyBadge(action: Parameters<typeof computeBadgeChange>[1]) {
     const view = viewRef.current
     if (!view) return
-    const spec = modal && (!modal.state.doc.eq(view.state.doc) ||
-      !modal.state.selection.eq(view.state.selection)) ? null : computeBadgeChange(view.state, action)
+    // Guard against doc edits while modal is open, but tolerate mobile focus collapse on dialog textarea focus
+    const spec = modal && !modal.state.doc.eq(view.state.doc)
+      ? null
+      : computeBadgeChange(modal ? modal.state : view.state, action)
     setModal(undefined)
     if (!spec) setWarning(true)
     else view.dispatch({ ...spec, scrollIntoView: true, userEvent: 'input.badge' })
@@ -261,10 +341,25 @@ export function MarkdownEditor({
       if (e.pointerType === 'touch' || e.pointerType === 'pen' || e.pointerType === 'mouse') {
         lastPointerTypeRef.current = e.pointerType
       }
+      if (!(e.target instanceof Element && e.target.closest('.ink-tools'))) {
+        clearToolbarReleaseTimer()
+        toolbarInteractingRef.current = false
+      }
+    }
+    const handleTouchStart = (e: TouchEvent) => {
+      if (!(e.target instanceof Element && e.target.closest('.ink-tools'))) {
+        clearToolbarReleaseTimer()
+        toolbarInteractingRef.current = false
+      }
     }
     document.addEventListener('pointerdown', handlePointerDown, { capture: true, passive: true })
-    return () => document.removeEventListener('pointerdown', handlePointerDown, { capture: true })
-  }, [])
+    document.addEventListener('touchstart', handleTouchStart, { capture: true, passive: true })
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, { capture: true })
+      document.removeEventListener('touchstart', handleTouchStart, { capture: true })
+      clearToolbarReleaseTimer()
+    }
+  }, [clearToolbarReleaseTimer])
 
   const syncSelectionUi = useCallback((view: EditorView) => {
     setActiveHighlightColor(getActiveHighlightColor(view.state))
@@ -312,12 +407,16 @@ export function MarkdownEditor({
     const view = viewRef.current
     if (!view || readOnlyRef.current) return
 
+    restorePreservedSelection(view)
     const tr = computeFormatChange(view.state, action)
     if (tr) {
-      view.dispatch(tr)
+      view.dispatch({
+        ...tr,
+        annotations: toolbarActionAnnotation.of(true),
+      })
     }
     view.focus()
-  }, [])
+  }, [restorePreservedSelection])
 
   const applyHighlight = useCallback((color: HighlightColor | 'clear') => {
     const view = viewRef.current
@@ -329,12 +428,16 @@ export function MarkdownEditor({
       persistLastHighlightColor(color)
     }
 
+    restorePreservedSelection(view)
     const tr = computeHighlightChange(view.state, color)
     if (tr) {
-      view.dispatch(tr)
+      view.dispatch({
+        ...tr,
+        annotations: toolbarActionAnnotation.of(true),
+      })
     }
     view.focus()
-  }, [])
+  }, [restorePreservedSelection])
 
   const handleImageFiles = useCallback(
     (files: FileList | File[]) => {
@@ -355,6 +458,10 @@ export function MarkdownEditor({
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0
     }
+    preservedSelRef.current = null
+    submenuOpenRef.current = false
+    toolbarInteractingRef.current = false
+    clearToolbarReleaseTimer()
     setActiveHighlightColor(null)
     setSelectionBubble(null)
 
@@ -450,7 +557,45 @@ export function MarkdownEditor({
             onContentChangeRef.current(update.state.doc.toString())
           }
           if (update.docChanged || update.selectionSet || update.focusChanged) {
-            if (update.focusChanged && !update.view.hasFocus && document.activeElement?.closest('.ink-tools')) return
+            const protectedToolbar = isToolbarProtected()
+            const mainSel = update.state.selection.main
+            const isToolbarAction =
+              update.docChanged &&
+              update.transactions.some((tr) => tr.annotation(toolbarActionAnnotation))
+
+            if (update.docChanged) {
+              if (isToolbarAction && !mainSel.empty) {
+                preservedSelRef.current = {
+                  from: mainSel.from,
+                  to: mainSel.to,
+                  anchor: mainSel.anchor,
+                  head: mainSel.head,
+                }
+              } else {
+                preservedSelRef.current = null
+              }
+            } else if (!mainSel.empty) {
+              preservedSelRef.current = {
+                from: mainSel.from,
+                to: mainSel.to,
+                anchor: mainSel.anchor,
+                head: mainSel.head,
+              }
+            } else if (update.selectionSet && !protectedToolbar) {
+              preservedSelRef.current = null
+            }
+
+            if (protectedToolbar && !update.view.hasFocus) {
+              if (update.docChanged) {
+                setActiveHighlightColor(getActiveHighlightColor(update.state))
+                if (!isToolbarAction) setSelectionBubble(null)
+              }
+              return
+            }
+            if (protectedToolbar && !update.docChanged && mainSel.empty) return
+            if (update.focusChanged && !update.view.hasFocus && !protectedToolbar) {
+              preservedSelRef.current = null
+            }
             setFocused(update.view.hasFocus)
             bridge.current.update?.(update)
             syncSelectionUi(update.view)
@@ -489,6 +634,10 @@ export function MarkdownEditor({
   // Instant readOnly toggling (Trash restore/delete)
   useEffect(() => {
     if (readOnly) {
+      preservedSelRef.current = null
+      submenuOpenRef.current = false
+      toolbarInteractingRef.current = false
+      clearToolbarReleaseTimer()
       setSelectionBubble(null)
       restoreFocus.current = true
     }
@@ -679,6 +828,9 @@ export function MarkdownEditor({
         placement={selectionBubble?.placement}
         dismiss={()=>setSelectionBubble(null)}
         focusEditor={()=>viewRef.current?.focus()}
+        onInteractStart={handleToolbarInteractStart}
+        onInteractEnd={handleToolbarInteractEnd}
+        onMenuOpenChange={handleToolbarMenuOpenChange}
         onBadge={()=>openBadge()} onInsert={()=>bridge.current.insert?.()}
         onUndo={()=>{if(viewRef.current) undo(viewRef.current)}}
         activeHighlightColor={activeHighlightColor} lastHighlightColor={lastHighlightColor}
@@ -723,7 +875,7 @@ export function MarkdownEditor({
             ref={editorHostRef}
             className="ink-cm-host flex-1 min-h-[60vh]"
             onMouseDown={(e) => {
-              if (e.button !== 0 || readOnlyRef.current) return
+              if (e.button !== 0 || readOnlyRef.current || toolbarInteractingRef.current) return
               const view = viewRef.current
               if (!view) return
               const target = e.target as Node | null
