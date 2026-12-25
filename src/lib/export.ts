@@ -93,7 +93,7 @@ export async function exportAsHtml(
 <body>
   <main class="doc-container">
     <h1 class="doc-title">${safeTitle}</h1>
-    <div class="doc-meta">更新于 ${updatedStr} · 由 InkFlow 导出</div>
+    <div class="doc-meta">更新于 ${updatedStr} · 由 FolioTip · 叶笺 导出</div>
     <article class="markdown-prose">${htmlBody}</article>
   </main>
 </body>

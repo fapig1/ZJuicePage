@@ -1,97 +1,104 @@
-# InkFlow — 极简云端写作笔记
+# FolioTip · 叶笺
 
-InkFlow 是一款类 **Bear / Typora** 极简沉浸式 Markdown 写作笔记应用，基于 **离线优先架构 + PWA + Supabase 跨设备云同步与私有图床** 构建，断网也能畅快写作与看图，联网后自动跨端同步。
+一款离线优先的 Markdown 写作与精读笔记应用。打开浏览器就能写，选中词句即可附上解释，也可以把整理好的笔记分享给读者，让他们独立收藏和改写。
 
----
+**FolioTip · 叶笺** 是项目正式名称，原内部开发代号为 InkFlow。应用与 PWA 已采用新名称，原有存储标识保持不变，无需迁移笔记。
 
-## 核心特性
+[本地运行](#本地运行) · [云同步配置](#云同步配置) · [部署](#部署) · [演进路线图与设计文档](#演进路线图与设计文档)
 
-- **极简沉浸排版**：支持 **纸白（Light）/ 暖羊皮纸（Sepia）/ 深夜墨黑（Dark）** 三套护眼主题，以及无衬线 / 衬线阅读字体切换、专注模式与分屏滚动同步。
-- **完整 GFM Markdown**：支持标题、引用、代码块、表格、删除线、交互式任务清单（预览区直接点击复选框反向更新原文），以及 `#标签` 自动识别筛选。
-- **离线优先防丢稿**：
-  - 所有笔记与离线图片持久化保存于浏览器 **IndexedDB**；
-  - 每次按键防抖落盘 + 切笔记即时刷盘 + 关闭页面前同步写入应急恢复缓冲；
-  - 内置 **PWA Service Worker** 预缓存静态资源，断网冷启动也不会白屏。
-- **安全跨设备云同步（Supabase）**：
-  - 基于服务端递增 `version` 的 **CAS 乐观并发锁** + 本地 `localRevision` 防覆盖保护；
-  - 并发修改不同内容时自动生成「**(冲突副本)**」，绝不静默丢稿；
-  - 支持离线软删除 / 彻底删除墓碑对账与跨端 Realtime 实时推送。
-- **粘贴 / 拖拽图片私有图床**：
-  - 支持 `Ctrl/Cmd + V` 粘贴截图、拖拽文件、工具栏插图；
-  - 客户端自动等比压缩大图，采用**私有 Storage Bucket (`note-images`) + 本地持久化 `image_cache`**，私密图片 100% 离线可看且仅自己可访问。
-- **一键多格式导出**：
-  - **Markdown (`.md`)**：自动补全标题并将本地/私有图片转为文末引用式 Base64 链接；
-  - **独立网页 (`.html`)**：内嵌主题样式与 Base64 图片的单文件离线网页；
-  - **印刷级 PDF**：隐藏独立打印视图渲染，支持自动分页与防代码块截断。
+## 写作与精读
 
----
+### 从随手记录到长文
+
+- 在实时、源码、分屏和阅读视图间切换。分屏时预览区跟随编辑区滚动，按 `Ctrl/Cmd + Shift + F` 进入专注模式。
+- 可选纸白（Light）、纯白（Clean）、北极蓝（Nord）和墨炭（Dark）四套主题。支持衬线与无衬线字体、字号、行距和正文宽度调整。
+- 在大纲中跳转到标题，折叠或展开 H1、H2 下的子标题。用分组、置顶、`#标签` 和回收站整理笔记。按 `Ctrl/Cmd + .` 打开灵感便签，随时转为独立笔记。
+- 支持 GitHub 风格 Markdown（GFM）的表格、删除线、引用、列表和任务清单。在预览中勾选任务会同步更新原文。针对中文无空格排版优化了紧邻标点的强调解析。
+- 用 `$...$` 和 `$$...$$` 输入行内及块级 LaTeX 公式，由 KaTeX 渲染。围栏代码块标注 `c` 或 `python` 即可启用语法高亮。
+
+### 像在纸上做批注
+
+选中文字，按 `Ctrl/Cmd + Shift + H` 使用 Mildliner 荧光笔，或按 `Ctrl/Cmd + Shift + M` 插入标记。六种颜色可以按自己的习惯使用，三角、星形、心形、圆点、菱形和问号也没有固定含义。
+
+| 用途 | 阅读时的表现 |
+| --- | --- |
+| 词解 | 附着在选词上，以下划线提示，无额外图标。可以与彩色高亮叠加。 |
+| 留言 | 在光标位置留下批注，用行末靠右的图形悬浮球打开。 |
+| 答案 | 默认折叠，点开行末图形才显示，适合把推导过程留在题目旁边。 |
+
+展开的批注卡片支持 Markdown 与 KaTeX，解释里也能写列表、代码和公式。
+
+## 离线、同步与导出
+
+**无需账号即可使用本地模式。** 笔记和本地图片保存在当前浏览器的 IndexedDB。编辑时防抖保存，切换笔记时立即保存，离开页面前另存应急草稿。遇到可恢复的数据库断连会重建连接并重试。生产版 PWA 在首次联网加载并完成静态资源缓存后可离线启动。
+
+连接自己的 Supabase 项目后，可在不同设备登录同一笔记账号。同步使用服务端 `version` 做 CAS 乐观并发检查，并用 `localRevision` 保护同步期间的新输入。两端修改发生内容冲突时自动保留冲突副本，方便核对。支持 Realtime 更新、离线移入回收站和彻底删除后的跨端对账。
+
+可粘贴截图、拖入图片或从工具栏插图。图片先在本地压缩保存，联网同步到私有桶 `note-images`。本机还会缓存已下载的私图。缓存有容量限制，换设备后请先联网打开需要离线阅读的笔记。
+
+从导出菜单选择 Markdown（`.md`）、HTML（`.html`）或通过浏览器打印另存为 PDF。导出时会尝试嵌入可读取的本地及私有图片。**折叠答案在导出和分享中只保留占位提示**，留言会转为可读文字。清除站点数据、换浏览器或更换部署域名前，请先确认同步状态并保存重要原文。
+
+## 分享与独立导入
+
+| 分享方式 | 如何使用 | 适用范围 |
+| --- | --- | --- |
+| 免云端快照 | 正文快照编码在链接里，无需配置 Supabase | 适合短笔记。链接有长度限制，内部图片会替换为提示，发出后无法远程撤回。 |
+| 云端短链 | 用随机令牌降低链接被枚举的风险，可更新或撤销快照 | 适合带图笔记。可用图片复制到独立公开桶 `shared-images`，原图留在私有桶。 |
+
+读者可一键 Fork（导入）为自己的笔记，之后的编辑互不影响。分享保留可打开的选词词解。任何拿到链接的人都能查看快照，请先检查正文、留言和图片。撤销链接无法收回别人已经保存的副本。
 
 ## 本地运行
 
+建议使用与部署工作流一致的 Node.js 22 和 npm。在仓库根目录执行以下命令。
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-打开浏览器访问终端输出的地址（默认 `http://localhost:5173`）即可直接在本地使用。
+打开终端显示的地址，通常是 `http://localhost:5173`。只在本机写作可以跳过云同步配置。
 
-### 常用脚本
+| 命令 | 用途 |
+| --- | --- |
+| `npm run typecheck` | TypeScript 类型检查 |
+| `npm test` | 运行 Vitest 测试 |
+| `npm run build` | 检查类型并生成带 PWA 的生产构建，输出到 `dist/` |
+| `npm run preview` | 在本地预览已生成的生产构建 |
 
-- `npm run dev`：启动开发服务器
-- `npm run typecheck`：运行 TypeScript 类型检查
-- `npm test`：运行 Vitest 单元测试
-- `npm run build`：执行类型检查并生成 PWA 生产构建产物（`dist/`）
-- `npm run preview`：本地预览生产构建
+## 云同步配置
 
----
+1. 在 [Supabase 控制台](https://supabase.com/dashboard) 创建专用项目，等待项目就绪。
+2. 打开 SQL Editor，复制并运行完整的 [supabase/schema.sql](./supabase/schema.sql)。也可以在应用的云同步设置中复制脚本。脚本会配置笔记表、分享表、访问策略、Realtime、分享函数和两个图片桶。已有项目请先核对同名对象并备份。
+3. 从项目设置取得 Project URL 和 anon 公钥。在侧边栏打开「本地模式 · 配置云同步」，填入并保存。也可参照 [.env.example](./.env.example) 在仓库根目录创建 `.env.local`，填入下面两项后重启开发服务器。
 
-## 5 分钟配置 Supabase 跨设备云同步
-
-未配置云端时，InkFlow 默认以「本地模式」开箱即用。配置一次免费的 Supabase 项目后，即可在电脑和手机间实时同步：
-
-1. **创建项目**：前往 [Supabase](https://supabase.com) 免费注册并新建一个 Project。
-2. **初始化数据表与私有图床**：
-   - 进入 Supabase 控制台左侧 **SQL Editor**；
-   - 复制项目根目录 [supabase/schema.sql](./supabase/schema.sql) 的全部内容（或在网页「云同步设置」弹窗里点击 **一键复制建表 SQL**），粘贴执行 `Run`。
-3. **（可选）关闭注册邮箱验证以便快速自用**：
-   - 若不想每次注册都收验证邮件，可在控制台 `Authentication -> Providers -> Email` 中关闭 `Confirm email`。
-4. **连接项目（二选一）**：
-   - **方式 A（推荐部署时使用）**：复制 `.env.example` 为 `.env.local`，填入项目的 `Project URL` 与 `anon public key`：
-     ```env
-     VITE_SUPABASE_URL=https://你的项目ID.supabase.co
-     VITE_SUPABASE_ANON_KEY=你的anon_public_key
-     ```
-   - **方式 B（纯前端网页内配置）**：直接在 InkFlow 左下角点击「云同步设置」，填入 URL 与 Anon Key 保存即可。
-
----
-
-## 免费部署到 GitHub Pages（`ZJuicePage`）
-
-仓库已内置 [deploy.yml](./.github/workflows/deploy.yml) 自动部署工作流：
-
-1. 在 GitHub 新建名为 **`ZJuicePage`** 的仓库，将 `D:\Code\inkflow` 代码推送到 `main` 分支：
-   ```bash
-   git init
-   git add .
-   git commit -m "init inkflow"
-   git branch -M main
-   git remote add origin https://github.com/<你的用户名>/ZJuicePage.git
-   git push -u origin main
+   ```dotenv
+   VITE_SUPABASE_URL=https://<项目引用>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<项目的 anon 公钥>
    ```
-2. 进入 GitHub 仓库的 **Settings -> Pages -> Build and deployment -> Source**，选择 **GitHub Actions**。
-3. **（可选）预置 Supabase 连接信息**：在仓库 **Settings -> Secrets and variables -> Actions** 中添加以下两个 Repository secrets，之后在任意新设备打开网页都能直接登录，不用再手动填 URL/Key：
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-4. 等待 Actions 跑完后，即可通过 `https://<你的用户名>.github.io/ZJuicePage/` 访问（支持电脑/手机 PWA 安装）。
-5. **安全建议**：自己注册好登录账号后，建议前往 Supabase 控制台 `Authentication -> Sign In / Providers` 关闭 **Allow new users to sign up**，防止他人注册使用你的免费额度。
 
----
+4. 在应用内注册笔记账号，按项目设置完成邮箱验证，再在其他设备登录同一账号。仅供自己使用时，确认能重新登录后可在 Supabase Authentication 中关闭 **Allow new users to sign up**。
 
-## 免费部署到 Vercel / Cloudflare Pages
+构建时提供的完整配置优先于网页内配置。所有 `VITE_` 变量都可能出现在浏览器中，切勿填入数据库密码、`service_role` 或其他高权限密钥。使用云端短链时，读者打开的应用也需要连接发布快照的项目，建议在部署时预置公开配置。
 
-1. 将代码推送到 GitHub 私有或公开仓库。
-2. 在 **Vercel** 或 **Cloudflare Pages** 导入仓库：
-   - Build Command：`npm run build`
-   - Output Directory：`dist`
-3. 在平台环境变量中添加 `VITE_SUPABASE_URL` 与 `VITE_SUPABASE_ANON_KEY`。
-4. 部署完成后，使用同一域名在电脑与手机浏览器打开（支持「添加到主屏幕」作为 PWA 应用安装），登录同一 Supabase 账号即可跨设备自动同步。
+## 部署
+
+### GitHub Pages
+
+1. 将项目 Fork 或复制到 `<你的用户名>/<仓库名>`。在自己的仓库中检查 [部署工作流](./.github/workflows/deploy.yml)。当前 `VITE_BASE_PATH` 固定为 `/ZJuicePage/`，项目站点请调整为 `/<仓库名>/`，根域名部署使用 `/`。
+2. 在仓库 **Settings → Pages → Build and deployment** 中将 Source 设为 **GitHub Actions**。如需云同步，在 **Settings → Secrets and variables → Actions** 添加 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY` 两个仓库密钥。
+3. 在自己的仓库启用 Actions，从工作流页面手动运行部署。该工作流也会在自己的 `main` 收到推送时运行。成功后访问 `https://<你的用户名>.github.io/<仓库名>/`。
+
+### Vercel 或 Cloudflare Pages
+
+1. 在 Vercel 新建 Project，或在 Cloudflare Pages 新建连接 Git 的项目，导入自己的仓库。
+2. 选择仓库根目录，构建命令填 `npm run build`，输出目录填 `dist`。根域名部署保留默认路径。
+3. 按需配置上述两个公开环境变量，部署后打开 HTTPS 地址。修改构建变量后需重新部署。可在支持的浏览器中安装 PWA 或添加到主屏幕。
+
+## 演进路线图与设计文档
+
+以下内容是 **Phase 0 设计与后续规划**。当前版本仍使用 CodeMirror 6，保留四种视图和手动云端配置。
+
+- [写作与笔记体验升级总设计方案](./docs/editor-and-ux-plan.md) 涵盖 Tiptap 所见即所得编辑、实时编辑与纯净阅读双视图、稳定图片与图注块、7 格划词气泡、`/` 斜杠菜单，以及简略列表与多级工作树侧边栏。
+- [Supabase 极简注册与自动化云同步配置设计方案](./docs/supabase-onboarding-design.md) 规划三步配置向导、环境自检、部署集成与经 OAuth 授权的一键初始化。
+
+`main` 正在服务线上用户。Phase 1–5 将通过独立分支和 Pull Request 评审推进，保留稳定版的使用与数据兼容性。

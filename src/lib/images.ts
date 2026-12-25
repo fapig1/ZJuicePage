@@ -301,7 +301,7 @@ async function resolveStorageBlob(
         .download(storagePath)
       if (error || !data) {
         if (error) {
-          console.warn('[InkFlow] Failed to download image:', storagePath, error.message)
+          console.warn('[FolioTip] Failed to download image:', storagePath, error.message)
         }
         return null
       }
