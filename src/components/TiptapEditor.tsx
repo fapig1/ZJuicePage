@@ -285,7 +285,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           return true
         },
       },
-      onUpdate() {
+      onUpdate({ transaction }) {
         if (disposed) return
         if (!dirty) {
           dirty = true
@@ -294,7 +294,10 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         clearTimeout(timer)
         timer = window.setTimeout(flush, 850)
         if (!maximum) maximum = window.setTimeout(flush, 4500)
-        if (!indexTimer) indexTimer = window.setTimeout(index, 350)
+        if (transaction.getMeta('folioBadgeChange')) {
+          clearTimeout(indexTimer)
+          index()
+        } else if (!indexTimer) indexTimer = window.setTimeout(index, 350)
       },
     })
     insert.current = (file, pos) => {
@@ -343,7 +346,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
     index()
     setEditor(e)
     return () => {
-      if (dirty && !latest.current.conflict) flush()
+      if (dirty) flush()
       disposed = true
       clearTimeout(indexTimer)
       clearTimeout(timer)

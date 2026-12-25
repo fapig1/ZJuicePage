@@ -36,6 +36,14 @@ type Props = {
 }
 type Menu = { left: number; top: number; from: number; query?: string }
 const colorKey = 'inkflow_last_highlight_color'
+function domPosition(editor: Editor, node: Node, offset: number) {
+  try {
+    return editor.view.posAtDOM(node, offset)
+  } catch {
+    return -1 // The view may have replaced the selected DOM during composition.
+  }
+}
+
 export function TiptapTools({
   editor: e,
   host,
@@ -121,8 +129,10 @@ export function TiptapTools({
     function tapped(event: MouseEvent) {
       if (readOnly || !touch || !e.state.selection.empty) return
       const word = (event.target as Element).closest('.ink-gloss')
-      if (word) setGloss(e.view.posAtDOM(word, 0))
-      else setGloss(undefined)
+      if (word) {
+        const pos = domPosition(e, word, 0)
+        setGloss(pos < 0 ? undefined : pos)
+      } else setGloss(undefined)
     }
     function native() {
       if (!readOnly || guard.held() || e.isDestroyed) return
@@ -138,8 +148,8 @@ export function TiptapTools({
         return
       }
       const range = sel.getRangeAt(0)
-      const from = e.view.posAtDOM(range.startContainer, range.startOffset)
-      const to = e.view.posAtDOM(range.endContainer, range.endOffset)
+      const from = domPosition(e, range.startContainer, range.startOffset)
+      const to = domPosition(e, range.endContainer, range.endOffset)
       if (from >= 0 && to > from) {
         e.commands.setTextSelection({ from, to })
         sync()
@@ -345,14 +355,8 @@ export function TiptapTools({
             }),
           )
         } else if (!guard.held()) setBubble(undefined)
-        if (
-          empty &&
-          $head.parentOffset < 45 &&
-          !e.isActive('codeBlock') &&
-          !e.isActive('code') &&
-          !e.isActive('link')
-        ) {
-          const trigger = /^\/([\p{L}\d]*)$/u.exec(
+        if (empty && !e.isActive('codeBlock') && !e.isActive('code') && !e.isActive('link')) {
+          const trigger = /(?:^|\s)\/([\p{L}\d]*)$/u.exec(
             $head.parent.textBetween(0, $head.parentOffset, '', ' '),
           )
           if (trigger) {
@@ -397,7 +401,8 @@ export function TiptapTools({
       const block = event.target.closest<HTMLElement>('.tiptap > *')
       if (!block) return
       const r = block.getBoundingClientRect()
-      setPlus({ left: r.left - 34, top: r.top + 3, from: e.view.posAtDOM(block, 0) })
+      const from = domPosition(e, block, 0)
+      if (from >= 0) setPlus({ left: r.left - 34, top: r.top + 3, from })
     }
     const key = (event: KeyboardEvent) => {
       if (event.isComposing || !(event.ctrlKey || event.metaKey) || !event.shiftKey) return
@@ -515,7 +520,7 @@ export function TiptapTools({
       } else tr.insert(from, schema.nodes.anchorBadge.create({ ...attrs, color: color ?? null }))
     }
     if (readOnly) tr.setMeta('folioReadOnlyAnnotation', true)
-    e.view.dispatch(tr)
+    e.view.dispatch(tr.setMeta('folioBadgeChange', true))
     setModal(undefined)
   }
   const vv = window.visualViewport
@@ -526,7 +531,7 @@ export function TiptapTools({
         touch={touch}
         reading={readOnly}
         showBadge={showBadge}
-        positionOf={(el) => e.view.posAtDOM(el, 0)}
+        positionOf={(el) => domPosition(e, el, 0)}
         host={host}
         matches={badges}
         noteId={id}
@@ -591,7 +596,9 @@ export function TiptapTools({
                 const node = e.state.doc.nodeAt(field.pos)
                 if (node && ['inlineMath', 'blockMath'].includes(node.type.name))
                   e.view.dispatch(
-                    e.state.tr.setNodeMarkup(field.pos, undefined, { tex: field.value }),
+                    field.value.trim()
+                      ? e.state.tr.setNodeMarkup(field.pos, undefined, { tex: field.value })
+                      : e.state.tr.delete(field.pos, field.pos + node.nodeSize),
                   )
               } else insertMath(e, field.value, field.kind === 'mathblock')
               setField()

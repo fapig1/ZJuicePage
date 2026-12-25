@@ -1,3 +1,4 @@
+import { normalizeCaption } from '../imageMarkdown'
 import type { NodeViewRenderer, Editor } from '@tiptap/core'
 import type { EditorView } from '@tiptap/pm/view'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -222,16 +223,21 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         release: () => pin?.release(),
       })
     }
+    function saveCaption() {
+      const value = normalizeCaption(caption.value)
+      if (value !== caption.value) caption.value = value
+      patch({ caption: value })
+    }
     let composing = false
     caption.addEventListener('compositionstart', () => {
       composing = true
     })
     caption.addEventListener('compositionend', () => {
       composing = false
-      patch({ caption: caption.value })
+      saveCaption()
     })
     caption.oninput = () => {
-      if (!composing) patch({ caption: caption.value })
+      if (!composing) saveCaption()
     }
     let initial = ''
     caption.onfocus = () => {

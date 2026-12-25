@@ -173,7 +173,11 @@ export function EditorToolbar({
     <div
       ref={root}
       className={'ink-tools' + (reading ? ' ink-study' : tablet ? ' ink-tablet' : '')}
-      style={mobile ? { left: 0, right: 0, bottom } : { left, top }}
+      style={
+        mobile
+          ? { left: 0, right: 0, bottom: tablet && !reading ? Math.max(bottom, 28) : bottom }
+          : { left, top }
+      }
       onPointerDownCapture={() => {
         selectionGuard?.freeze()
         onInteractStart?.()

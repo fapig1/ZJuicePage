@@ -313,7 +313,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
     return `<input type="checkbox"${checkedAttr} disabled="" /> `
   }
 
-  const rawHtml = markedInstance.parse(markdown || '', {
+  const rawHtml = markedInstance.parse(visibleFigureCaptions(markdown || ''), {
     async: false,
     renderer,
   }) as string
@@ -610,11 +610,14 @@ function stripHighlightDelimiters(text: string): string {
 }
 
 export function extractExcerpt(content: string, maxLen = 110): string {
-  const withoutFences = stripFencedCodeBlocks(content)
+  const withoutFences = stripFigureLayout(stripFencedCodeBlocks(content))
+    .replace(/^<!--foliotip-empty:v1-->[ \t]*$/gm, '')
+    .replace(/^[ \t]*(?=[^\n]*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/gm, '')
+    .replace(/^\s*\|.*\|\s*$/gm, row => row.replace(/\|/g, ' '))
   const withoutHighlights = stripHighlightDelimiters(withoutFences)
   const withoutMathDelims = replaceMathRanges(withoutHighlights, (tex) => tex.trim())
   const plain = withoutMathDelims
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '[图片]')
+    .replace(/!\[(?:\\.|[^\]\\])*\]\([^\s)]*(?:[ \t]+"(?:\\.|[^"\\])*")?\)/g, '[图片]')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*(?:>\s?)+/gm, '')
@@ -715,9 +718,28 @@ export function extractOutlineHeadings(markdown: string): HeadingItem[] {
 }
 
 // Layout comments belong only to an adjacent image, never to a code sample.
+function visibleFigureCaptions(markdown: string) {
+  if (!markdown.includes('caption=title-->')) return markdown
+  let fence: FenceState | null = null
+  const lines = markdown.split(/\r?\n/)
+  return lines.map((line, i) => {
+    if (fence) {
+      if (isFenceClose(line, fence)) fence = null
+      return line
+    }
+    fence = parseFenceOpen(line)
+    if (figureLayout.exec(line.trim())?.[5] !== 'title') return line
+    const match = /^!\[(?:\\.|[^\]\\])*\]\(\S+[ \t]+"((?:\\.|[^"\\])*)"\)[ \t]*$/.exec(lines[i-1] ?? '')
+    if (!match) return line
+    // Encode as text before parsing, so a caption cannot introduce Markdown or HTML.
+    const text = match[1].replace(/\\(["\\])/g, '$1')
+    return '\n*' + Array.from(text, ch => '&#' + ch.codePointAt(0) + ';').join('') + '*\n'
+  }).join('\n')
+}
+
 export function stripFigureLayout(markdown: string) {
   let fence: FenceState | null = null
-  const lines = markdown.split('\n')
+  const lines = markdown.split(/\r?\n/)
   return lines.filter((line,i) => {
     if (fence) {
       if (isFenceClose(line, fence)) fence = null

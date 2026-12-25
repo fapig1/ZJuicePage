@@ -99,7 +99,10 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
         blocks.set(block, group)
       }
       for (const [block, group] of blocks) {
-        if(!positionOf)block.style.setProperty('--orb-space', 5 + 29 * group.length + 'px')
+        // PM owns block attributes. Its decoration plugin reserves this space.
+        if (positionOf) continue
+        const space = 5 + 29 * group.length + 'px'
+        if (block.style.getPropertyValue('--orb-space') !== space) block.style.setProperty('--orb-space', space)
       }
       for (const group of blocks.values()) {
         const rows = new Map<number, HTMLElement[]>()

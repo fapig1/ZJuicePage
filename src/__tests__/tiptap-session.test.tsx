@@ -388,6 +388,7 @@ it.each(['touch', 'pen'])('uses a direct palette on wide %s devices', async (typ
     node().editor.commands.setTextSelection({ from: 1, to: 4 })
   })
   expect(host.querySelectorAll('.ink-tablet .ink-dot')).toHaveLength(6)
+  expect(host.querySelector<HTMLElement>('.ink-tablet')?.style.bottom).toBe('28px')
   expect(host.querySelector('.ink-bubble')).toBeNull()
   click('.ink-dot')
   expect(host.querySelector('mark')?.textContent).toBe('abc')
@@ -427,6 +428,7 @@ it('restricts reading annotations to marks and persists them', async () => {
   })
   click('.badge-modal [type=submit]')
   expect(host.querySelector('.ink-gloss')?.textContent).toBe('abc')
+  expect(index?.badges[0]?.badge.body).toBe('definition')
   act(() => {
     expect(bridge.current!.flush()).toBe(true)
   })
@@ -493,4 +495,118 @@ it('edits and removes an existing reading gloss without changing text', async ()
   expect(host.querySelector('.ink-gloss')).toBeNull()
   expect(e.getText()).toBe('忆abc')
   expect(e.isEditable).toBe(false)
+})
+
+it.each([
+  ['正文 $x$。', '.ink-math-inline'],
+  ['前文\n\n$$\nx\n$$', '.ink-math-block'],
+])('removes blank TeX safely in %s', async (md, sel) => {
+  await mount(md)
+  click(sel)
+  const field = host.querySelector('.folio-field input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '  ')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => {
+    field.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(host.querySelector(sel)).toBeNull()
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(saved.mock.lastCall?.[0]).not.toContain('$')
+})
+it('opens inline slash commands after an anchor in a long paragraph', async () => {
+  await mount('正文'.repeat(40) + answer)
+  const e = node().editor
+  await act(async () => {
+    e.view.focus()
+    e.commands.insertContentAt(e.state.doc.content.size - 1, ' /da')
+    await new Promise((r) => setTimeout(r, 45))
+  })
+  expect(host.querySelector('.ink-blocks')?.textContent).toContain('折叠答案')
+})
+it('reserves space for three orbs without changing Markdown', async () => {
+  const mock = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.parentElement
+  })
+  try {
+    await mount('正文' + answer + answer.replace('qa', 'q2') + answer.replace('qa', 'q3'))
+    expect(
+      host.querySelector<HTMLElement>('.tiptap p')?.style.getPropertyValue('--orb-space'),
+    ).toBe('92px')
+    expect(bridge.current!.dirty()).toBe(false)
+  } finally {
+    mock.mockRestore()
+  }
+})
+it('backs up dirty conflicting content on unmount', async () => {
+  await mount('原文')
+  act(() => {
+    node().editor.commands.insertContentAt(1, '本地修改')
+  })
+  await mount('远端版本')
+  act(() => root.render(null))
+  const key = 'folio:unsaved:undefined:test-' + expect.getState().currentTestName
+  expect(localStorage.getItem(key)).toContain('本地修改')
+  localStorage.removeItem(key)
+  expect(saved).not.toHaveBeenCalled()
+})
+it('saves a Shift+Enter in a GFM data cell', async () => {
+  await mount('| A | B |\n| --- | --- |\n| first | second |')
+  const e = node().editor
+  act(() => {
+    e.view.focus()
+    const pos = e.view.posAtDOM(host.querySelector('td p')!, 0)
+    e.commands.setTextSelection(pos + 2)
+    e.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        code: 'Enter',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+  })
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(saved.mock.lastCall?.[0]).toContain('fi<br>rst')
+})
+
+it('normalizes pasted block boundaries in the caption input before saving', async () => {
+  await mount(picture)
+  const cap = host.querySelector('figure textarea') as HTMLTextAreaElement
+  act(() => {
+    cap.value = '说明\n\n# 小标题'
+    cap.dispatchEvent(new Event('input'))
+  })
+  expect(cap.value).toBe('说明 # 小标题')
+  act(() => {
+    expect(bridge.current!.flush()).toBe(true)
+  })
+})
+it('ignores a detached DOM selection during reading', async () => {
+  await mount('abc', true)
+  const e = node().editor
+  const range = document.createRange()
+  range.selectNodeContents(host.querySelector('.tiptap p')!)
+  const sel = window.getSelection()!
+  sel.removeAllRanges()
+  sel.addRange(range)
+  const pos = vi.spyOn(e.view, 'posAtDOM').mockImplementation(() => {
+    throw new RangeError('detached')
+  })
+  act(() => {
+    document.dispatchEvent(new Event('selectionchange'))
+  })
+  expect(pos).toHaveBeenCalled()
+  expect(e.getText()).toBe('abc')
+  expect(bridge.current?.dirty()).toBe(false)
+  expect(host.querySelector('.folio-alert')).toBeNull()
+  sel.removeAllRanges()
 })

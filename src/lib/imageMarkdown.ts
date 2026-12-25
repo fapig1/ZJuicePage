@@ -17,3 +17,11 @@ export function imageAtUrl(url: string) {
 
 export const figureLayout =
   /^<!--foliotip-figure:v1 width=(narrow|mid|medium|full) align=(left|center|right)(?: size=([1-9]\d*)x([1-9]\d*))?(?: caption=(next|title))?-->$/
+
+// Preserve ordinary soft wraps, but keep a caption in one Markdown paragraph.
+export function normalizeCaption(value: string) {
+  return value
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n(?:[ \t]*\n)+/g, ' ')
+    .replace(/\n(?=[ \t]*(?:[#>*_~+-]|\d+[.)]|\x60|<|\|| {4}))/g, ' ')
+}

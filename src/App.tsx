@@ -1296,8 +1296,8 @@ export function App() {
     if (!activeNote || activeNote.isDeleted) return
     void flushDirtyNoteNow(activeNote.id).then(() => {
       if(activeNoteIdRef.current===activeNote.id)setShareModalOpen(true)
-    }).catch(()=>{})
-  }, [activeNote, flushDirtyNoteNow])
+    }).catch(() => pushToast('保存失败，未打开分享。请保留当前草稿并重试。', 'error'))
+  }, [activeNote, flushDirtyNoteNow, pushToast])
 
   const handleExitShareView = useCallback(() => {
     const cleanUrl = stripShareParamsFromUrl(window.location.href)

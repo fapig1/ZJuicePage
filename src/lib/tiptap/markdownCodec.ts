@@ -1,5 +1,5 @@
 import { emphasisTokenizer } from '../markdown'
-import { figureLayout as layout } from '../imageMarkdown'
+import { figureLayout as layout, normalizeCaption } from '../imageMarkdown'
 import { getSchema, type JSONContent } from '@tiptap/core'
 import { Marked, type Token, type Tokens } from 'marked'
 import { collectBadges, dedupePastedBadges } from '../badges'
@@ -87,6 +87,9 @@ function inline(tokens: Token[], marks: M[] = []): J[] {
               },
             ]
           : []
+      case 'html':
+        if (!/^<br\s*\/?>$/i.test(t.raw)) unsafe('Unsupported inline HTML')
+        return [{ type: 'hardBreak', marks }]
       case 'br':
         return [{ type: 'hardBreak', marks }]
       case 'inlineMath':
@@ -165,6 +168,14 @@ function block(t: Token): J {
         content: t.text ? [{ type: 'text', text: t.text }] : [],
       }
     case 'table': {
+      // Marked silently drops excess cells. Inspect raw rows before using its tokens.
+      for (const line of t.raw.split('\n')) {
+        for (let i = line.indexOf('$'); i >= 0; i = line.indexOf('$', i + 1)) {
+          const math = scanInlineMathAt(line, i).match
+          if (math && /(?<!\\)\|/.test(math.tex)) unsafe('Unescaped math pipe in table')
+          if (math) i = math.to - 1
+        }
+      }
       const table = t as Tokens.Table
       return {
         type: 'table',
@@ -415,7 +426,7 @@ function writeInline(nodes: J[]): string {
 
 function writeFigure(a: NonNullable<J['attrs']>) {
   const titleCaption = !a.title && a.caption && !/["\r\n\\]/.test(a.caption)
-  const title = a.title || (titleCaption ? a.caption : '')
+  const title = (a.title || (titleCaption ? a.caption : '')).replace(/["\\]/g, '\\$&')
   let md = '![' + a.alt + '](' + a.src + (title ? ' "' + title + '"' : '') + ')'
   if (!a.caption && !a.naturalWidth && a.width === 'full' && a.align === 'center') return md
   md +=
@@ -474,7 +485,13 @@ function writeBlock(n: J): string {
     case 'table': {
       const row = (cells: string[]) => '| ' + cells.join(' | ') + ' |'
       const rows = children.map((r) =>
-        row(r.content!.map((c) => writeInline(c.content![0].content ?? []).replaceAll('|', '\\|'))),
+        row(
+          r.content!.map((c) =>
+            writeInline(c.content![0].content ?? [])
+              .replaceAll('  \n', '<br>')
+              .replaceAll('|', '\\|'),
+          ),
+        ),
       )
       rows.splice(
         1,
@@ -503,6 +520,10 @@ function writeBlock(n: J): string {
 export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): string {
   const source: Snapshot | undefined = doc.attrs?.source
   const nodes = canonical(doc).content!
+  for (const node of nodes) {
+    if (node.type === 'figureImage' && node.attrs?.caption)
+      node.attrs = { ...node.attrs, caption: normalizeCaption(node.attrs.caption) }
+  }
   const parts = source?.parts ?? []
   const keys = nodes.map(fingerprint)
   if (source && keys.length === parts.length && keys.every((k, i) => k === parts[i].fingerprint))

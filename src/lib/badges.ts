@@ -28,7 +28,7 @@ export function collectBadges(doc: string): BadgeMatch[] {
 }
 
 export function dedupePastedBadges(text: string, doc: string) {
-  if (!/data-shape/i.test(text)) return text
+  if (!/data-(?:shape|mode)/i.test(text)) return text
   const used = new Set(collectBadges(doc).flatMap(m => m.badge.id ? [m.badge.id] : []))
   let result = ''
   let last = 0
@@ -42,7 +42,7 @@ export function dedupePastedBadges(text: string, doc: string) {
   return result + text.slice(last)
 }
 
-// Strip the payload before sharing. Static readers still see an answer placeholder.
+// Strip the payload for offline export. Static readers still see an answer placeholder.
 export function staticBadges(text: string, { keepGloss = false, printGloss = false } = {}) {
   let result = ''
   let last = 0

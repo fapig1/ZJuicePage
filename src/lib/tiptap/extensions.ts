@@ -1,3 +1,5 @@
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { DOMSerializer } from '@tiptap/pm/model'
 import {
   getChangedRanges,
@@ -19,7 +21,8 @@ import { renderKatexHtml, scanInlineMathAt } from '../math'
 import { CodeDecorations } from './codeDecorations'
 
 export const safeLink = (url: string) =>
-  !/[\s\\\u0000-\u001f]/.test(url) &&
+  !url.startsWith('//') &&
+  !/["\s\\\u0000-\u001f]/.test(url) &&
   /^(?:https?:\/\/|mailto:|tel:|[./#?]|[^:/?#]+(?:[/?#]|$))/i.test(url)
 
 function attributes(defaults: Record<string, unknown>) {
@@ -143,6 +146,27 @@ export const FigureImage = Node.create({
 })
 
 // A source snapshot belongs to the session, never to rendered HTML.
+// Mutating a PM paragraph's style directly causes DOMObserver to reparse it.
+// Recalculate only text blocks touched by the transaction.
+function orbSpace(doc: PMNode, set: DecorationSet, from: number, to: number) {
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return
+    const end = pos + node.nodeSize
+    const old = set.find(pos, end).filter((d) => d.from === pos)
+    if (old.length) set = set.remove(old)
+    let count = 0
+    node.forEach((child) => {
+      if (child.type.name === 'anchorBadge') count++
+    })
+    if (count)
+      set = set.add(doc, [
+        Decoration.node(pos, end, { style: '--orb-space: ' + (5 + 29 * count) + 'px' }),
+      ])
+    return false
+  })
+  return set
+}
+
 const Protocol = Extension.create({
   name: 'folioProtocol',
   priority: 1100,
@@ -190,6 +214,25 @@ const Protocol = Extension.create({
   },
   addProseMirrorPlugins() {
     return [
+      new Plugin<DecorationSet>({
+        state: {
+          init: (_, { doc }) => orbSpace(doc, DecorationSet.empty, 0, doc.content.size),
+          apply(tr, previous) {
+            if (!tr.docChanged) return previous
+            let set = previous.map(tr.mapping, tr.doc)
+            for (const {
+              newRange: { from, to },
+            } of getChangedRanges(tr))
+              set = orbSpace(tr.doc, set, from, to)
+            return set
+          },
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state)
+          },
+        },
+      }),
       new Plugin({
         filterTransaction(tr) {
           if (!tr.docChanged) return true

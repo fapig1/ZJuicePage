@@ -2,9 +2,14 @@ import { describe, it, expect } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { markPrefix, HIGHLIGHT_PALETTE } from '../lib/highlight'
 import { staticBadges, collectBadges } from '../lib/badges'
-import { extractMarkdownImageRefs, renderMarkdown, stripFigureLayout } from '../lib/markdown'
+import {
+  extractExcerpt,
+  extractMarkdownImageRefs,
+  renderMarkdown,
+  stripFigureLayout,
+} from '../lib/markdown'
 import { replaceMarkdownImageRef } from '../lib/images'
-import { folioExtensions, applyHighlight } from '../lib/tiptap/extensions'
+import { safeLink, folioExtensions, applyHighlight } from '../lib/tiptap/extensions'
 import {
   markdownToTiptap as parse,
   tiptapToMarkdown as write,
@@ -162,3 +167,56 @@ it('rejects nonrectangular or merged table operations', () => {
   expect(editor.getJSON()).toEqual(before)
   editor.destroy()
 })
+
+it('round trips a hard break in a single GFM cell', () => {
+  const doc = parse('| A | B |\n| --- | --- |\n| first | second |')
+  doc.content![0].content![1].content![0].content![0].content!.push(
+    { type: 'hardBreak' },
+    { type: 'text', text: 'next' },
+  )
+  const md = write(doc)
+  expect(md).toContain('first<br>next')
+  expect(write(parse(md))).toBe(md)
+})
+it('preserves raw table math pipes through fallback', () => {
+  const raw = '| A | B |\n| --- | --- |\n| $|x|$ | keep |'
+  const doc = parse(raw)
+  expect(fallbackReason(doc)).toBeTruthy()
+  expect(write(doc)).toBe(raw)
+})
+it('deduplicates a pasted gloss without shape', () => {
+  const text = gloss.replace(' data-shape="dot"', '')
+  expect(collectBadges(write(parsePastedMarkdown(text, text)))[0].badge.id).not.toBe('g')
+})
+it.each(['a\n\nb', 'a\n# heading', 'a"b\n\n# heading'])(
+  'normalizes disruptive caption %s',
+  (caption) => {
+    const doc = parse('![图](local-img://abc)')
+    doc.content![0].attrs!.caption = caption
+    const md = write(doc)
+    expect(write(parse(md))).toBe(md)
+    expect(parse(md).content![0].attrs!.caption).toBe(caption.replace(/\n+/g, ' '))
+  },
+)
+it('retains quotes and backslashes in an old title after changing layout', () => {
+  const doc = parse('![图](local-img://abc "a\\"b\\\\c")')
+  doc.content![0].attrs!.width = 'medium'
+  expect(parse(write(doc)).content).toEqual(doc.content)
+})
+it('cleans CRLF layout and table syntax from excerpts and prints visible captions safely', () => {
+  const image = '![图](https://example.org/p.png "图注 <img src=x onerror=alert(1)>")'
+  const md = image + '\r\n<!--foliotip-figure:v1 width=mid align=center caption=title-->'
+  expect(stripFigureLayout(md)).toBe(image)
+  const el = document.createElement('div')
+  el.innerHTML = renderMarkdown(md)
+  expect(el.querySelector('em')?.textContent).toContain('图注 <img')
+  expect(el.querySelector('[onerror]')).toBeNull()
+  const excerpt = extractExcerpt(
+    md + '\n<!--foliotip-empty:v1-->\n| A | B |\n| --- | :---: |\n| c | d |\n| --- |',
+  )
+  expect(excerpt).not.toMatch(/foliotip|\||---/)
+  expect(excerpt).toContain('A B c d')
+})
+it.each(['//host/path', 'https://example.org/a"b'])('rejects unsafe link %s', (href) =>
+  expect(safeLink(href)).toBe(false),
+)

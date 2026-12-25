@@ -68,7 +68,6 @@ export class ImageDownloadQueue<T> {
 interface Entry {
   url: string
   refs: number
-  near: boolean
   bytes: number
 }
 
@@ -86,7 +85,6 @@ export class ImageViewportManager {
     const entry = this.entries.get(key) ?? {
       url: URL.createObjectURL(blob),
       refs: 0,
-      near: false,
       bytes: 0,
     }
     if (width && height) entry.bytes = width * height * 4
@@ -106,18 +104,12 @@ export class ImageViewportManager {
     }
   }
 
-  setNear(key: string, near: boolean) {
-    const entry = this.entries.get(key)
-    if (entry) entry.near = near
-    this.trim()
-  }
-
   private trim(reserved = 0, additionalBytes = 0) {
     let bytes = additionalBytes
     for (const entry of this.entries.values()) bytes += entry.bytes
     for (const [key, entry] of this.entries) {
       if (this.entries.size + reserved <= this.maxLoaded && bytes <= this.maxBytes) break
-      if (entry.refs || entry.near) continue
+      if (entry.refs) continue
       URL.revokeObjectURL(entry.url)
       this.entries.delete(key)
       bytes -= entry.bytes
