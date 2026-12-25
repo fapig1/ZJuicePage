@@ -1,5 +1,7 @@
 import {
   Link2,
+  IndentIncrease,
+  IndentDecrease,
   Strikethrough,
   Pilcrow,
   Heading1,
@@ -44,6 +46,7 @@ export type FormatAction =
   | 'rule'
 
 interface Props {
+  listAction?: (direction: 'indent' | 'outdent') => (() => void) | undefined
   tablet?: boolean
   reading?: boolean
   hasGloss?: boolean
@@ -81,6 +84,7 @@ export function EditorToolbar({
   activeHighlightColor,
   lastHighlightColor,
   onFormat,
+  listAction,
   onHighlight,
   onBadge,
   onPickImage,
@@ -145,7 +149,7 @@ export function EditorToolbar({
         e.preventDefault()
         const buttons = Array.from(
           panel.querySelectorAll<HTMLButtonElement>(
-            menu ? '.ink-sub button' : '[role=toolbar] button',
+            menu ? '.ink-sub button:enabled' : '[role=toolbar] button',
           ),
         )
         const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
@@ -172,7 +176,7 @@ export function EditorToolbar({
   const subPlacement = calculateSubmenuPlacement({
     bubbleTop: top,
     bubblePlacement: placement,
-    menuHeight: menu === 'colors' ? 48 : 248,
+    menuHeight: menu === 'colors' ? 48 : listAction ? 320 : 248,
     viewport,
   })
   return (
@@ -361,6 +365,32 @@ export function EditorToolbar({
                   <button onClick={() => onFormat('code')}>行内代码</button>
                   <button onClick={() => onFormat('math')}>行内公式</button>
                 </>
+              )}
+              {listAction && (
+                <div role="group" aria-label="列表缩进" className="ink-list-indent">
+                  {(
+                    [
+                      ['indent', '增加缩进（子级）', 'Tab', IndentIncrease],
+                      ['outdent', '减少缩进（上级）', 'Shift+Tab', IndentDecrease],
+                    ] as const
+                  ).map(([direction, label, key, Icon]) => {
+                    const run = listAction(direction)
+                    return (
+                      <button
+                        key={direction}
+                        data-action={direction}
+                        disabled={!run}
+                        onClick={run}
+                        aria-label={label}
+                        title={label + ' · ' + key}
+                      >
+                        <Icon />
+                        {label}
+                        {!mobile && <kbd>{key}</kbd>}
+                      </button>
+                    )
+                  })}
+                </div>
               )}
               {more.map(([action, label]) => (
                 <button data-action={action} key={action} onClick={() => onFormat(action)}>

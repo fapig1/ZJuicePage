@@ -268,6 +268,37 @@ const Protocol = Extension.create({
           commands.insertContentAt(range, { type: 'blockMath' })
         },
       }),
+      new InputRule({
+        find: /^ *[-*] $/,
+        handler({ state, range, match, chain }) {
+          const p = state.doc.resolve(range.from)
+          if (p.parent.type.name !== 'paragraph' || p.parentOffset !== 0) return null
+          const item = p.node(-1)
+          if (['listItem', 'taskItem'].includes(item.type.name) && p.index(-1) === 0) {
+            if (p.index(-2) > 0) {
+              if (!chain().deleteRange(range).sinkListItem(item.type.name).run()) return null
+              return
+            }
+            // A repeated marker in the very first empty item has no sibling to sink under.
+            if (p.parent.content.size !== range.to - range.from || item.childCount !== 1)
+              return null
+            const list = p.node(-2)
+            const nested = list.type.create(null, item.type.createAndFill())
+            const tr = state.tr.delete(range.from, range.to)
+            const start = p.start()
+            tr.insert(start + 1, nested)
+            tr.setSelection(TextSelection.create(tr.doc, start + 4))
+            return
+          }
+          if (
+            !match[0].startsWith('  ') ||
+            p.depth !== 1 ||
+            p.doc.resolve(p.before()).nodeBefore?.type.name !== 'bulletList'
+          )
+            return null
+          chain().deleteRange(range).toggleBulletList().sinkListItem('listItem').run()
+        },
+      }),
       // "- " has already wrapped the paragraph when the checkbox closes.
       new InputRule({
         find: /^\[([ xX])\] $/,
