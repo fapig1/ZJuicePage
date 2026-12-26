@@ -129,7 +129,7 @@ it.each(['- ', '1. ', '- [ ] '])('keeps selected text while nesting and lifting 
   expect(selected()).toBe('second sentence.')
 })
 
-it.each(['- ', '1. ', '- [ ] ', '', '## ', '> '])('consumes Tab without replacing %s text', (prefix) => {
+it.each(['- ', '1. ', '- [ ] ', '## '])('consumes Tab without replacing %s text', (prefix) => {
   selectText(prefix + 'first sentence.', 'first sentence.')
   const before = editor.state.doc
   pressTab()
@@ -155,4 +155,92 @@ it('indents selected code lines and inserts spaces at the caret', () => {
   editor.commands.setTextSelection(editor.state.selection.from)
   pressTab()
   expect(editor.state.selection.$from.parent.textContent).toBe('  one\ntwo')
+})
+
+it.each(['', '> ', '> [!NOTE]\n> '])('wraps and unwraps selected prose in %s', (prefix) => {
+  selectText(prefix + 'a full sentence.', 'full sentence')
+  const before = editor.state.doc
+  pressTab(true)
+  expect(editor.state.doc.eq(before)).toBe(true)
+  pressTab()
+  expect(editor.isActive('bulletList')).toBe(true)
+  expect(selected()).toBe('full sentence')
+  tiptapToMarkdown(editor.getJSON())
+  pressTab(true)
+  expect(editor.state.doc.eq(before)).toBe(true)
+  expect(selected()).toBe('full sentence')
+})
+
+it.each(['- ', '1. ', '- [x] '])('nests paragraphs below %s and lifts twice', (prefix) => {
+  selectText(prefix + 'parent\n\nchild', 'child')
+  pressTab()
+  expect(editor.view.dom.querySelector('li li p')?.textContent).toBe('child')
+  if (prefix === '1. ') expect(editor.view.dom.querySelector('ol ul')).toBeTruthy()
+  tiptapToMarkdown(editor.getJSON())
+  pressTab(true)
+  expect(editor.view.dom.querySelectorAll('li')).toHaveLength(2)
+  tiptapToMarkdown(editor.getJSON())
+  pressTab(true)
+  expect(editor.view.dom.querySelectorAll('li')).toHaveLength(1)
+  expect(selected()).toBe('child')
+  tiptapToMarkdown(editor.getJSON())
+})
+
+it('preserves multiple selected paragraphs and merges the following list', () => {
+  selectText('abc\n\ndef\n\n- last', 'abc')
+  const from = editor.state.selection.from + 1
+  editor.commands.setTextSelection({ from, to: from + 6 })
+  pressTab()
+  expect(selected()).toBe('bcde')
+  expect(editor.view.dom.querySelectorAll('li')).toHaveLength(3)
+  tiptapToMarkdown(editor.getJSON())
+  pressTab(true)
+  expect(selected()).toBe('bcde')
+})
+
+it.each(['- [x] first\n- second', '- first\n- [x] second', '- first\n- second\n\n  continuation'])(
+  'round trips mixed and loose items in %s',
+  (md) => {
+    selectText(md, 'second')
+    const before = editor.state.doc
+    pressTab()
+    expect(editor.view.dom.querySelector('li li')).toBeTruthy()
+    tiptapToMarkdown(editor.getJSON())
+    pressTab(true)
+    expect(selected()).toBe('second')
+    expect(editor.state.doc.eq(before)).toBe(true)
+  },
+)
+
+it('appends at the caret and moves down to level three and back', () => {
+  selectText('- parent\n  - sibling\n\nchild', 'child')
+  editor.commands.setTextSelection(editor.state.selection.from + 2)
+  for (const [index, depth] of [2, 3, 2, 1, 0].entries()) {
+    pressTab(index >= 2)
+    expect(editor.state.selection.$from.depth).toBe(2 * depth + 1)
+    expect(editor.state.selection.$from.parentOffset).toBe(2)
+    tiptapToMarkdown(editor.getJSON())
+  }
+})
+
+it('adds a paragraph after existing nested checkboxes without splitting the Markdown list', () => {
+  selectText('- parent\n  - [x] done\n\nchild', 'child')
+  pressTab()
+  expect(selected()).toBe('child')
+  tiptapToMarkdown(editor.getJSON())
+  pressTab(true)
+  tiptapToMarkdown(editor.getJSON())
+})
+
+it('indents and lifts a multiline list selection together', () => {
+  selectText('- parent\n- first\n- second', 'first')
+  const from = editor.state.selection.from
+  editor.commands.setTextSelection({ from, to: from + 15 })
+  pressTab()
+  expect(editor.view.dom.querySelectorAll('li li')).toHaveLength(2)
+  expect(selected()).toBe('firstsecond')
+  tiptapToMarkdown(editor.getJSON())
+  pressTab(true)
+  expect(selected()).toBe('firstsecond')
+  expect(editor.view.dom.querySelectorAll('li li')).toHaveLength(0)
 })

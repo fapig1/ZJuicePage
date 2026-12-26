@@ -1,3 +1,4 @@
+import { changeIndent } from './changeIndent'
 import { Code } from '@tiptap/extension-code'
 import { callouts, type Callout } from '../callouts'
 import { GapCursor } from '@tiptap/pm/gapcursor'
@@ -212,17 +213,12 @@ function handleTab(editor: Editor, backwards: boolean) {
       if (backwards) editor.commands.goToPreviousCell()
       else if (!editor.commands.goToNextCell() && editor.can().addRowAfter())
         editor.chain().addRowAfter().goToNextCell().run()
-      break
-    }
-    if (name === 'listItem' || name === 'taskItem') {
-      if (backwards) editor.commands.liftListItem(name)
-      else editor.commands.sinkListItem(name)
-      break
+      return true
     }
     if (name === 'codeBlock' && $from.sameParent($to)) {
       if (empty && !backwards) {
         editor.view.dispatch(tr.insertText('  ').scrollIntoView())
-        break
+        return true
       }
       const text = $from.parent.textContent
       const start = $from.start()
@@ -238,9 +234,10 @@ function handleTab(editor: Editor, backwards: boolean) {
         end = line - 1
       }
       if (tr.docChanged) editor.view.dispatch(tr.scrollIntoView())
-      break
+      return true
     }
   }
+  changeIndent(editor, backwards, true)
   return true
 }
 

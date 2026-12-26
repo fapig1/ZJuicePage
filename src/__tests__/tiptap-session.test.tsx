@@ -881,7 +881,7 @@ it('protects images in table cells', async () => {
 
 it('keeps selection when indenting and lifting from the compact menu', async () => {
   vi.stubGlobal('scrollBy', vi.fn())
-  await mount('- one\n- two')
+  await mount('- one\n- two\n\nend')
   const e = node().editor
   vi.spyOn(e.view, 'coordsAtPos').mockReturnValue({ left: 300, right: 300, top: 220, bottom: 244 })
   async function openMenu(word: string) {
@@ -908,9 +908,12 @@ it('keeps selection when indenting and lifting from the compact menu', async () 
   await click('[data-action=outdent]')
   expect(host.querySelector('li li')).toBeNull()
   expect(e.state.doc.textBetween(e.state.selection.from, e.state.selection.to)).toBe('two')
+  await openMenu('end')
+  await click('[data-action=indent]')
+  expect(host.querySelector('li li')?.textContent).toBe('end')
 })
 
-it('indents and lifts a task at the mobile caret and disables actions outside lists', async () => {
+it('indents and lifts a task at the mobile caret and indents a plain paragraph', async () => {
   vi.stubGlobal('innerWidth', 390)
   vi.stubGlobal('scrollBy', vi.fn())
   await mount('正文\n\n- [ ] one\n- [x] two')
@@ -921,8 +924,11 @@ it('indents and lifts a task at the mobile caret and disables actions outside li
   })
   const more = '.ink-dock [aria-label="更多格式"]'
   await click(more)
-  expect(host.querySelectorAll('.ink-list-indent button:disabled')).toHaveLength(2)
+  expect(host.querySelectorAll('.ink-list-indent button:disabled')).toHaveLength(1)
+  await click('[data-action=indent]')
+  expect(host.querySelector('li p')?.textContent).toBe('正文')
   await click(more)
+  await click('[data-action=outdent]')
   act(() => {
     e.commands.focus('end')
   })

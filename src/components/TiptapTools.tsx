@@ -1,3 +1,4 @@
+import { changeIndent } from '../lib/tiptap/changeIndent'
 import { useToolbarSelection } from './useToolbarSelection'
 import {
   BUBBLE_HALF_WIDTH,
@@ -664,12 +665,12 @@ export function TiptapTools({
             top={bubble?.top}
             selectionGuard={guard}
             listAction={(direction) => {
-              const item = e.isActive('taskItem') ? 'taskItem' : 'listItem'
-              const command = direction === 'indent' ? 'sinkListItem' : 'liftListItem'
-              if (!e.isEditable || !e.isActive(item) || !e.can()[command](item)) return
+              const backwards = direction === 'outdent'
+              if (!changeIndent(e, backwards)) return
               return () => {
                 setBubble(undefined)
-                e.chain().focus(undefined, { scrollIntoView: false })[command](item).run()
+                changeIndent(e, backwards, true)
+                e.view.focus()
               }
             }}
             placement={bubble?.placement}
