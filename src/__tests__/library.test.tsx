@@ -219,7 +219,7 @@ it('archives a selection, filters it out and restores it', () => {
   click('.lib-card')
   button('批量归档')
   expect(host.querySelectorAll('article')).toHaveLength(1)
-  click('.lib-links button:nth-child(4)')
+  click('.lib-links button[aria-label="结课归档"]')
   button('批量管理')
   button('全选当前')
   button('批量恢复')
@@ -279,11 +279,29 @@ it('routes home and individual ancestors', () => {
 it('dismisses the overlay from backdrop or Escape', () => {
   const onClose = vi.fn()
   act(() =>
-    root.render(<OutlinePanel isOpen headings={[]} onSelectHeading={vi.fn()} onClose={onClose} />),
+    root.render(<OutlinePanel allowPin={false} isOpen headings={[]} onSelectHeading={vi.fn()} onClose={onClose} />),
   )
   click('.outline-mask')
   act(() => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   })
   expect(onClose).toHaveBeenCalledTimes(2)
+})
+
+it.each([360, 767, 768, 1440])('keeps a single document interactive from 768px at %i', width => {
+  vi.stubGlobal('innerWidth', width)
+  function Harness() {
+    const [open, setOpen] = useState(false)
+    return <><button onClick={() => setOpen(!open)}>文档大纲</button>
+      <OutlinePanel isOpen={open} headings={[]} onSelectHeading={vi.fn()} onClose={() => setOpen(false)} /></>
+  }
+  act(() => root.render(<Harness />))
+  button('文档大纲')
+  expect(!!host.querySelector('.outline-mask')).toBe(width < 768)
+  expect(!!host.querySelector('.outline-clear')).toBe(width >= 768)
+  button('文档大纲')
+  expect(host.querySelector('.outline-float')).toBeNull()
+  button('文档大纲')
+  act(() => { window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})) })
+  expect(host.querySelector('.outline-float')).toBeNull()
 })

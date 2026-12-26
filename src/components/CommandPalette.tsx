@@ -18,11 +18,15 @@ function Highlight({ text, term }: { text: string; term: string }) {
 }
 export function CommandPalette({
   notes,
+  subject,
+  openRight,
   isArchived,
   close,
   select,
 }: {
-  isArchived?: (note:Note)=>boolean
+  subject?: (n: Note) => string
+  openRight?: (id: string) => void
+  isArchived?: (note: Note) => boolean
   notes: Note[]
   close: () => void
   select: (hit: SearchHit) => void
@@ -34,7 +38,11 @@ export function CommandPalette({
     dialog.current?.querySelector('input')?.blur()
     select(hit)
   }
-  const archivedIds = useMemo(() => new Set(notes.filter(n => isArchived?.(n)).map(n => n.id)), [notes, isArchived])
+  const archivedIds = useMemo(
+    () => new Set(notes.filter((n) => isArchived?.(n)).map((n) => n.id)),
+    [notes, isArchived],
+  )
+  const subjects = new Map(notes.map((n) => [n.id, subject?.(n)]))
   const hits = useMemo(() => searchNotes(notes, query), [notes, query])
   const selected = Math.min(index, hits.length - 1)
   const term = query.trim().replace(/^>\s*/, '')
@@ -100,7 +108,7 @@ export function CommandPalette({
         {hits.map((hit, i) => {
           const Icon = hit.command ? Command : hit.badgeIndex !== undefined ? BookOpen : FileText
           return (
-            <div key={i}>
+            <div key={i} style={{ position: 'relative' }}>
               {hit.group !== hits[i - 1]?.group && <h3>{hit.group}</h3>}
               <button
                 id={'hit-' + i}
@@ -112,7 +120,12 @@ export function CommandPalette({
                 <span>
                   <strong>
                     <Highlight text={hit.title} term={term} />
-                    {hit.id && archivedIds.has(hit.id) && <small className="lib-flag">已归档</small>}
+                    {hit.id && subjects.get(hit.id) && (
+                      <small className="lib-flag">词典 · {subjects.get(hit.id)}</small>
+                    )}
+                    {hit.id && archivedIds.has(hit.id) && (
+                      <small className="lib-flag">已归档</small>
+                    )}
                   </strong>
                   {hit.detail && (
                     <small>
@@ -122,6 +135,18 @@ export function CommandPalette({
                 </span>
                 {selected === i && <ArrowDownLeft size={15} />}
               </button>
+              {hit.id && subjects.get(hit.id) && openRight && (
+                <button
+                  className="dict-right"
+                  title="右栏打开"
+                  onClick={() => {
+                    close()
+                    openRight(hit.id!)
+                  }}
+                >
+                  ↗
+                </button>
+              )}
             </div>
           )
         })}

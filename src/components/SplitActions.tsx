@@ -5,6 +5,8 @@ import { blockDrag, type Gloss } from '../lib/split'
 import { noteDrag } from './NoteTabs'
 
 export const SplitActions = createContext<{
+  dictionary?: (word:string,body?:string)=>void
+  hasEntry?: (word:string)=>boolean
   note: (id: string) => void
   gloss: (g: Gloss) => void
   block: (index: number, extract: boolean) => void

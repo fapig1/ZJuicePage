@@ -14,6 +14,8 @@ export const colors = {
 }
 export type FolderColorId = keyof typeof colors
 export interface LibraryMeta {
+  dictionaryFolders?: string[]
+  dictionarySort?: { field: 'name' | 'updatedAt' | 'references'; dir: 'asc' | 'desc' }
   folderColors: Record<string, FolderColorId>
   pinnedFolders: string[]
   archivedFolders: string[]
@@ -53,6 +55,13 @@ export function loadLibrary(): LibraryMeta {
         ([, v]) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(colors, v),
       ),
     ) as LibraryMeta['folderColors'],
+    dictionaryFolders: strings(m.dictionaryFolders),
+    dictionarySort: {
+      field: ['references', 'updatedAt'].includes(m.dictionarySort?.field)
+        ? m.dictionarySort.field
+        : 'name',
+      dir: m.dictionarySort?.dir === 'desc' ? 'desc' : 'asc',
+    },
     pinnedFolders: strings(m.pinnedFolders),
     archivedFolders: strings(m.archivedFolders),
     archivedNoteIds: strings(m.archivedNoteIds),
@@ -86,6 +95,7 @@ export function moveFolderPath(m: LibraryMeta, from: string, to: string | null) 
         .map(([k, v]) => [rewrite(k), v])
         .filter(([p]) => p),
     ),
+    dictionaryFolders: paths(m.dictionaryFolders ?? []),
     pinnedFolders: paths(m.pinnedFolders),
     archivedFolders: paths(m.archivedFolders),
     collapsedFolders: paths(m.collapsedFolders),

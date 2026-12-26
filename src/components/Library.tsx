@@ -1,3 +1,12 @@
+import { Fragment, useMemo } from 'react'
+import {
+  getDictionarySubject,
+  isDictionaryNote,
+  isDictionaryFolder,
+  reviewEntries,
+  resolveDictionarySubjectColor,
+  subjectMarkdown,
+} from '../lib/dictionary'
 import { SplitActions } from './SplitActions'
 import { noteDrag } from './NoteTabs'
 import { THEME_SWATCHES } from './Sidebar'
@@ -48,8 +57,8 @@ import {
 import { Crumbs } from './NoteTabs'
 import '../styles/library.css'
 
-const sections = ['全部笔记', '置顶', '未分组', '结课归档', '回收站']
-const icons = [LibraryBig, Pin, Folder, Archive, Trash2]
+const sections = ['全部笔记', '置顶', '未分组', '结课归档', '回收站', '词典']
+const icons = [LibraryBig, Pin, Folder, Archive, Trash2, BookOpen]
 interface Props {
   theme?: ThemeMode
   switchTheme?: (theme: ThemeMode) => void
@@ -109,9 +118,15 @@ export function Library({
 }: Props) {
   const split = useContext(SplitActions)
   const [section, setSection] = useState(
-    initial === '' ? 2 : initial && archivedFolder(m, initial) ? 3 : 0,
+    initial && isDictionaryFolder(initial, m)
+      ? 5
+      : initial === ''
+        ? 2
+        : initial && archivedFolder(m, initial)
+          ? 3
+          : 0,
   )
-  const [path, setPath] = useState(initial || '')
+  const [path, setPath] = useState(initial && !isDictionaryFolder(initial, m) ? initial : '')
   const [query, search] = useState('')
   const [drawer, setDrawer] = useState(false)
   const [multi, setMulti] = useState(false)
@@ -124,30 +139,67 @@ export function Library({
   const file = useRef<HTMLInputElement>(null)
   const trash = section === 4,
     archive = section === 3
-  const normal = notes.filter((n) => !n.isDeleted && !archived(m, n))
+  const dict = section === 5
+  const [selectedSubject, filterSubject] = useState(
+    initial && isDictionaryFolder(initial, m) && initial !== '词典'
+      ? getDictionarySubject(initial, m)
+      : '',
+  )
+  const subjectOf = (n: Note) => getDictionarySubject(n.folder, m)
+  const { items: entries, stats } = useMemo(
+    () =>
+      reviewEntries(
+        notes.filter((n) => !n.isDeleted && !archived(m, n) && isDictionaryNote(n, m)),
+        dict ? notes : [],
+        m,
+      ),
+    [notes, m, dict],
+  )
+  const subjects = new Map<string, Note[]>()
+  for (const n of entries) {
+    const s = subjectOf(n)
+    if (!subjects.has(s)) subjects.set(s, [])
+    subjects.get(s)!.push(n)
+  }
+  const subject = subjects.has(selectedSubject) ? selectedSubject : ''
+  const colorDot = (s: string) => (
+    <i
+      style={{ background: colors[resolveDictionarySubjectColor(s, m)] || 'var(--border-strong)' }}
+    />
+  )
+  function download(s: string, list = subjects.get(s)!) {
+    const a = document.createElement('a')
+    a.download = s + ' · 词典.md'
+    a.href = URL.createObjectURL(
+      new Blob([subjectMarkdown(s, list)], { type: 'text/markdown;charset=utf-8' }),
+    )
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  const normal = notes.filter((n) => !n.isDeleted && !archived(m, n) && !isDictionaryNote(n, m))
   const groups = [
     normal,
     normal.filter((n) => n.isPinned),
     normal.filter((n) => !normalizePath(n.folder)),
     notes.filter((n) => !n.isDeleted && archived(m, n)),
     notes.filter((n) => n.isDeleted),
+    entries,
   ]
   const root = buildTree(
     normal,
-    folders.filter((p) => !archivedFolder(m, p)),
+    folders.filter((p) => !archivedFolder(m, p) && !isDictionaryFolder(p, m)),
   ).root
-  const items = sorted(
-    groups[section].filter(
-      (n) =>
-        (!path || containsPath(path, normalizePath(n.folder))) &&
-        (!query.trim() ||
-          [n.title, ...n.tags, preview(n).excerpt]
-            .join(' ')
-            .toLowerCase()
-            .includes(query.trim().toLowerCase())),
-    ),
-    m.librarySort,
+  const filtered = groups[section].filter(
+    (n) =>
+      (!dict || !subject || subject === subjectOf(n)) &&
+      (!path || containsPath(path, normalizePath(n.folder))) &&
+      (!query.trim() ||
+        [n.title, ...n.tags, preview(n).excerpt]
+          .join(' ')
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())),
   )
+  const items = dict ? filtered : sorted(filtered, m.librarySort)
   const checkedIds = new Set(ids)
   const selected = items.filter((n) => checkedIds.has(n.id))
   useEffect(() => {
@@ -160,6 +212,7 @@ export function Library({
   }, [drawer])
   const pinned = m.pinnedFolders.includes(menu)
   function go(i: number, p = '') {
+    filterSubject('')
     setSection(i)
     setPath(p)
     search('')
@@ -305,7 +358,9 @@ export function Library({
     if (action === '新建子文件夹' && (!containsPath(menu, v) || menu === v))
       return alert('请输入子目录名称')
     if (action === '移动目录') return move(menu, v)
-    if (action === '移动笔记') edit(selected, () => ({ folder: v }))
+    if (action === '更改学科')
+      edit(selected, () => ({ folder: '词典/' + (v.split('/')[0] || '未分类') }))
+    else if (action === '移动笔记') edit(selected, () => ({ folder: v }))
     else if (action === '打标签') {
       const tags = normalizeTags(value.split(/[,，\s]+/))
       if (!tags.length) return
@@ -319,17 +374,28 @@ export function Library({
     close()
   }
   const quick = (mobile = false) =>
-    sections.map((s, i) => {
+    [0, 1, 2, 5, 3, 4].map((i) => {
+      const s = sections[i]
       const Icon = icons[i]
       return (
-        <button key={s} aria-current={!path && section === i} onClick={() => go(i)}>
+        <button key={s} aria-label={s} aria-current={!path && section === i} onClick={() => go(i)}>
           <Icon size={16} />
-          {mobile ? ['全部', '置顶', '未分组', '归档', '回收站'][i] : s}
+          {mobile ? ['全部', '置顶', '未分组', '归档', '回收站', '词典'][i] : s}
           <small>{groups[i].length}</small>
         </button>
       )
     })
-  const sort = m.librarySort
+  const sort = dict ? (m.dictionarySort ?? { field: 'name', dir: 'asc' }) : m.librarySort
+  function changeSort(field: string, dir: 'asc' | 'desc') {
+    if (dict)
+      patch({
+        dictionarySort: {
+          field: field as NonNullable<LibraryMeta['dictionarySort']>['field'],
+          dir,
+        },
+      })
+    else patch({ librarySort: { field: field as LibraryMeta['librarySort']['field'], dir } })
+  }
   const restore = (list: Note[]) => {
     edit(list, () => ({ isDeleted: false }))
     select([])
@@ -425,12 +491,39 @@ export function Library({
               返回笔记
             </button>
           )}
-          <button className="primary" onClick={() => create(path)}>
+          <button
+            className="primary"
+            onClick={() => create(dict ? '词典/' + (subject || '未分类') : path)}
+          >
             <Plus size={16} />
-            新建笔记
+            {dict ? '新建词条' : '新建笔记'}
           </button>
         </header>
         <div className="lib-quick">{quick(true)}</div>
+        {dict && (
+          <>
+            <div className="dict-subjects">
+              {['', ...subjects.keys()].map((s) => (
+                <button
+                  key={s}
+                  aria-pressed={s === subject}
+                  onClick={() => {
+                    filterSubject(s)
+                    select([])
+                  }}
+                >
+                  {s && colorDot(s)}
+                  {s || '全部学科'} <small>{subjects.get(s)?.length ?? entries.length}</small>
+                </button>
+              ))}
+            </div>
+            {m.dictionaryFolders?.map((p) => (
+              <button key={p} onClick={() => setMenu(p)}>
+                {p} · 词典库管理 ⋯
+              </button>
+            ))}
+          </>
+        )}
         <div className="lib-actions">
           <label>
             <Search size={16} />
@@ -461,19 +554,19 @@ export function Library({
           <select
             aria-label="排序"
             value={sort.field}
-            onChange={(e) =>
-              patch({ librarySort: { ...sort, field: e.target.value as typeof sort.field } })
-            }
+            onChange={(e) => changeSort(e.target.value, sort.dir)}
           >
             <option value="updatedAt">最近修改</option>
-            <option value="createdAt">创建时间</option>
+            {dict ? (
+              <option value="references">被引用次数</option>
+            ) : (
+              <option value="createdAt">创建时间</option>
+            )}
             <option value="name">名称</option>
           </select>
           <button
             title={sort.dir === 'asc' ? '升序' : '降序'}
-            onClick={() =>
-              patch({ librarySort: { ...sort, dir: sort.dir === 'asc' ? 'desc' : 'asc' } })
-            }
+            onClick={() => changeSort(sort.field, sort.dir === 'asc' ? 'desc' : 'asc')}
           >
             {sort.dir === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
           </button>
@@ -493,7 +586,8 @@ export function Library({
             multiple
             ref={file}
             onChange={(e) => {
-              if (e.target.files?.length) create(path, Array.from(e.target.files))
+              if (e.target.files?.length)
+                create(dict ? '词典/' + (subject || '未分类') : path, Array.from(e.target.files))
               e.target.value = ''
             }}
           />
@@ -504,7 +598,11 @@ export function Library({
           <button
             title="导出当前目录"
             disabled={!items.length}
-            onClick={() => exportBook(path || sections[section], items)}
+            onClick={() =>
+              dict
+                ? download(subject || '全部学科', items)
+                : exportBook(path || sections[section], items)
+            }
           >
             <Download size={16} />
             导出
@@ -520,90 +618,104 @@ export function Library({
             </button>
           </div>
         )}
-        <div className={'lib-files ' + m.libraryView}>
-          {items.map((n) => {
+        <div className={'lib-files ' + m.libraryView + (dict ? ' dict-files' : '')}>
+          {items.map((n, index) => {
+            const s = subjectOf(n)
             const { excerpt, images, gloss } = preview(n)
             const checked = checkedIds.has(n.id)
             return (
-              <article
-                key={n.id}
-                aria-current={checked}
-                draggable={!multi && !trash}
-                onDragStart={(e) => e.dataTransfer.setData(noteDrag, n.id)}
-              >
-                <button
-                  className="lib-card"
-                  aria-pressed={multi ? checked : undefined}
-                  onClick={() =>
-                    multi ? select(toggle(ids, n.id)) : trash ? restore([n]) : open(n.id)
-                  }
-                >
-                  {multi && (
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      readOnly
-                      tabIndex={-1}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <b>
-                    {n.isPinned && <Pin size={13} />}
-                    {n.title || '无标题笔记'}
-                  </b>
-                  <p>{excerpt || '暂无正文'}</p>
-                  <div className="lib-tags">
-                    {n.tags.slice(0, 3).map((t) => (
-                      <span key={t}>{t}</span>
-                    ))}
-                    {n.tags.length > 3 && '+' + (n.tags.length - 3)}
-                  </div>
-                  <footer>
-                    {dot(n.folder)}
-                    <span title={n.folder}>{n.folder.split('/').pop() || '未分组'}</span>
-                    {gloss > 0 && (
-                      <>
-                        <BookOpen size={13} />
-                        {gloss}
-                      </>
-                    )}
-                    {images > 0 && (
-                      <>
-                        <Image size={13} />
-                        {images}
-                      </>
-                    )}
-                    <time>{formatRelativeTime(n.updatedAt)}</time>
-                  </footer>
-                </button>
-                {!multi && (
-                  <div className="lib-short">
-                    {trash ? (
-                      <button onClick={() => restore([n])}>恢复</button>
-                    ) : (
-                      <>
-                        {split && (
-                          <button title="在右侧分栏打开" onClick={() => split.note(n.id)}>
-                            <Columns2 size={14} />
-                          </button>
-                        )}
-                        <button
-                          title={n.isPinned ? '取消置顶' : '置顶'}
-                          onClick={() => edit([n], (v) => ({ isPinned: !v.isPinned }))}
-                        >
-                          <Pin size={14} />
-                        </button>
-                        <button title={archive ? '恢复' : '归档'} onClick={() => store([n])}>
-                          {archive ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-                        </button>
-                        <button title="移入回收站" onClick={() => recycle([n])}>
-                          <Trash2 size={14} />
-                        </button>
-                      </>
-                    )}
+              <Fragment key={n.id}>
+                {dict && (!index || s !== subjectOf(items[index - 1])) && (
+                  <div className="dict-group">
+                    {colorDot(s)}
+                    <strong>{s}</strong>
+                    <small>{subjects.get(s)?.length} 词</small>
+                    <button onClick={() => download(s)}>导出 .md ↓</button>
                   </div>
                 )}
-              </article>
+                <article
+                  key={n.id}
+                  aria-current={checked}
+                  draggable={!multi && !trash}
+                  onDragStart={(e) => e.dataTransfer.setData(noteDrag, n.id)}
+                >
+                  <button
+                    className="lib-card"
+                    aria-pressed={multi ? checked : undefined}
+                    onClick={() =>
+                      multi ? select(toggle(ids, n.id)) : trash ? restore([n]) : open(n.id)
+                    }
+                  >
+                    {multi && (
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        readOnly
+                        tabIndex={-1}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <b>
+                      {n.isPinned && <Pin size={13} />}
+                      {n.title || '无标题笔记'}
+                    </b>
+                    <p>{excerpt || '暂无正文'}</p>
+                    <div className="lib-tags">
+                      {dict && <span>被 {stats.get(n.id)?.references.length} 篇引用</span>}
+                      {n.tags.slice(0, 3).map((t) => (
+                        <span key={t}>{t}</span>
+                      ))}
+                      {n.tags.length > 3 && '+' + (n.tags.length - 3)}
+                    </div>
+                    <footer>
+                      {dict ? colorDot(s) : dot(n.folder)}
+                      <span title={n.folder}>
+                        {dict ? s : n.folder.split('/').pop() || '未分组'}
+                      </span>
+                      {gloss > 0 && (
+                        <>
+                          <BookOpen size={13} />
+                          {gloss}
+                        </>
+                      )}
+                      {images > 0 && (
+                        <>
+                          <Image size={13} />
+                          {images}
+                        </>
+                      )}
+                      <time>{formatRelativeTime(n.updatedAt)}</time>
+                    </footer>
+                  </button>
+                  {!multi && (
+                    <div className="lib-short">
+                      {trash ? (
+                        <button onClick={() => restore([n])}>恢复</button>
+                      ) : (
+                        <>
+                          {split && (
+                            <button title="在右侧分栏打开" onClick={() => split.note(n.id)}>
+                              <Columns2 size={14} />
+                            </button>
+                          )}
+                          <button
+                            title={n.isPinned ? '取消置顶' : '置顶'}
+                            onClick={() => edit([n], (v) => ({ isPinned: !v.isPinned }))}
+                          >
+                            <Pin size={14} />
+                          </button>
+                          <button title={archive ? '恢复' : '归档'} onClick={() => store([n])}>
+                            {archive ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+                          </button>
+                          <button title="移入回收站" onClick={() => recycle([n])}>
+                            <Trash2 size={14} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </article>
+              </Fragment>
             )
           })}
         </div>
@@ -615,6 +727,7 @@ export function Library({
               <button onClick={() => restore(selected)}>批量恢复</button>
             ) : (
               <>
+                {dict && <button onClick={() => ask('更改学科')}>更改学科</button>}
                 <button onClick={() => ask('移动笔记')}>
                   <Folder size={16} />
                   移动
@@ -648,21 +761,26 @@ export function Library({
               value={value}
               onChange={(e) => input(e.target.value)}
               placeholder={
-                action === '打标签'
-                  ? '选择或输入标签，空格分隔'
-                  : action === '移动笔记'
-                    ? '留空移至未分组'
-                    : action === '移动目录'
-                      ? '留空移至根目录'
-                      : '输入目录路径'
+                action === '更改学科'
+                  ? '选择或输入学科，留空归入未分类'
+                  : action === '打标签'
+                    ? '选择或输入标签，空格分隔'
+                    : action === '移动笔记'
+                      ? '留空移至未分组'
+                      : action === '移动目录'
+                        ? '留空移至根目录'
+                        : '输入目录路径'
               }
             />
             <datalist id="lib-options">
-              {(action === '打标签' ? [...new Set(notes.flatMap((n) => n.tags))] : folders).map(
-                (v) => (
-                  <option key={v} value={v} />
-                ),
-              )}
+              {(action === '更改学科'
+                ? [...subjects.keys()]
+                : action === '打标签'
+                  ? [...new Set(notes.flatMap((n) => n.tags))]
+                  : folders
+              ).map((v) => (
+                <option key={v} value={v} />
+              ))}
             </datalist>
             {action.startsWith('移动') && (
               <button type="button" onClick={() => input('')}>
@@ -706,6 +824,15 @@ export function Library({
               }}
             >
               {pinned ? '取消置顶' : '置顶'}
+            </button>
+            <button
+              onClick={() => {
+                patch({ dictionaryFolders: toggle(m.dictionaryFolders ?? [], menu) })
+                close()
+                go(dict ? 0 : 5)
+              }}
+            >
+              {m.dictionaryFolders?.includes(menu) ? '取消词典库' : '标记为词典库'}
             </button>
             <button onClick={() => ask('重命名', menu)}>重命名</button>
             <button onClick={() => ask('移动目录')}>移动到目录…</button>

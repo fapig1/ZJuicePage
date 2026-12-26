@@ -135,8 +135,9 @@ export function ExtractDialog({
         onSubmit={(e) => {
           e.preventDefault()
           if (!busy) {
+            if (part.gloss && !normalizePath(path)) return warn('请输入有效目录')
             lock(true)
-            void save(title.trim(), path, keep)
+            void save(title.trim(), normalizePath(path), keep)
               .catch((e) => warn(e instanceof Error ? e.message : '未能写回原文'))
               .finally(() => lock(false))
           }
@@ -148,12 +149,16 @@ export function ExtractDialog({
         </label>
         <label>
           存放目录
-          <select value={path} onChange={(e) => move(e.target.value)}>
-            <option value={folder}>{folder || '未分组'}</option>
-            <option value={normalizePath(folder + '/词典')}>
-              {normalizePath(folder + '/词典')}
-            </option>
-          </select>
+          {part.gloss ? (
+            <input required value={path} onChange={(e) => move(e.target.value)} />
+          ) : (
+            <select value={path} onChange={(e) => move(e.target.value)}>
+              <option value={folder}>{folder || '未分组'}</option>
+              <option value={normalizePath(folder + '/词典')}>
+                {normalizePath(folder + '/词典')}
+              </option>
+            </select>
+          )}
         </label>
         {part.gloss ? (
           <p>保留原批注，在锚点后追加双链。</p>
@@ -178,6 +183,8 @@ export function ExtractDialog({
   )
 }
 type Props = Pick<EditorProps, 'bridge' | 'supabase' | 'isOnline' | 'upload' | 'allTags'> & {
+  dictionaryBar?: React.ReactNode
+  references?: React.ReactNode
   pending?: (value: boolean) => void
   draftDirty: MutableRefObject<boolean>
   pane: Split
@@ -193,6 +200,8 @@ type Props = Pick<EditorProps, 'bridge' | 'supabase' | 'isOnline' | 'upload' | '
   follow: (target: string) => void
 }
 export function SplitPane({
+  dictionaryBar,
+  references,
   pending,
   draftDirty,
   pane,
@@ -325,6 +334,7 @@ export function SplitPane({
             <X size={17} />
           </button>
         </header>
+        {dictionaryBar}
         {context && (
           <div className="split-context" title={context}>
             原文 · {context}
@@ -361,7 +371,8 @@ export function SplitPane({
                 onAddTag={(tag) => change({ tags: [...new Set([...note.tags, tag])] })}
                 onRemoveTag={(tag) => change({ tags: note.tags.filter((t) => t !== tag) })}
               >
-                {editing ? (
+                {editing &&
+                !(dictionaryBar && /data-mode\s*=\s*["']?answer/i.test(note.content)) ? (
                   <textarea
                     className="split-text"
                     aria-label="兼容模式 Markdown"
@@ -379,6 +390,7 @@ export function SplitPane({
             )}
           </Suspense>
         </div>
+        {references}
       </aside>
     </>
   )
