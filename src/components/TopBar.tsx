@@ -6,6 +6,7 @@ import {
   Columns2,
   ChevronRight,
   FileSearch,
+  Scissors,
   Eye,
   FileCode,
   FileText,
@@ -139,13 +140,16 @@ export function TopBar({
     { id: 'preview', label: '纯净阅读', icon: <Eye size={14} /> },
   ]
 
-  const rawAction = note && <button className="flex items-center gap-2 w-full px-3 py-2 text-xs hover:bg-[var(--bg-hover)]"
+  const menuActionClass =
+    'w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer'
+  const menuIconClass = 'size-[15px] shrink-0 text-[var(--text-secondary)]'
+  const rawAction = note && <button type="button" className={menuActionClass}
     onClick={() => {
       restore.current = (mobileMenuOpen ? mobileMenuRef : exportRef).current?.querySelector('button') ?? null
       closeMobileMenu()
       setExportOpen(false)
       if(onReadSource?.()!==false)setRaw(true)
-    }}><FileSearch size={15}/>查看/复制原始 Markdown</button>
+    }}><FileSearch className={menuIconClass} />查看/复制原始 Markdown</button>
 
   const handleQuickCreateAndMove = (e: React.FormEvent) => {
     e.preventDefault()
@@ -394,7 +398,7 @@ export function TopBar({
                       onToggleFocusMode()
                       closeMobileMenu()
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                    className={menuActionClass}
                   >
                     {focusMode ? (
                       <Minimize2 className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -413,7 +417,7 @@ export function TopBar({
                           closeMobileMenu()
                           onOpenShare()
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                        className={menuActionClass}
                       >
                         <Share2 className="w-3.5 h-3.5 text-[var(--accent)]" />
                         <span>分享笔记</span>
@@ -428,8 +432,8 @@ export function TopBar({
                         导出笔记
                       </div>
                       {!note.isDeleted && (
-                        <button className="chapter-action" onClick={() => { closeMobileMenu(); onSplit?.() }}>
-                          按一级标题拆章
+                        <button type="button" className={menuActionClass} onClick={() => { closeMobileMenu(); onSplit?.() }}>
+                          <Scissors className={menuIconClass} />按一级标题拆章
                         </button>
                       )}
                       <button
@@ -438,9 +442,9 @@ export function TopBar({
                           closeMobileMenu()
                           onExport('md')
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                        className={menuActionClass}
                       >
-                        <FileText className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                        <FileText className={menuIconClass} />
                         <span>导出 Markdown (.md)</span>
                       </button>
                       <button
@@ -449,9 +453,9 @@ export function TopBar({
                           closeMobileMenu()
                           onExport('html')
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                        className={menuActionClass}
                       >
-                        <FileCode className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                        <FileCode className={menuIconClass} />
                         <span>导出独立网页 (.html)</span>
                       </button>
                       <button
@@ -460,9 +464,9 @@ export function TopBar({
                           closeMobileMenu()
                           onExport('pdf')
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                        className={menuActionClass}
                       >
-                        <Printer className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                        <Printer className={menuIconClass} />
                         <span>导出 PDF（打印）</span>
                       </button>
                     </>
@@ -703,11 +707,11 @@ export function TopBar({
               </button>
 
               {exportOpen && (
-                <div className="absolute right-0 mt-1.5 w-48 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
+                <div className="absolute right-0 mt-1.5 w-52 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
                   {rawAction}
                   {note && !note.isDeleted && (
-                    <button className="chapter-action" onClick={() => { setExportOpen(false); onSplit?.() }}>
-                      按一级标题拆章
+                    <button type="button" className={menuActionClass} onClick={() => { setExportOpen(false); onSplit?.() }}>
+                      <Scissors className={menuIconClass} />按一级标题拆章
                     </button>
                   )}
                   <button
@@ -716,9 +720,9 @@ export function TopBar({
                       setExportOpen(false)
                       onExport('md')
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                    className={menuActionClass}
                   >
-                    <FileText className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    <FileText className={menuIconClass} />
                     导出 Markdown (.md)
                   </button>
                   <button
@@ -727,9 +731,9 @@ export function TopBar({
                       setExportOpen(false)
                       onExport('html')
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                    className={menuActionClass}
                   >
-                    <FileCode className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    <FileCode className={menuIconClass} />
                     导出独立网页 (.html)
                   </button>
                   <button
@@ -738,9 +742,9 @@ export function TopBar({
                       setExportOpen(false)
                       onExport('pdf')
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                    className={menuActionClass}
                   >
-                    <Printer className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    <Printer className={menuIconClass} />
                     导出 PDF（打印）
                   </button>
                 </div>
