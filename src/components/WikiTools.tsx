@@ -1,7 +1,8 @@
+import {SplitActions} from './SplitActions'
 import type { Editor } from '@tiptap/core'
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useContext,useState, useEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, Link2, Plus } from 'lucide-react'
+import { Columns2,ChevronDown, Link2, Plus } from 'lucide-react'
 import { calculateBadgePopoverPos, getViewportBounds } from '../lib/overlayPosition'
 import { matchAt } from '../lib/globalSearch'
 import { backlinks, wikiAt, insideLiteral } from '../lib/wikilinks'
@@ -16,6 +17,7 @@ export function Backlinks({
   note: Note
   open: (id: string) => void
 }) {
+  const split=useContext(SplitActions)
   const links = useMemo(() => backlinks(notes, note), [notes, note])
   if (!links.length) return null
   return (
@@ -37,11 +39,11 @@ export function Backlinks({
         <ChevronDown size={14} />
       </summary>
       {links.map((link) => (
-        <button key={link.id} onClick={() => open(link.id)}>
+        <div className="split-backlink" key={link.id}><button onClick={() => open(link.id)}>
           <strong>{link.title}</strong>
           <small>{link.folder || '未分组'}</small>
           <span>{link.context}</span>
-        </button>
+        </button>{split&&<button title="右栏打开" onClick={()=>split.note(link.id)}><Columns2 size={15}/></button>}</div>
       ))}
     </details>
   )

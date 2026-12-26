@@ -18,9 +18,11 @@ function Highlight({ text, term }: { text: string; term: string }) {
 }
 export function CommandPalette({
   notes,
+  isArchived,
   close,
   select,
 }: {
+  isArchived?: (note:Note)=>boolean
   notes: Note[]
   close: () => void
   select: (hit: SearchHit) => void
@@ -32,6 +34,7 @@ export function CommandPalette({
     dialog.current?.querySelector('input')?.blur()
     select(hit)
   }
+  const archivedIds = useMemo(() => new Set(notes.filter(n => isArchived?.(n)).map(n => n.id)), [notes, isArchived])
   const hits = useMemo(() => searchNotes(notes, query), [notes, query])
   const selected = Math.min(index, hits.length - 1)
   const term = query.trim().replace(/^>\s*/, '')
@@ -109,6 +112,7 @@ export function CommandPalette({
                 <span>
                   <strong>
                     <Highlight text={hit.title} term={term} />
+                    {hit.id && archivedIds.has(hit.id) && <small className="lib-flag">已归档</small>}
                   </strong>
                   {hit.detail && (
                     <small>

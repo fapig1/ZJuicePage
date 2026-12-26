@@ -2,13 +2,14 @@ import { BADGE_MODES, BADGE_SHAPES, type Badge } from '../lib/highlight'
 import { collectBadges, type BadgeMatch } from '../lib/badges'
 import { BadgeIcon } from './BadgeIcon'
 import { modeNames } from './BadgePopover'
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ListTree, Bookmark, X } from 'lucide-react'
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, ListTree, Bookmark, Pin, X } from 'lucide-react'
 import { ResizeHandle, clampNumber } from './ResizeHandle'
 import { useEffect, useMemo, useState } from 'react'
 import { getFoldableOutlineKeys, getVisibleOutlineRows } from '../lib/outline'
 import type { HeadingItem } from '../types/note'
 
 interface OutlinePanelProps {
+  allowPin?: boolean
   badges?: (BadgeMatch & { label?: string })[]
   content?: string
   onSelectBadge?: (match: BadgeMatch) => void
@@ -23,6 +24,7 @@ const DEFAULT_NOTE_KEY = '__default__'
 const EMPTY_COLLAPSED: ReadonlySet<string> = new Set()
 
 export function OutlinePanel({
+  allowPin = true,
   badges,
   isOpen,
   content = '',
@@ -32,6 +34,25 @@ export function OutlinePanel({
   onSelectHeading,
   onClose,
 }: OutlinePanelProps) {
+  const [pinned, pin] = useState(false)
+  const [wide, setWide] = useState(window.innerWidth >= 1100)
+  useEffect(() => {
+    if (!isOpen) return
+    const resize = () => setWide(window.innerWidth >= 1100)
+    const escape = (e: KeyboardEvent) => {
+      if (isOpen && e.key === 'Escape' && !document.querySelector('dialog[open]')) onClose()
+    }
+    resize()
+    window.addEventListener('resize', resize)
+    window.addEventListener('keydown', escape)
+    return () => {
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('keydown', escape)
+    }
+  }, [isOpen, onClose])
+  useEffect(() => {
+    if (!isOpen || !wide) pin(false)
+  }, [isOpen, wide])
   const key = 'inkflow_right_sidebar_width'
   const [width, setWidth] = useState(() => {
     try {
@@ -158,6 +179,7 @@ export function OutlinePanel({
           </button>
         </div>
         <div className="flex items-center gap-0.5">
+          {wide && allowPin && <button className="p-1 aria-pressed:text-[var(--accent)]" aria-pressed={pinned} title={pinned?'取消钉住':'钉住'} onClick={()=>pin(!pinned)}><Pin size={14}/></button>}
           {!showBadges && foldableKeys.length > 0 && (
             <button
               type="button"
@@ -352,18 +374,10 @@ export function OutlinePanel({
 
   return (
     <>
-      <div className="hidden lg:flex h-full shrink-0" style={{ width }}>
-        <ResizeHandle
-          ariaLabel="调整大纲宽度"
-          onDragDelta={resize}
-          onNudge={resize}
-          onReset={() => setWidth(260)}
-        />
+      {!pinned && <div className="outline-mask" onClick={onClose}/>}
+      <div className={pinned?'flex h-full shrink-0':'outline-float ink-drawer-right-in'} style={{width}}>
+        <ResizeHandle ariaLabel="调整大纲宽度" onDragDelta={resize} onNudge={resize} onReset={()=>setWidth(260)}/>
         {body}
-      </div>
-      <div className="lg:hidden fixed inset-0 z-40 flex justify-end">
-        <div className="fixed inset-0 bg-black/35 backdrop-blur-[1px]" onClick={onClose} />
-        <div className="relative z-10 h-full shadow-2xl ink-drawer-right-in">{body}</div>
       </div>
     </>
   )

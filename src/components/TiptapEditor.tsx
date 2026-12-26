@@ -1,3 +1,4 @@
+import { BlockGrip } from './SplitActions'
 import { sanitizeHTML, sanitizeText } from '../lib/tiptap/pasteSanitize'
 import { matchAt } from '../lib/globalSearch'
 import { WikiSuggest } from './WikiTools'
@@ -35,6 +36,7 @@ import { TiptapTools, type Field } from './TiptapTools'
 import './tiptap.css'
 
 interface Props {
+  pinIndex?: number
   wikiNotes?: Note[]
   onWikiCreate?: (title:string) => void
   chapterNav?: React.ReactNode
@@ -153,6 +155,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
   const root = useRef<HTMLDivElement>(null),
     host = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor>()
+  const pinLocated = useRef(false)
   const [badges, setBadges] = useState<DocumentIndex['badges']>([])
   const [field, setField] = useState<Field>()
   const [lightbox, setLightbox] = useState<LightboxImage>()
@@ -249,7 +252,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
               !tr.docChanged ||
               !latest.current.readOnly ||
               !!tr.getMeta('upload') ||
-              (!latest.current.note.isDeleted &&
+              (latest.current.pinIndex === undefined && !latest.current.note.isDeleted &&
                 tr.getMeta('folioReadOnlyAnnotation') === true &&
                 tr.steps.every(
                   (step) =>
@@ -267,7 +270,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
       content: initial,
       extensions: [
         ...folioExtensions(manager.views),
-        chapterExtension('folio:fold:' + note.ownerId + ':' + note.id, manager.refresh),
+        chapterExtension('folio:fold:' + note.ownerId + ':' + note.id, manager.refresh, props.pinIndex !== undefined),
         readonlyGuard,
       ],
       editorProps: {
@@ -470,6 +473,24 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
       },
     }
     index()
+    if (props.pinIndex !== undefined && !pinLocated.current) {
+      const i = props.pinIndex
+      const frame = requestAnimationFrame(() => {
+        if (disposed || i >= e.state.doc.childCount) return
+        let pos = 0
+        for (let j = 0; j < i; j++) pos += e.state.doc.child(j).nodeSize
+        reveal(e.view, pos)
+        const node = e.view.nodeDOM(pos)
+        if (node instanceof HTMLElement) {
+          pinLocated.current = true
+          stopJump = alignHeading(scroller, () =>
+            node.isConnected ? node.getBoundingClientRect().top : undefined,
+          )
+          flashBadge(node)
+        }
+      })
+      stopJump = () => cancelAnimationFrame(frame)
+    }
     setEditor(e)
     return () => {
       if (dirty) flush()
@@ -502,7 +523,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
     <div
       className={
         'folio-scroll flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 ' +
-        (readOnly ? 'folio-reading' : '')
+        (readOnly ? 'folio-reading' : props.wikiNotes ? 'split-source' : '')
       }
       data-note-scroll="" ref={root}
       onClick={(ev) => {
@@ -543,7 +564,12 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
             if (editor && !readOnly) jumpEnd(editor)
           }}
         />
-        {editor && !editor.isDestroyed && !readOnly && <BlockTools e={editor} />}
+        {editor && !editor.isDestroyed && !readOnly && (
+          <>
+            <BlockTools e={editor} />
+            {props.wikiNotes && <BlockGrip editor={editor} />}
+          </>
+        )}
         <div ref={host} className="folio-host" />
         {editor && !editor.isDestroyed && !readOnly && props.wikiNotes && props.onWikiCreate && (
           <WikiSuggest editor={editor} notes={props.wikiNotes} id={note.id} create={props.onWikiCreate} />
@@ -555,7 +581,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
             host={host}
             id={note.id}
             readOnly={readOnly}
-            archived={!!note.isDeleted}
+            archived={!!note.isDeleted || props.pinIndex !== undefined}
             badges={badges}
             image={(file) => insert.current(file)}
             field={field}

@@ -173,7 +173,7 @@ describe('OutlinePanel heading folding UI', () => {
   }
 
   function getDesktopPanel(): HTMLElement {
-    const el = container?.querySelector('.hidden.lg\\:flex') as HTMLElement | null
+    const el = container?.querySelector('.outline-float') as HTMLElement | null
     expect(el).not.toBeNull()
     return el!
   }

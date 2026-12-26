@@ -108,7 +108,7 @@ export function reveal(view: EditorView, pos: number) {
 }
 
 const recentFolds = new Map<string, Set<string>>()
-export function chapterExtension(key: string, refresh: (view: EditorView) => void) {
+export function chapterExtension(key: string, refresh: (view: EditorView) => void, temporary = false) {
   return Extension.create({
     name: 'folioChapters',
     priority: 1200,
@@ -117,7 +117,7 @@ export function chapterExtension(key: string, refresh: (view: EditorView) => voi
         new Plugin<Folds>({
           key: chapters,
           state: {
-            init: (_, state) => layout(state.doc, recentFolds.get(key)),
+            init: (_, state) => layout(state.doc, temporary ? new Set<string>() : recentFolds.get(key)),
             apply(tr, prev) {
               const saved = tr.getMeta(chapters)
               if (saved) return layout(tr.doc, saved)
@@ -148,7 +148,7 @@ export function chapterExtension(key: string, refresh: (view: EditorView) => voi
           view(view) {
             let alive = true,
               changed = false
-            if (!recentFolds.has(key))
+            if (!temporary && !recentFolds.has(key))
               void getMeta(key)
                 .then((value) => {
                   if (!alive || changed || !value) return
@@ -164,7 +164,7 @@ export function chapterExtension(key: string, refresh: (view: EditorView) => voi
               update(v, old) {
                 const current = chapters.getState(v.state),
                   before = chapters.getState(old)
-                if (current?.closed !== before?.closed && current) {
+                if (!temporary && current?.closed !== before?.closed && current) {
                   changed = true
                   recentFolds.set(key, current.closed)
                   if (recentFolds.size > 16) recentFolds.delete(recentFolds.keys().next().value!)

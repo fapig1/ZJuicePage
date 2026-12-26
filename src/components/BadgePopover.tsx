@@ -1,4 +1,4 @@
-import { ChevronUp, Pencil, Trash2 } from 'lucide-react'
+import { Columns2, ChevronUp, Pencil, Trash2 } from 'lucide-react'
 import { HIGHLIGHT_PALETTE } from '../lib/highlight'
 import { renderMarkdown } from '../lib/markdown'
 import { useMemo, useState } from 'react'
@@ -12,6 +12,7 @@ interface Props {
   color?: HighlightColor
   revealed?: boolean
   onToggleReveal: () => void
+  onExpand?:()=>void
   onEdit?: () => void
   onDelete?: () => void
 }
@@ -25,7 +26,7 @@ export function animateBadgeExit(element: HTMLElement | null, finish: () => void
 
 export const modeNames = { gloss: '词解', note: '留言', answer: '答案' }
 
-export function BadgePopover({ word, external, badge, color, revealed = false, onToggleReveal, onEdit, onDelete }: Props) {
+export function BadgePopover({ word, external, badge, color, revealed = false, onToggleReveal, onExpand, onEdit, onDelete }: Props) {
   const [hover, setHover] = useState(false)
   const [pinned, setPinned] = useState(false)
   const answer = badge.mode === 'answer'
@@ -61,6 +62,7 @@ export function BadgePopover({ word, external, badge, color, revealed = false, o
         {gloss ? <strong className="mr-auto truncate">{word}</strong> :
           <span className="badge-sample mr-auto"><BadgeIcon shape={badge.shape} color={color} /></span>}
         {answer && <button aria-label="收起答案" onClick={onToggleReveal}><ChevronUp size={16} /></button>}
+        {onExpand && !answer && <button title="右侧分栏展开" aria-label="右侧分栏展开" onClick={onExpand}><Columns2 size={15}/></button>}
         {onEdit && <button aria-label="编辑" onClick={onEdit}><Pencil size={14} /><span className="sr-only">编辑</span></button>}
         {onDelete && <button aria-label="删除" onClick={onDelete}><Trash2 size={14} /></button>}
       </span>

@@ -1,6 +1,9 @@
+import { SplitActions } from './SplitActions'
+import { Home, Crumbs } from './NoteTabs'
 import {
   Check,
   ChevronDown,
+  Columns2,
   ChevronRight,
   FileSearch,
   Eye,
@@ -22,11 +25,12 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import type { Note, ViewMode } from '../types/note'
 
 interface TopBarProps {
   note: Note | null
+  onLibrary?: (path?: string) => void
   folders: string[]
   headingCount: number
   sidebarOpen: boolean
@@ -54,6 +58,7 @@ interface TopBarProps {
 
 export function TopBar({
   note,
+  onLibrary,
   folders,
   headingCount,
   sidebarOpen,
@@ -79,6 +84,7 @@ export function TopBar({
   onExport,
 }: TopBarProps) {
   const [exportOpen, setExportOpen] = useState(false)
+  const split = useContext(SplitActions)
   const [folderOpen, setFolderOpen] = useState(false)
   const [raw, setRaw] = useState(false)
   const restore = useRef<HTMLButtonElement | null>(null)
@@ -161,6 +167,7 @@ export function TopBar({
       <header className="grid md:hidden h-12 px-2 grid-cols-[1fr_auto_1fr] items-center gap-1 border-b border-[var(--border-subtle)] select-none">
         {/* Left cell: Sidebar + Quick Create */}
         <div className="justify-self-start flex items-center gap-0.5 min-w-0">
+          {onLibrary && <Home go={() => onLibrary()} />}
           {(!sidebarOpen || focusMode) && (
             <button
               type="button"
@@ -177,7 +184,7 @@ export function TopBar({
             onClick={onCreateNote}
             aria-label="新建笔记"
             title="新建笔记"
-            className="p-2 rounded-lg text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer shrink-0"
+            className="mobile-quick-create p-2 rounded-lg text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -224,6 +231,11 @@ export function TopBar({
             </button>
           )}
 
+          {split && (
+            <button className="split-trigger" onClick={split.picker} title="双栏对照">
+              <Columns2 size={16} />
+            </button>
+          )}
           {(note || focusMode) && (
             <div ref={mobileMenuRef} className="relative shrink-0">
               <button
@@ -478,21 +490,21 @@ export function TopBar({
           )}
         </div>
       </header>
+      {onLibrary && note && <div className="md:hidden"><Crumbs path={note.folder} go={onLibrary} /></div>}
 
       {/* Desktop Header (>= md) */}
       <header className="hidden md:flex h-12 px-3 lg:px-4 border-b border-[var(--border-subtle)] items-center justify-between gap-2 select-none">
         {/* Left controls: Sidebar + Pin + Folder */}
         <div className="flex items-center gap-1 min-w-0">
-          {(!sidebarOpen || focusMode) && (
-            <button
+          {onLibrary && <Home go={() => onLibrary()} />}
+          <button
               type="button"
               onClick={onToggleSidebar}
-              title="展开侧边栏 (Ctrl/Cmd+\)"
+              title={sidebarOpen?"收起常驻左栏":"展开侧边栏 (Ctrl/Cmd+\\)"}
               className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
             >
               <PanelLeftOpen className="w-4 h-4" />
             </button>
-          )}
 
           {note && !note.isDeleted && (
             <>
@@ -509,6 +521,7 @@ export function TopBar({
                 <Pin className="w-4 h-4" />
               </button>
 
+              {onLibrary && <Crumbs path={note.folder} go={onLibrary} />}
               {/* Folder picker dropdown */}
               <div ref={folderRef} className="relative min-w-0">
                 <button
@@ -518,7 +531,7 @@ export function TopBar({
                   className="inline-flex items-center gap-1.5 px-2 lg:px-2.5 py-1 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent hover:border-[var(--border-subtle)] transition-all cursor-pointer max-w-[100px] lg:max-w-[140px]"
                 >
                   <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
-                  <span className="truncate">{note.folder || '未分组'}</span>
+
                   <ChevronDown className="w-3 h-3 shrink-0 opacity-60" />
                 </button>
 
@@ -606,6 +619,11 @@ export function TopBar({
 
         {/* Right controls */}
         <div className="flex items-center gap-1 shrink-0">
+          {split && (
+            <button className="split-trigger" onClick={split.picker} title="双栏对照">
+              <Columns2 size={16} />
+            </button>
+          )}
           {isCloudSignedIn && (
             <button
               type="button"

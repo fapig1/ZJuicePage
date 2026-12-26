@@ -1,3 +1,4 @@
+import {noteDrag} from './NoteTabs'
 import { publicMarkdown } from '../lib/wikilinks'
 import { Actions, Worktree, type TreeActions } from './Worktree'
 import {
@@ -79,7 +80,7 @@ interface SidebarProps extends TreeActions {
   onOpenSyncModal: () => void
 }
 
-const THEME_SWATCHES: Array<{
+export const THEME_SWATCHES: Array<{
   id: ThemeMode
   label: string
   bg: string
@@ -549,7 +550,7 @@ export function Sidebar(props: SidebarProps) {
           notes.map((n) => {
             const isActive = n.id === activeNoteId
             return (
-              <div className="relative group" key={n.id}>
+              <div className="relative group" key={n.id} draggable={!n.isDeleted} onDragStart={e=>e.dataTransfer.setData(noteDrag,n.id)}>
               <button
                 type="button"
                 onClick={() => {
