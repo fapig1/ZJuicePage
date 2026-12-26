@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from 'vitest'
-import { ImageDownloadQueue, ImageViewportManager } from '../lib/imageViewportManager'
+import { ImageDownloadQueue, ImageViewportManager, OffscreenImages } from '../lib/imageViewportManager'
 import {
   validateAndCompressImage,
   saveImageLocally,
@@ -146,4 +146,19 @@ it('checks both strict thresholds, MIME, size and safety limits', async () => {
   expect((await validateAndCompressImage(big)).blob).toBe(big)
   await expect(validateAndCompressImage(file(6 * 1024 * 1024, 'image/gif'))).rejects.toThrow('5 MB')
   await expect(validateAndCompressImage(file(1, 'image/svg+xml'))).rejects.toThrow('SVG')
+})
+
+it('pins returning images and evicts by both decoded bytes and recency', () => {
+  const cache = new OffscreenImages(2, 100)
+  const [a, b, c] = [vi.fn(), vi.fn(), vi.fn()]
+  cache.retain(a, 30)
+  cache.retain(b, 30)
+  cache.forget(a)
+  cache.retain(a, 30)
+  cache.retain(c, 30)
+  expect(b).toHaveBeenCalledOnce()
+  cache.forget(c)
+  cache.retain(b, 80)
+  expect(a).toHaveBeenCalledOnce()
+  expect(c).not.toHaveBeenCalled()
 })

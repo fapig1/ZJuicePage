@@ -1,3 +1,4 @@
+import { alignHeading } from '../lib/alignHeading'
 import { ScrollTools } from './ScrollTools'
 import { collectBadges, dedupePastedBadges, flashBadge, type BadgeMatch } from '../lib/badges'
 import { BadgeLayer, type BadgeNavigation } from './BadgeLayer'
@@ -769,6 +770,7 @@ export function MarkdownEditor({
   // Outline jump-to-line support
   useEffect(() => {
     if (!registerJumpToLine) return
+    let stopJump: (() => void) | undefined
     registerJumpToLine((lineNumber: number, highlight=false) => {
       const view = viewRef.current
       if (!view) return
@@ -779,7 +781,15 @@ export function MarkdownEditor({
         effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 48 }),
       })
       view.focus()
+      stopJump?.()
+      const root = scrollContainerRef.current
+      const doc = view.state.doc
+      if (root && !highlight)
+        stopJump = alignHeading(root, () =>
+          viewRef.current === view && view.state.doc === doc ? view.coordsAtPos(line.from)?.top : undefined,
+        )
     })
+    return () => stopJump?.()
   }, [registerJumpToLine])
 
   return (
@@ -862,7 +872,7 @@ export function MarkdownEditor({
           }
         }}
         style={mobile && focused && !readOnly ? {marginBottom: 'calc(40px + env(safe-area-inset-bottom))'} : undefined}
-        className="flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6"
+        className="flex-1 outline-scroll overflow-y-auto px-4 sm:px-10 py-4 sm:py-6"
       >
         <ScrollTools root={scrollContainerRef} reading={false} jump={()=>{
           const view=viewRef.current
