@@ -862,7 +862,7 @@ export function MarkdownEditor({
       {!readOnly && ready === noteId && <BlockMenu key={noteId} editor={viewRef} bridge={bridge}
         mobile={mobile} format={applyFormat} badge={mode=>openBadge(undefined,mode)}
         image={file=>handleImageFiles([file])}/>}
-      {!readOnly && (mobile ? focused : selectionBubble) && <EditorToolbar selectionText={()=>{const state=viewRef.current?.state;return state?.sliceDoc(state.selection.main.from,state.selection.main.to)??""}}
+      {!readOnly && (mobile ? focused : selectionBubble) && <EditorToolbar
         mobile={mobile} tablet={touch&&!phone} hasGloss={!!gloss}
         top={selectionBubble?.top ?? 0}
         left={(selectionBubble?.left ?? BUBBLE_HALF_WIDTH) - BUBBLE_HALF_WIDTH}

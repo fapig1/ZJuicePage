@@ -161,7 +161,7 @@ export function ExtractDialog({
           )}
         </label>
         {part.gloss ? (
-          <p>保留原批注，在锚点后追加双链。</p>
+          <p>原文保留词解下划线，不追加双链。点击词解即可查看词典详情。</p>
         ) : (
           <>
             <label>

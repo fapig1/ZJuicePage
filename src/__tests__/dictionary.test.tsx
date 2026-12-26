@@ -1,3 +1,4 @@
+import { EditorToolbar } from '../components/EditorToolbar'
 import { Backlinks } from '../components/WikiTools'
 import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -282,4 +283,28 @@ it('keeps ordinary canvas backlinks limited to wiki links', () => {
   const gloss = { ...a, content: '<mark data-mode="gloss">CPU</mark>' }
   act(() => root.render(<Backlinks meta={meta} note={note} notes={[gloss,note]} open={vi.fn()} />))
   expect(host.querySelector('details')).toBeNull()
+})
+
+it.each([false, true])('omits direct dictionary lookup from selection tools, reading=%s', (reading) => {
+  act(() => root.render(
+    <SplitActions.Provider value={{ dictionary: vi.fn(), note: vi.fn(), picker: vi.fn(), gloss: vi.fn(), block: vi.fn() }}>
+      <EditorToolbar
+        reading={reading}
+        mobile={reading}
+        activeHighlightColor={null}
+        lastHighlightColor="blue"
+        onFormat={vi.fn()}
+        onHighlight={vi.fn()}
+        onPickImage={vi.fn()}
+        onBadge={vi.fn()}
+      />
+    </SplitActions.Provider>,
+  ))
+  if (reading) expect(host.querySelector('[aria-label="精读批注"]')).toBeTruthy()
+  else {
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="更多格式"]')!.click())
+    expect(host.textContent).toContain('清除格式')
+  }
+  expect(host.querySelector('[aria-label="查/记入词典"]')).toBeNull()
+  expect(host.textContent).not.toContain('查/记入词典')
 })

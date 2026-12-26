@@ -1,7 +1,4 @@
-import { useContext } from 'react'
-import { SplitActions } from './SplitActions'
 import {
-  BookOpen,
   Link2,
   IndentIncrease,
   IndentDecrease,
@@ -57,7 +54,6 @@ interface Props {
   activeHighlightColor: HighlightColor | null
   lastHighlightColor: HighlightColor
   onFormat: (action: FormatAction) => void
-  selectionText?: () => string
   onBadge?: () => void
   onHighlight: (color: HighlightColor | 'clear') => void
   onPickImage: (file: File) => void
@@ -90,7 +86,6 @@ export function EditorToolbar({
   onFormat,
   listAction,
   onHighlight,
-  selectionText,
   onBadge,
   onPickImage,
   onInsert,
@@ -109,16 +104,6 @@ export function EditorToolbar({
   left = 0,
   placement = 'below',
 }: Props) {
-  const actions = useContext(SplitActions)
-  const lookup = actions?.dictionary && selectionText && (
-    <button
-      aria-label="查/记入词典"
-      title="查/记入词典"
-      onClick={() => actions.dictionary?.(selectionText())}
-    >
-      {reading ? <BookOpen /> : '查/记入词典'}
-    </button>
-  )
   const [menu, setMenu] = useState<'colors' | 'more'>()
   const onMenuOpenChangeRef = useRef(onMenuOpenChange)
   onMenuOpenChangeRef.current = onMenuOpenChange
@@ -282,7 +267,6 @@ export function EditorToolbar({
         >
           <MessageSquarePlus />
         </button>
-        {reading && lookup}
         {!reading && (
           <>
             {mobile && (
@@ -382,7 +366,6 @@ export function EditorToolbar({
                   <button onClick={() => onFormat('math')}>行内公式</button>
                 </>
               )}
-              {lookup}
               {listAction && (
                 <div role="group" aria-label="列表缩进" className="ink-list-indent">
                   {(
