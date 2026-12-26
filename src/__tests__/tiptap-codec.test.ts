@@ -297,3 +297,100 @@ it('reports each unsafe line but skips literal examples, safe breaks and the fin
   ].join('\r\n')
   expect(diagnoseMarkdown(raw).map((i) => i.line)).toEqual([3, 5, 13])
 })
+
+describe('adjacent container normalization and round-trip safety', () => {
+  it.each([
+    ['bulletList', '- alpha\n\n<!--foliotip-empty:v1-->\n\n- beta', '- alpha\n- beta'],
+    ['orderedList', '3. alpha\n\n<!--foliotip-empty:v1-->\n\n7. beta', '3. alpha\n4. beta'],
+    ['taskList', '- [ ] alpha\n\n<!--foliotip-empty:v1-->\n\n- [x] beta', '- [ ] alpha\n- [x] beta'],
+    ['bulletList + taskList', '- alpha\n\n<!--foliotip-empty:v1-->\n\n- [x] beta', '- alpha\n- [x] beta'],
+    ['taskList + bulletList', '- [ ] alpha\n\n<!--foliotip-empty:v1-->\n\n- beta', '- [ ] alpha\n- beta'],
+  ])('normalizes directly adjacent %s after removing empty paragraph', (_label, md, expected) => {
+    const doc = parse(md)
+    doc.content!.splice(1, 1)
+    const out = write(doc)
+    expect(out).toBe(expected)
+    expect(parse(out).content).toEqual(parse(expected).content)
+  })
+
+  it('normalizes nested adjacent lists and preserves empty paragraphs between lists', () => {
+    const nested = parse('- outer\n  - a\n\n  <!--foliotip-empty:v1-->\n\n  - b')
+    nested.content![0].content![0].content!.splice(2, 1)
+    const nestedOut = write(nested)
+    expect(nestedOut).toContain('  - a\n  - b')
+    expect(parse(nestedOut).content![0].content![0].content).toHaveLength(2)
+
+    const separated = '- a\n\n<!--foliotip-empty:v1-->\n\n- b'
+    expect(write(parse(separated))).toBe(separated)
+    expect(parse(separated).content?.map((n) => n.type)).toEqual([
+      'bulletList',
+      'paragraph',
+      'bulletList',
+    ])
+  })
+
+  it('preserves unedited mixed-marker bullet lists verbatim from source snapshot', () => {
+    const md = '- a\n\n* b'
+    const doc = parse(md)
+    expect(doc.content?.map((n) => n.type)).toEqual(['bulletList', 'bulletList'])
+    expect(write(doc)).toBe(md)
+  })
+
+  it('keeps bulletList+orderedList, blockquote+blockquote, blockquote+callout, and callout+callout separate', () => {
+    const cases: [string, string, string[]][] = [
+      [
+        '- a\n\n<!--foliotip-empty:v1-->\n\n1. b',
+        '- a\n\n1. b',
+        ['bulletList', 'orderedList'],
+      ],
+      [
+        '> first\n\n<!--foliotip-empty:v1-->\n\n> second',
+        '> first\n\n> second',
+        ['blockquote', 'blockquote'],
+      ],
+      [
+        '> plain\n\n<!--foliotip-empty:v1-->\n\n> [!NOTE]\n> note',
+        '> plain\n\n> [!NOTE]\n> note',
+        ['blockquote', 'blockquote'],
+      ],
+      [
+        '> [!NOTE]\n> one\n\n<!--foliotip-empty:v1-->\n\n> [!TIP]\n> two',
+        '> [!NOTE]\n> one\n\n> [!TIP]\n> two',
+        ['blockquote', 'blockquote'],
+      ],
+      [
+        '> [!NOTE]\n> one\n\n<!--foliotip-empty:v1-->\n\n> [!NOTE]\n> two',
+        '> [!NOTE]\n> one\n\n> [!NOTE]\n> two',
+        ['blockquote', 'blockquote'],
+      ],
+    ]
+    for (const [md, expected, types] of cases) {
+      const doc = parse(md)
+      doc.content!.splice(1, 1)
+      const out = write(doc)
+      expect(out).toBe(expected)
+      const reparsed = parse(out)
+      expect(reparsed.content?.map((n) => n.type)).toEqual(types)
+      if (md.includes('[!NOTE]') && md.includes('[!TIP]')) {
+        expect(reparsed.content?.map((n) => n.attrs?.callout)).toEqual(['NOTE', 'TIP'])
+      } else if (md.includes('> plain')) {
+        expect(reparsed.content?.map((n) => n.attrs?.callout)).toEqual([null, 'NOTE'])
+      } else if (md.includes('[!NOTE]')) {
+        expect(reparsed.content?.map((n) => n.attrs?.callout)).toEqual(['NOTE', 'NOTE'])
+      }
+    }
+  })
+
+  it('merges three consecutive lists in one pass without weakening fallback protection', () => {
+    const doc = parse('- a\n\n<!--foliotip-empty:v1-->\n\n- [ ] b\n\n<!--foliotip-empty:v1-->\n\n- c')
+    doc.content = [doc.content![0], doc.content![2], doc.content![4]]
+    expect(write(doc)).toBe('- a\n- [ ] b\n- c')
+
+    const unsafeDoc = parse('<script>alert(1)</script>')
+    unsafeDoc.content = [
+      { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a' }] }] }] },
+      { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'b' }] }] }] },
+    ]
+    expect(() => write(unsafeDoc)).toThrow()
+  })
+})

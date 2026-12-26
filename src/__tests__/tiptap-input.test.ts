@@ -244,3 +244,109 @@ it('indents and lifts a multiline list selection together', () => {
   expect(selected()).toBe('firstsecond')
   expect(editor.view.dom.querySelectorAll('li li')).toHaveLength(0)
 })
+
+function findEmptyParagraphPos(e: Editor): number {
+  let found = -1
+  e.state.doc.descendants((node, pos) => {
+    if (found < 0 && node.type.name === 'paragraph' && node.content.size === 0) found = pos + 1
+  })
+  expect(found).toBeGreaterThan(0)
+  return found
+}
+
+function pressBackspace() {
+  const event = new KeyboardEvent('keydown', {
+    key: 'Backspace',
+    keyCode: 8,
+    cancelable: true,
+    bubbles: true,
+  })
+  editor.view.dom.dispatchEvent(event)
+}
+
+it.each([
+  ['bulletList', '- first\n\n<!--foliotip-empty:v1-->\n\n- second', 'bulletList', 2],
+  ['orderedList', '3. first\n\n<!--foliotip-empty:v1-->\n\n7. second', 'orderedList', 2],
+  ['taskList', '- [ ] first\n\n<!--foliotip-empty:v1-->\n\n- [x] second', 'taskList', 2],
+  ['bulletList+taskList', '- first\n\n<!--foliotip-empty:v1-->\n\n- [x] second', 'bulletList', 2],
+  ['taskList+bulletList', '- [ ] first\n\n<!--foliotip-empty:v1-->\n\n- second', 'bulletList', 2],
+])('auto-merges adjacent %s on Backspace with atomic undo/redo', (_label, md, expectedType, count) => {
+  type('', md)
+  const before = editor.state.doc
+  editor.commands.setTextSelection(findEmptyParagraphPos(editor))
+  pressBackspace()
+  const json = editor.getJSON()
+  expect(json.content).toHaveLength(1)
+  expect(json.content![0].type).toBe(expectedType)
+  expect(json.content![0].content).toHaveLength(count)
+  expect(editor.state.selection.$from.parent.textContent).toBe('first')
+  expect(editor.state.selection.$from.parentOffset).toBe(5)
+  const saved = tiptapToMarkdown(json)
+  expect(markdownToTiptap(saved).content![0].content).toHaveLength(count)
+  if (expectedType === 'orderedList') expect(json.content![0].attrs?.start).toBe(3)
+  expect(editor.commands.undo()).toBe(true)
+  expect(editor.state.doc.eq(before)).toBe(true)
+  expect(editor.commands.redo()).toBe(true)
+  expect(editor.getJSON().content).toHaveLength(1)
+  expect(editor.getJSON().content![0].content).toHaveLength(count)
+})
+
+it('auto-merges nested adjacent lists when deleting an inner empty paragraph', () => {
+  type('', '- outer\n  - inner-1\n\n  <!--foliotip-empty:v1-->\n\n  - inner-2')
+  const emptyPos = findEmptyParagraphPos(editor)
+  editor.view.dispatch(editor.state.tr.delete(emptyPos - 1, emptyPos + 1))
+  let json: JSONContent = editor.getJSON()
+  expect(json.content).toHaveLength(1)
+  let innerNodes: JSONContent[] = json.content![0].content![0].content!
+  expect(innerNodes.map((n) => n.type)).toEqual(['paragraph', 'bulletList'])
+  expect(innerNodes[1].content).toHaveLength(2)
+  expect(tiptapToMarkdown(json)).toContain('  - inner-1\n  - inner-2')
+
+  // Also verify Backspace merges nested lists even when ProseMirror lifts the empty paragraph into a listItem.
+  editor.destroy()
+  type('', '- outer\n  - inner-1\n\n  <!--foliotip-empty:v1-->\n\n  - inner-2')
+  editor.commands.setTextSelection(findEmptyParagraphPos(editor))
+  pressBackspace()
+  json = editor.getJSON()
+  innerNodes = json.content![0].content![0].content!
+  expect(innerNodes.map((n) => n.type)).toEqual(['paragraph', 'bulletList'])
+  expect(tiptapToMarkdown(json)).toContain('- inner-1')
+  expect(tiptapToMarkdown(json)).toContain('- inner-2')
+})
+
+it('merges three adjacent unordered lists added in a single replacement transaction', () => {
+  type('', '- a\n\n<!--foliotip-empty:v1-->\n\n- [ ] b\n\n<!--foliotip-empty:v1-->\n\n- c')
+  const { tr } = editor.state
+  const gaps: [number, number][] = []
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === 'paragraph' && node.content.size === 0)
+      gaps.push([pos, pos + node.nodeSize])
+  })
+  for (const [from, to] of gaps.reverse()) tr.delete(from, to)
+  editor.view.dispatch(tr)
+  const json = editor.getJSON()
+  expect(json.content).toHaveLength(1)
+  expect(json.content![0].type).toBe('bulletList')
+  expect(json.content![0].content).toHaveLength(3)
+  expect(tiptapToMarkdown(json)).toBe('- a\n- [ ] b\n- c')
+})
+
+it.each([
+  ['bulletList+orderedList', '- a\n\n<!--foliotip-empty:v1-->\n\n1. b', ['bulletList', 'orderedList']],
+  ['blockquote+blockquote', '> first\n\n<!--foliotip-empty:v1-->\n\n> second', ['blockquote', 'blockquote']],
+  ['blockquote+callout', '> plain\n\n<!--foliotip-empty:v1-->\n\n> [!NOTE]\n> note', ['blockquote', 'blockquote']],
+  ['callout+callout', '> [!NOTE]\n> one\n\n<!--foliotip-empty:v1-->\n\n> [!TIP]\n> two', ['blockquote', 'blockquote']],
+])('keeps %s separate when deleting the blank line between them', (_label, md, types) => {
+  type('', md)
+  editor.commands.setTextSelection(findEmptyParagraphPos(editor))
+  pressBackspace()
+  const json = editor.getJSON()
+  expect(json.content?.map((n) => n.type)).toEqual(types)
+  const saved = tiptapToMarkdown(json)
+  expect(markdownToTiptap(saved).content?.map((n) => n.type)).toEqual(types)
+  if (md.includes('> plain')) {
+    expect(json.content?.map((n) => n.attrs?.callout)).toEqual([null, 'NOTE'])
+  } else if (md.includes('[!TIP]')) {
+    expect(json.content?.map((n) => n.attrs?.callout)).toEqual(['NOTE', 'TIP'])
+  }
+})
