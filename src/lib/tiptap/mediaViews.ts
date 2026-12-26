@@ -4,7 +4,7 @@ import { normalizeCaption } from '../imageMarkdown'
 import type { NodeViewRenderer, Editor } from '@tiptap/core'
 import type { EditorView } from '@tiptap/pm/view'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ImageViewportManager } from '../imageViewportManager'
+import { ImageViewportManager, OffscreenImages } from '../imageViewportManager'
 import { resolveNoteImageBlob } from '../images'
 import { renderKatexHtml } from '../math'
 import { badgeButton } from '../badges'
@@ -29,38 +29,34 @@ type Resource = { activate: (near: boolean, visible: boolean) => void; release: 
 
 export function createMedia(root: HTMLElement, options: () => Options) {
   const mobile = innerWidth < 640
-  const pool = new ImageViewportManager(mobile ? 9 : 24, mobile ? 60 * 1024 * 1024 : Infinity)
+  // Evict the URL with the last mounted consumer, including any lightbox pin.
+  const pool = new ImageViewportManager(0)
+  const offscreen = new OffscreenImages(mobile ? 9 : 48, (mobile ? 48 : 160) * 1024 * 1024)
+  let dimensionReads = 0
   const resources = new Map<Element, Resource>()
   const updates = new Set<(view: EditorView) => void>()
-  let near: IntersectionObserver | undefined, far: IntersectionObserver | undefined
+  let near: IntersectionObserver | undefined
   const observe = (el: Element) => {
     if (near) {
       near.observe(el)
-      far?.observe(el)
     } else resources.get(el)?.activate(true, true)
   }
   function resize() {
     if (typeof IntersectionObserver === 'undefined') return
     near?.disconnect()
-    far?.disconnect()
     const height = root.clientHeight || innerHeight
+    const margin = Math.max(mobile ? 900 : 1500, Math.ceil(height * 1.5))
     near = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           const box = e.rootBounds ?? root.getBoundingClientRect()
           const visible =
-            e.boundingClientRect.top < box.bottom - (e.rootBounds ? Math.ceil(height * 1.5) : 0) &&
-            e.boundingClientRect.bottom > box.top + (e.rootBounds ? Math.ceil(height * 1.5) : 0)
+            e.boundingClientRect.top < box.bottom - (e.rootBounds ? margin : 0) &&
+            e.boundingClientRect.bottom > box.top + (e.rootBounds ? margin : 0)
           resources.get(e.target)?.activate(e.isIntersecting, visible)
         }
       },
-      { root, rootMargin: Math.ceil(height * 1.5) + 'px 0px' },
-    )
-    far = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) if (!e.isIntersecting) resources.get(e.target)?.release()
-      },
-      { root, rootMargin: height * 3 + 'px 0px' },
+      { root, rootMargin: margin + 'px 0px' },
     )
     resources.forEach((_, el) => observe(el))
   }
@@ -100,7 +96,6 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       } else {
         resources.delete(dom)
         near?.unobserve(dom)
-        far?.unobserve(dom)
         dom.replaceChildren()
       }
     })
@@ -108,7 +103,6 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       unregister()
       resources.delete(dom)
       near?.unobserve(dom)
-      far?.unobserve(dom)
     }
     dom.onclick = () => {
       const pos = getPos()
@@ -158,7 +152,10 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         return
       view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, ...attrs }))
     }
+    let pending: ReturnType<typeof resolveNoteImageBlob> | undefined
     function release() {
+      offscreen.forget(release)
+      pending = undefined
       generation++
       loading = false
       img.removeAttribute('src')
@@ -168,7 +165,14 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       blob = undefined
     }
     async function activate(inRange: boolean, visible: boolean) {
-      if (!active || !inRange || loading || img.hasAttribute('src')) return
+      if (!inRange) {
+        if (loading) release()
+        else if (img.parentElement)
+          offscreen.retain(release, img.naturalWidth * img.naturalHeight * 4)
+        return
+      }
+      offscreen.forget(release)
+      if (!active || loading || img.hasAttribute('src')) return
       const id = ++generation
       const { src, alt } = current.attrs
       const { supabase, isOnline } = options()
@@ -180,18 +184,18 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         const match = /^(local|sb)-img:\/\/(.+)$/.exec(src)
         let url = src
         if (match) {
-          const result = await resolveNoteImageBlob(
+          const result = await (pending ?? resolveNoteImageBlob(
             { kind: match[1] === 'local' ? 'local' : 'sb', value: match[2] },
             supabase,
             isOnline,
             visible ? 'viewport' : 'prefetch',
-          )
+          ))
           if (!valid()) return
           if (!result) throw new Error('missing')
           blob = result.blob
           lease = pool.acquire(src, blob, result.width, result.height)
           url = lease.url
-          if (result.width && result.height) ratio(result.width, result.height)
+          if (!frame.style.aspectRatio && result.width && result.height) ratio(result.width, result.height)
         } else if (!/^(https?:\/\/|[./])/i.test(url)) throw new Error('scheme')
         img.alt = alt
         img.src = url
@@ -209,10 +213,24 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       }
     }
     function ratio(w: number, h: number) {
-      const before = dom.getBoundingClientRect()
-      frame.style.aspectRatio = w + ' / ' + h
-      if (before.bottom < root.getBoundingClientRect().top)
-        root.scrollTop += dom.getBoundingClientRect().height - before.height
+      const value = w + ' / ' + h
+      if (frame.style.aspectRatio !== value) frame.style.aspectRatio = value
+    }
+    // Imported images already have dimensions in IndexedDB. Read them without
+    // decoding or fetching remote images, sharing the initial viewport request.
+    function reserve() {
+      const src = current.attrs.src
+      if (frame.style.aspectRatio || !src.startsWith('local-img://') || dimensionReads >= 50) return
+      dimensionReads++
+      const request = resolveNoteImageBlob({ kind: 'local', value: src.slice(12) }, null, false)
+      pending = request
+      void request.then((result) => {
+        if (pending !== request) return
+        pending = undefined
+        if (result?.width && result.height) ratio(result.width, result.height)
+      }, () => {
+        if (pending === request) pending = undefined
+      })
     }
     frame.onclick = () => {
       if (!img.parentElement) {
@@ -338,12 +356,12 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       if (show === active) return
       active = show
       if (active) {
+        reserve()
         resources.set(dom, { activate, release })
         observe(dom)
       } else {
         resources.delete(dom)
         near?.unobserve(dom)
-        far?.unobserve(dom)
         release()
       }
     })
@@ -355,10 +373,15 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         if (next.type !== current.type) return false
         const changed = next.attrs.src !== current.attrs.src
         current = next
+        if (changed) frame.style.removeProperty('aspect-ratio')
         sync()
         if (changed) {
           release()
-          if (active) observe(dom)
+          if (active) {
+            near?.unobserve(dom)
+            reserve()
+            observe(dom)
+          }
         }
         return true
       },
@@ -367,7 +390,6 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         unregister()
         resources.delete(dom)
         near?.unobserve(dom)
-        far?.unobserve(dom)
         release()
       },
     }
@@ -388,7 +410,6 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     },
     destroy() {
       near?.disconnect()
-      far?.disconnect()
       observer?.disconnect()
       pool.dispose()
     },

@@ -1,5 +1,10 @@
+.folio-scroll::after,
+.outline-scroll::after {
+  content: '';
+  display: block;
+  height: var(--outline-tail, 0px);
+}
 .folio-scroll {
-  overflow-anchor: none;
   scroll-padding-block: 48px 100px;
   color: var(--text-primary);
 }
@@ -15,12 +20,7 @@
   caret-color: var(--accent);
 }
 .folio-host .tiptap > * {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 2em;
   scroll-margin-top: 24px;
-}
-.folio-host .tiptap > :is(table, ul, ol, blockquote, pre) {
-  contain-intrinsic-block-size: auto 100px;
 }
 .folio-host .tiptap > p {
   min-height: 1lh;
@@ -92,7 +92,6 @@
 .folio-host .tiptap > .folio-figure {
   position: relative;
   margin-block: 24px;
-  contain-intrinsic-block-size: auto 360px;
 }
 .folio-figure[data-width='narrow'] {
   width: 46%;
@@ -107,6 +106,8 @@
   margin-left: auto;
 }
 .folio-frame {
+  /* The frame owns layout even when its decoded image is evicted. */
+  position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 16/9;
@@ -122,6 +123,8 @@
   font-size: 13px;
 }
 .folio-host .folio-frame img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;

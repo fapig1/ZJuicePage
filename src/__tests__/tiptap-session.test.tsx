@@ -184,13 +184,23 @@ it('defers hidden math, code and image requests and reveals ancestors from the o
   expect(host.querySelector('.katex')).toBeNull()
   expect(host.querySelector('.ink-code-keyword')).toBeNull()
   expect(resolveNoteImageBlob).not.toHaveBeenCalled()
-  const scroll = vi.fn()
-  host.querySelector<HTMLElement>('.tiptap h2')!.scrollIntoView = scroll
+  const root = host.querySelector<HTMLElement>('.folio-scroll')!
+  Object.defineProperty(root, 'scrollHeight', { value: 5000 })
+  const heading = host.querySelector<HTMLElement>('.tiptap h2')!
+  let position = 2000
+  heading.getBoundingClientRect = () => new DOMRect(0, position - root.scrollTop, 200, 40)
   await act(async () => {
     bridge.current!.jump(index!.headings[2].line)
     await new Promise(requestAnimationFrame)
   })
-  expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+  expect(root.scrollTop).toBe(1952)
+  position += 350
+  await new Promise(requestAnimationFrame)
+  expect(root.scrollTop).toBe(2302)
+  root.dispatchEvent(new Event('wheel'))
+  position -= 500
+  await new Promise(requestAnimationFrame)
+  expect(root.scrollTop).toBe(2302)
   expect(host.querySelector('.katex')).toBeTruthy()
   expect(host.querySelector('.ink-code-keyword')).toBeTruthy()
   expect(resolveNoteImageBlob).toHaveBeenCalledOnce()
@@ -943,5 +953,40 @@ it('indents and lifts a task at the mobile caret and indents a plain paragraph',
     act(() => {
       expect(bridge.current!.flush()).toBe(true)
     })
+  }
+})
+
+it('preserves decoded inline and block ratios across eviction', async () => {
+  let notify!: (entries: Partial<IntersectionObserverEntry>[]) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: typeof notify) { notify = callback }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  const decode = vi.fn(async () => {})
+  vi.stubGlobal('Image', class extends Image {
+    override decode = decode
+    constructor() {
+      super()
+      Object.defineProperties(this, {
+        naturalWidth: { value: 9000 },
+        naturalHeight: { value: 6000 },
+      })
+    }
+  })
+  await mount('inline ![a](local-img://a) text\n\n' + picture)
+  const nodes = Array.from(host.querySelectorAll<HTMLElement>('.folio-inline-image, .folio-figure'))
+  expect(nodes).toHaveLength(2)
+  const enter = (isIntersecting: boolean) => act(async () => {
+    notify(nodes.map(target => ({ target, isIntersecting, boundingClientRect: new DOMRect() })))
+  })
+  await enter(true)
+  expect(decode).toHaveBeenCalledTimes(2)
+  for (const node of nodes) expect(node.querySelector('img')?.decoding).toBe('async')
+  await enter(false)
+  for (const node of nodes) {
+    expect(node.querySelector('img')).toBeNull()
+    expect(node.querySelector<HTMLElement>('.folio-frame')!.style.aspectRatio).toBe('9000 / 6000')
   }
 })

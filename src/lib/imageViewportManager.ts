@@ -121,3 +121,28 @@ export class ImageViewportManager {
     this.entries.clear()
   }
 }
+
+// Only offscreen images are eligible. Re-entering the preload area pins them again.
+export class OffscreenImages {
+  private entries = new Map<() => void, number>()
+  private bytes = 0
+
+  constructor(readonly limit: number, readonly budget: number) {}
+
+  forget(release: () => void) {
+    this.bytes -= this.entries.get(release) ?? 0
+    this.entries.delete(release)
+  }
+
+  retain(release: () => void, bytes: number) {
+    this.forget(release)
+    this.entries.set(release, bytes)
+    this.bytes += bytes
+    while (this.entries.size > this.limit || this.bytes > this.budget) {
+      const oldest = this.entries.keys().next().value
+      if (!oldest) break
+      this.forget(oldest)
+      oldest()
+    }
+  }
+}
