@@ -1838,7 +1838,7 @@ export function App() {
       } else {
         editorJumpToLineRef.current?.(heading.line)
       }
-      if (window.innerWidth < 1024) {
+      if (window.innerWidth < 768) {
         setOutlineOpen(false)
       }
     },
@@ -2476,7 +2476,7 @@ export function App() {
                 if(bridge.current)bridge.current.jump(m.from)
                 else if (viewMode !== 'preview') editorBadgeJump.current?.(m)
                 else if (viewMode === 'preview') previewBadgeJump.current?.(m)
-                if (window.innerWidth < 1024) setOutlineOpen(false)
+                if (window.innerWidth < 768) setOutlineOpen(false)
               }}
               headings={outlineHeadings}
               onSelectHeading={handleSelectOutlineHeading}

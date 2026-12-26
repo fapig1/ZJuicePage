@@ -789,3 +789,14 @@ body .library .lib-themes button[aria-pressed='true'] {
     gap: 6px;
   }
 }
+
+.outline-float.outline-clear {
+  position: relative;
+  flex: none;
+  max-width: 45%;
+  border-left: 1px solid var(--border-subtle);
+  box-shadow: -5px 0 18px rgba(24, 26, 31, 0.055);
+}
+body:has(.outline-float, .outline-pinned) .ink-fab-in {
+  visibility: hidden;
+}

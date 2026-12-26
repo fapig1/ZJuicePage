@@ -35,10 +35,10 @@ export function OutlinePanel({
   onClose,
 }: OutlinePanelProps) {
   const [pinned, pin] = useState(false)
-  const [wide, setWide] = useState(window.innerWidth >= 1100)
+  const [wide, setWide] = useState(window.innerWidth >= 768)
   useEffect(() => {
     if (!isOpen) return
-    const resize = () => setWide(window.innerWidth >= 1100)
+    const resize = () => setWide(window.innerWidth >= 768)
     const escape = (e: KeyboardEvent) => {
       if (isOpen && e.key === 'Escape' && !document.querySelector('dialog[open]')) onClose()
     }
@@ -51,8 +51,8 @@ export function OutlinePanel({
     }
   }, [isOpen, onClose])
   useEffect(() => {
-    if (!isOpen || !wide) pin(false)
-  }, [isOpen, wide])
+    if (!isOpen || !wide || !allowPin) pin(false)
+  }, [isOpen, wide, allowPin])
   const key = 'inkflow_right_sidebar_width'
   const [width, setWidth] = useState(() => {
     try {
@@ -374,8 +374,8 @@ export function OutlinePanel({
 
   return (
     <>
-      {!pinned && <div className="outline-mask" onClick={onClose}/>}
-      <div className={pinned?'flex h-full shrink-0':'outline-float ink-drawer-right-in'} style={{width}}>
+      {(!wide || !allowPin) && <div className="outline-mask" onClick={onClose}/>}
+      <div className={pinned?'outline-pinned flex h-full shrink-0':wide && allowPin ? 'outline-float outline-clear ink-drawer-right-in' : 'outline-float ink-drawer-right-in'} style={{width}}>
         <ResizeHandle ariaLabel="调整大纲宽度" onDragDelta={resize} onNudge={resize} onReset={()=>setWidth(260)}/>
         {body}
       </div>
