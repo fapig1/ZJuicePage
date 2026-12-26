@@ -1243,6 +1243,7 @@ type BadgeAction = { type: 'anchor' | 'attach'; badge: Badge; color?: HighlightC
 
 // Explicit source offsets disambiguate adjacent anchors. Null means no safe transaction.
 export function computeBadgeChange(state: EditorState, action: BadgeAction): FormatTransactionSpec | null {
+  if (action.type !== 'delete' && action.badge.mode !== 'gloss' && !action.badge.body.trim()) return null
   if (state.readOnly) return null
   const sel = state.selection.main
   const from = 'from' in action ? action.from : sel.from

@@ -1,7 +1,10 @@
 import { parser } from '@lezer/markdown'
 import { readingOrder, type Branch } from './worktree'
 import { imageAtUrl } from './imageMarkdown'
-import { staticBadges } from './badges'
+import { collectBadges, staticBadges, withBadgeBody } from './badges'
+import { findDictionaryEntry, dictionaryLead } from './dictionary'
+import type { LibraryMeta } from './libraryMeta'
+
 import type { SupabaseClient } from '@supabase/supabase-js'
 import katexCssUrl from 'katex/dist/katex.min.css?url'
 import { buildExportCss } from '../styles/exportCss'
@@ -9,6 +12,20 @@ import type { FontMode, Note, ThemeMode } from '../types/note'
 import { resolveExportImages } from './images'
 import { extractOutlineHeadings, renderMarkdown, stripFigureLayout } from './markdown'
 import { escapeHtml, sanitizeFilename } from './utils'
+
+export function hydrateDictionaryGlosses(markdown: string, sourceFolder: string, allNotes: Note[], meta: LibraryMeta) {
+  let result = '', start = 0
+  for (const m of collectBadges(markdown)) {
+    if (m.badge.mode !== 'gloss' || m.badge.body.trim() || m.innerFrom === m.innerTo) continue
+    const entry = findDictionaryEntry(markdown.slice(m.innerFrom, m.innerTo), sourceFolder, allNotes, meta)
+    const body = entry
+      ? dictionaryLead(entry) || '词典词条暂无正文'
+      : '对应词条暂未创建或已移入回收站'
+    result += markdown.slice(start, m.from) + withBadgeBody(markdown, m, body)
+    start = m.to
+  }
+  return result + markdown.slice(start)
+}
 
 function resolveKatexStylesheetUrl(): string {
   try {

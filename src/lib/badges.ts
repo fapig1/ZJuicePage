@@ -27,6 +27,13 @@ export function collectBadges(doc: string): BadgeMatch[] {
     .filter((m): m is BadgeMatch => !!m.badge)
 }
 
+// A legacy gloss may be wrapped in == or another mark. Write one canonical
+// wrapper around the exact inner Markdown, including its matching close tag.
+export function withBadgeBody(source: string, m: BadgeMatch, body: string) {
+  return markPrefix(m.explicitColor ? m.color : undefined, { ...m.badge, body }) +
+    source.slice(m.innerFrom, m.innerTo) + '</mark>'
+}
+
 export function dedupePastedBadges(text: string, doc: string) {
   if (!/data-(?:shape|mode)/i.test(text)) return text
   const used = new Set(collectBadges(doc).flatMap(m => m.badge.id ? [m.badge.id] : []))

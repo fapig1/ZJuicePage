@@ -15,10 +15,14 @@ import {
   findDictionaryReferences,
   reviewEntries,
   subjectMarkdown,
-  dictionaryAction,
+  dictionaryAction, extractDictionaryLead, appendDictionaryNote,
 } from '../lib/dictionary'
 import { searchNotes } from '../lib/globalSearch'
-import { resolveSplit } from '../lib/split'
+import { BadgeEditorModal } from '../components/BadgeEditorModal'
+import { encodeLocalSharePayload, decodeLocalSharePayload } from '../lib/share'
+import { hydrateDictionaryGlosses, markdownFile } from '../lib/export'
+import { collectBadges, staticBadges } from '../lib/badges'
+import { resolveSplit, promote, extractEntry } from '../lib/split'
 import { BadgePopover } from '../components/BadgePopover'
 import { SplitActions } from '../components/SplitActions'
 import {
@@ -307,4 +311,96 @@ it.each([false, true])('omits direct dictionary lookup from selection tools, rea
   }
   expect(host.querySelector('[aria-label="查/记入词典"]')).toBeNull()
   expect(host.textContent).not.toContain('查/记入词典')
+})
+
+const live = '<mark data-shape="dot" data-mode="gloss" data-id="g" data-body="">CPU</mark>'
+const actions = {
+  picker: vi.fn(), gloss: vi.fn(), note: vi.fn(), block: vi.fn(),
+  definition: () => ({ id:cpu.id, title:'CPU', subject:'课', color:'blue', lead:extractDictionaryLead(cpu.content) }),
+}
+it('skips metadata, repeated titles and later blocks while retaining inline Markdown', () => {
+  expect(extractDictionaryLead('\n# CPU\r\n\r\n<!--foliotip-figure:x-->\n<!--foliotip-empty:v1-->\n**处理器** ' + '\x60code\x60 $x$\n\n第二段', 'CPU')).toBe('**处理器** \x60code\x60 $x$')
+  expect(extractDictionaryLead('# 另一标题\n\n内容','CPU')).toBe('# 另一标题')
+  expect(extractDictionaryLead(' \n<!--foliotip-empty:v1-->')).toBe('')
+})
+it('clips before an inline formula and closes truncated fences', () => {
+  expect(extractDictionaryLead('字'.repeat(217)+'$x^2$')).toBe('字'.repeat(217)+'…')
+  expect(extractDictionaryLead('~~~js\n'+'x'.repeat(350)+'\n~~~')).toMatch(/…\n~~~$/)
+})
+it('hydrates only live glosses using the source subject without exposing answers', () => {
+  const original = live + '\n\n' + source.content + '\n\n\x60'+live+'\x60'
+  const snapshot = hydrateDictionaryGlosses(original,a.folder,[{...other,content:'other'},cpu],meta)
+  expect(collectBadges(snapshot).map(m=>m.badge.body)).toEqual(['处理器〔答案已折叠〕','速记'])
+  expect(staticBadges(snapshot)).not.toContain('HIDDEN')
+  expect(snapshot.endsWith('\x60'+live+'\x60')).toBe(true)
+  expect(collectBadges(original)[0].badge.body).toBe('')
+  expect(extractDictionaryLead('~~~\n'+cpu.content+'\n~~~')).not.toContain('HIDDEN')
+})
+it('migrates a definition and refreshes both open cards when the entry changes', () => {
+  const original={...a,content:live.replace('body=""','body="original"')}
+  const badge=collectBadges(original.content)[0].badge
+  const part=promote(original,{id:a.id,index:0,mode:'gloss',word:'CPU',badge})
+  const result=extractEntry(original,part,'CPU',false)
+  expect(result).toEqual({content:live,entry:'original'})
+  const render=(lead:string)=>act(()=>root.render(
+    <SplitActions.Provider value={{...actions,definition:()=>({...actions.definition(),lead})}}>
+      {[result.content,live].map((s,i)=><BadgePopover key={i} external word="CPU" badge={collectBadges(s)[0].badge} onToggleReveal={vi.fn()}/>)}
+    </SplitActions.Provider>))
+  render(result.entry)
+  expect(host.textContent).toContain('original')
+  render('最新定义')
+  expect(host.textContent?.match(/最新定义/g)).toHaveLength(2)
+  expect(host.textContent).not.toContain('original')
+})
+it('saves an empty matched gloss and counts its backlink', () => {
+  const save=vi.fn()
+  act(()=>root.render(<SplitActions.Provider value={actions}><BadgeEditorModal attached word="CPU" onSave={save} onClose={vi.fn()}/></SplitActions.Provider>))
+  expect(host.textContent).toContain('已匹配词典《CPU》')
+  expect(host.textContent).not.toContain('HIDDEN')
+  act(()=>host.querySelector<HTMLButtonElement>('button[type=submit]')!.click())
+  expect(save.mock.calls[0][0]).toMatchObject({mode:'gloss',body:''})
+  expect(findDictionaryReferences(cpu,[{...b,content:live}],meta).total).toBe(1)
+})
+it('blocks an unmatched empty definition', () => {
+  act(()=>root.render(<BadgeEditorModal attached word="RAM" onSave={vi.fn()} onClose={vi.fn()}/>))
+  expect(host.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(true)
+})
+it('restores live mode from an existing local copy', () => {
+  act(()=>root.render(<SplitActions.Provider value={actions}><BadgeEditorModal attached word="CPU" initial={{mode:'gloss',shape:'dot',body:'旧'}} onSave={vi.fn()} onClose={vi.fn()}/></SplitActions.Provider>))
+  act(()=>host.querySelector<HTMLButtonElement>('.dict-link')!.click())
+  expect(host.querySelector('textarea')!.value).toBe('')
+})
+it('appends a local gloss after the intact code, image and long body', () => {
+  const original='长文'.repeat(400)+'\n\n~~~js\nfoo()\n~~~\n\n![图](local-img://a)'
+  let content=original
+  const append=(id:string,body:string)=>{expect(id).toBe(cpu.id);content=appendDictionaryNote(content,body)}
+  act(()=>root.render(<SplitActions.Provider value={{...actions,append}}><BadgePopover external word="CPU" badge={{mode:'gloss',shape:'dot',body:'语境'}} onToggleReveal={vi.fn()}/></SplitActions.Provider>))
+  act(()=>host.querySelector<HTMLButtonElement>('.dict-link')!.click())
+  expect(content).toBe(original+'\n\n语境')
+})
+it('explains a missing dictionary entry', () => {
+  act(()=>root.render(<BadgePopover external word="CPU" badge={collectBadges(live)[0].badge} onToggleReveal={vi.fn()}/>))
+  expect(host.textContent).toContain('对应词条暂未创建或已移入回收站')
+})
+
+it('hydrates a nested highlight without leaving a mismatched delimiter', () => {
+  const snapshot=hydrateDictionaryGlosses('=='+live+'==',a.folder,notes,meta)
+  expect(collectBadges(snapshot)).toHaveLength(1)
+  expect(snapshot).toMatch(/CPU<\/mark>$/)
+  expect(snapshot).not.toContain('==')
+})
+it('uses readable snapshot placeholders for deleted and blank entries', () => {
+  for (const entry of [{...cpu,isDeleted:true}, {...cpu,content:''}]) {
+    expect(collectBadges(hydrateDictionaryGlosses(live,a.folder,[entry],meta))[0].badge.body).toBeTruthy()
+  }
+})
+
+it('keeps the sanitized definition through local sharing and offline Markdown export', async () => {
+  const snapshot = {...a,content:hydrateDictionaryGlosses(live,a.folder,notes,meta)}
+  const {encoded} = await encodeLocalSharePayload(snapshot)
+  const shared = await decodeLocalSharePayload(encoded)
+  expect(collectBadges(shared.content)[0].badge.body).toBe('处理器〔答案已折叠〕')
+  const {finalMd} = await markdownFile(snapshot,null,false)
+  expect(finalMd).toContain('处理器〔答案已折叠〕')
+  expect(finalMd).not.toContain('HIDDEN')
 })

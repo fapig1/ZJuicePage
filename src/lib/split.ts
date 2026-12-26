@@ -1,7 +1,6 @@
 import type { Badge } from './highlight'
 import type { Note } from '../types/note'
-import { collectBadges } from './badges'
-import { markPrefix } from './highlight'
+import { collectBadges, withBadgeBody } from './badges'
 import { wikiAt, wikiLinks, visibleText } from './wikilinks'
 import { fallbackReason, markdownToTiptap, tiptapToMarkdown } from './tiptap/markdownCodec'
 
@@ -37,7 +36,7 @@ export type Extract = {
   to: number
   body: string
   title: string
-  gloss?: boolean
+  gloss?: Gloss
 }
 function checked(source: string) {
   const doc = markdownToTiptap(source)
@@ -112,8 +111,8 @@ export function editGloss(source: string, g: Gloss, body: string) {
   const m = locateGloss(source, g)
   const next =
     source.slice(0, m.from) +
-    markPrefix(m.explicitColor ? m.color : undefined, { ...m.badge, body }) +
-    source.slice(m.innerFrom)
+    withBadgeBody(source, m, body) +
+    source.slice(m.to)
   checked(next)
   locateGloss(next, { ...g, badge: { ...g.badge, body } })
   return next
@@ -127,7 +126,7 @@ export function promote(note: Note, g: Gloss): Extract {
     to: m.to,
     body: m.badge.body,
     title: g.word || '批注',
-    gloss: true,
+    gloss: g,
   }
 }
 export function extractEntry(note: Note, part: Extract, title: string, keep: boolean) {
@@ -137,7 +136,11 @@ export function extractEntry(note: Note, part: Extract, title: string, keep: boo
   if (!title || wikiAt(link)?.target !== title) throw Error('请输入有效的词条名')
   const s = note.content
   checked(part.body)
-  if (part.gloss) return { content: s, entry: part.body }
+  if (part.gloss) {
+    const g = part.gloss
+    if (g.badge.mode === 'gloss' && title !== g.word.trim()) throw Error('词条名须与原词一致')
+    return { content: g.badge.mode === 'gloss' ? editGloss(s, g, '') : s, entry: part.body }
+  }
   const newline = s.includes('\r\n') ? '\r\n' : '\n'
   const prefix = keep ? s.slice(0, part.to) + newline.repeat(2) : s.slice(0, part.from)
   const content = prefix + link + s.slice(part.to)

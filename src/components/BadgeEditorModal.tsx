@@ -1,6 +1,7 @@
 import { renderMarkdown } from '../lib/markdown'
 import { Check } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { SplitActions } from './SplitActions'
+import { useContext, useEffect, useRef, useState } from 'react'
 import {
   BADGE_MODES,
   BADGE_SHAPES,
@@ -12,6 +13,8 @@ import { BadgeIcon } from './BadgeIcon'
 import { animateBadgeExit, modeNames } from './BadgePopover'
 
 interface Props {
+  word?: string
+  noteId?: string
   defaultMode?: 'note' | 'answer'
   glossOnly?: boolean
   attached: boolean
@@ -23,6 +26,7 @@ interface Props {
 }
 
 export function BadgeEditorModal({
+  word, noteId,
   glossOnly,
   attached,
   initial,
@@ -62,6 +66,9 @@ export function BadgeEditorModal({
   }, [])
   const cancel = () => animateBadgeExit(ref.current, onClose)
   const gloss = draft.mode === 'gloss'
+  const actions = useContext(SplitActions)
+  const entry = gloss && attached && word ? actions?.definition?.(word, noteId) : undefined
+  const valid = !!draft.body.trim() || !!entry
   const swatch = HIGHLIGHT_PALETTE.find((p) => p.id === tint)?.swatch ?? 'var(--accent)'
   const title = initial ? '编辑标记' : '新建标记'
   const hints = {
@@ -83,7 +90,7 @@ export function BadgeEditorModal({
         className="grid gap-5 text-sm"
         onSubmit={(e) => {
           e.preventDefault()
-          onSave(draft, tint)
+          if (valid) onSave(draft.body.trim() ? draft : {...draft,body:''}, tint)
         }}
       >
         <header className="flex items-center justify-between h-8">
@@ -93,7 +100,7 @@ export function BadgeEditorModal({
               className="ink-gloss rounded px-1"
               style={{ background: swatch.startsWith('#') ? swatch + '3d' : 'var(--accent-soft)' }}
             >
-              示例词
+              {word?.trim().slice(0,12) || '示例词'}
             </span>
           ) : (
             <span className="badge-sample">
@@ -164,7 +171,7 @@ export function BadgeEditorModal({
             value={draft.body}
             placeholder={
               {
-                gloss: '写下这个词的释义…',
+                gloss: entry ? '留空跟随词典，或写下本句备注…' : '写下这个词的释义…',
                 note: '留下此刻的想法…',
                 answer: '写下答案或解题思路…',
               }[draft.mode]
@@ -193,6 +200,11 @@ export function BadgeEditorModal({
             </button>
           </div>
         </div>
+        {entry && <div className="min-w-0 text-xs leading-relaxed text-[var(--text-muted)]">
+          已匹配词典《{entry.title}》（{entry.subject}），留空保存将实时同步词典最新首段；也可在此补充本句专属语境备注
+          <p className="truncate mt-1">{entry.lead || '词典词条暂无正文'}</p>
+          {initial && draft.body.trim() && <button type="button" className="dict-link" onClick={()=>setDraft({...draft,body:''})}>恢复跟随词典实时摘要</button>}
+        </div>}
         <footer className="flex justify-end gap-2">
           {initial && onDelete && (
             <button type="button" className="mr-auto" onClick={onDelete}>
@@ -202,7 +214,7 @@ export function BadgeEditorModal({
           <button type="button" onClick={cancel}>
             取消
           </button>
-          <button type="submit">保存</button>
+          <button type="submit" disabled={!valid}>保存</button>
         </footer>
       </form>
     </dialog>

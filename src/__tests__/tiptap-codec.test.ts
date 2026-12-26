@@ -394,3 +394,18 @@ describe('adjacent container normalization and round-trip safety', () => {
     expect(() => write(unsafeDoc)).toThrow()
   })
 })
+
+it('round trips an empty live gloss through a real document edit', () => {
+  const text = markPrefix('blue', { mode:'gloss', shape:'dot', id:'live', body:'' }) + 'CPU</mark>'
+  const doc = parse('看 ' + text)
+  expect(fallbackReason(doc)).toBeFalsy()
+  expect(write(doc)).toBe('看 ' + text)
+  doc.content![0].content![0].text = '新 '
+  expect(write(doc)).toBe('新 ' + text)
+})
+it.each(['note','answer'] as const)('refuses empty %s annotations', mode => {
+  expect(fallbackReason(parse(markPrefix(undefined,{ mode, shape:'dot', body:'' }) + '</mark>'))).toBeTruthy()
+})
+it('refuses live glosses without an anchor', () => {
+  expect(fallbackReason(parse('<mark data-mode="gloss" data-body=""></mark>'))).toBeTruthy()
+})

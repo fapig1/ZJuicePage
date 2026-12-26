@@ -569,6 +569,11 @@ export function TiptapTools({
       <>
         {modal && (
           <BadgeEditorModal
+            noteId={id}
+            word={e.state.doc.textBetween(
+              modal.match?.innerFrom ?? modal.selection?.from ?? e.state.selection.from,
+              modal.match?.innerTo ?? modal.selection?.to ?? e.state.selection.to,
+            )}
             glossOnly={readOnly}
             attached={
               modal.match

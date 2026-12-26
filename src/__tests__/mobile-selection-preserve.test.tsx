@@ -269,6 +269,11 @@ describe('Mobile selection preservation across touch blur/collapse', () => {
     const dialog = host.querySelector('dialog.badge-modal')
     expect(dialog).not.toBeNull()
     expect(dialog!.querySelector('.badge-modes [aria-pressed="true"]')?.textContent).toBe('留言')
+    act(() => {
+      const area = dialog!.querySelector('textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, '课堂留言')
+      area.dispatchEvent(new Event('input', { bubbles: true }))
+    })
 
     act(() => {
       dialog!.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))

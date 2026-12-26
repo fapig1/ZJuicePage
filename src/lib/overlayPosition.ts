@@ -177,7 +177,7 @@ export function calculateBadgePopoverPos(params: {
   paddingBottom?: number
 } {
   const { rect, mode, viewport, touch } = params
-  const width = mode === 'gloss' ? 208 : 288
+  const width = mode === 'gloss' ? 276 : 288
   const estHeight = mode === 'gloss' ? 160 : 308
   const gapBelow = touch && mode === 'gloss' ? 12 : 7
   const gapAbove = touch && mode === 'gloss' ? 12 : 5

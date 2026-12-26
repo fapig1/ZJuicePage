@@ -1159,7 +1159,9 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
   font-size: 14px;
   line-height: 1.65;
 }
-.badge-card.dictionary { width: min(208px, 90vw); border-left-width: 1px; font-size: 13px; padding: 10px 12px; }
+.badge-modal footer button:disabled { opacity: .45; cursor: not-allowed; }
+.badge-modal .dict-link { color: var(--accent); margin-top: 6px; }
+.badge-card.dictionary { width: min(276px, 90vw); border-left-width: 1px; font-size: 13px; padding: 10px 12px; }
 .badge-body.markdown-prose {
   display: block;
   max-height: min(calc(var(--app-height, 100vh) * 0.40), 15rem);
