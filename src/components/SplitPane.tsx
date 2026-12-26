@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useContext,
   useMemo,
   useEffect,
   useRef,
@@ -145,7 +146,7 @@ export function ExtractDialog({
       >
         <label>
           词条名
-          <input required autoFocus value={title} onChange={(e) => set(e.target.value)} />
+          <input required autoFocus readOnly={part.gloss?.badge.mode === 'gloss'} value={title} onChange={(e) => set(e.target.value)} />
         </label>
         <label>
           存放目录
@@ -161,7 +162,7 @@ export function ExtractDialog({
           )}
         </label>
         {part.gloss ? (
-          <p>原文保留词解下划线，不追加双链。点击词解即可查看词典详情。</p>
+          <p>{part.gloss.badge.mode === 'gloss' ? '正文迁入词典，原文下划线将实时显示词典首段。' : '保留原文留言。'}</p>
         ) : (
           <>
             <label>
@@ -225,6 +226,9 @@ export function SplitPane({
     aside = useRef<HTMLElement>(null)
   const [draft, edit] = useState<string>()
   const gloss = pane.mode === 'gloss' ? pane : null
+  const actions = useContext(SplitActions)
+  const live = gloss?.badge.mode === 'gloss' && !gloss.badge.body.trim()
+  const entry = live ? actions?.definition?.(gloss.word, gloss.id) : undefined
   useEffect(() => {
     draftDirty.current = draft !== undefined && draft !== gloss?.badge.body
     return () => {
@@ -246,7 +250,7 @@ export function SplitPane({
   const preview = (
     <Preview
       title={gloss ? gloss.word || '留言' : note.title}
-      content={gloss ? gloss.badge.body : note.content}
+      content={live ? (entry ? entry.lead || '词典词条暂无正文' : '对应词条暂未创建或已移入回收站') : gloss ? gloss.badge.body : note.content}
       tags={gloss ? [] : note.tags}
       noteId={gloss ? undefined : note.id}
       supabase={supabase}

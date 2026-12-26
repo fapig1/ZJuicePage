@@ -3,6 +3,50 @@ import { collectBadges, staticBadges } from './badges'
 import { titleKey, wikiLinks, publicMarkdown } from './wikilinks'
 import type { LibraryMeta } from './libraryMeta'
 
+// Remove private payloads before splitting or truncating, even in literal code examples.
+export function extractDictionaryLead(content: string, title?: string) {
+  let text = publicMarkdown(staticBadges(content))
+    .replace(/\r\n?/g, '\n')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+    .replace(/<\/?mark\b[^>]*>/gi, '')
+    .trim()
+  const heading = /^#[ \t]+([^\n]+)(?:\n|$)/.exec(text)
+  if (heading && (!title || titleKey(heading[1]) === titleKey(title)))
+    text = text.slice(heading[0].length).trim()
+  text = text.replace(/^(?:〔答案已折叠〕[ \t]*(?:\n|$)\s*)+/, '')
+  const fence = /^(\x60{3,}|~{3,})[^\n]*\n/.exec(text)
+  if (fence) {
+    const code = text.slice(fence[0].length).split('\n' + fence[1])[0]
+    return code ? fence[0] + clip(code) + '\n' + fence[1] : ''
+  }
+  return clip(text.split(/\n[ \t]*\n|\n(?=#{1,6} )/)[0].trim())
+}
+
+function clip(text: string) {
+  if (text.length <= 220) return text
+  let end = 219
+  for (const token of text.matchAll(/(\x60+)[^\n]*?\1|\$\$[\s\S]*?\$\$|\$[^\n$]+\$|\*\*.+?\*\*/g)) {
+    if (token.index < end && token.index + token[0].length > end) {
+      end = token.index || token[0].length
+      break
+    }
+  }
+  return text.slice(0, end).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + (end < text.length ? '…' : '')
+}
+
+const leads = new WeakMap<Note, string>()
+export function dictionaryLead(entry: Note) {
+  const cached = leads.get(entry)
+  if (cached !== undefined) return cached
+  const lead = extractDictionaryLead(entry.content, entry.title)
+  leads.set(entry, lead)
+  return lead
+}
+
+export function appendDictionaryNote(content: string, body: string) {
+  return content + (content ? (content.includes('\r\n') ? '\r\n\r\n' : '\n\n') : '') + body
+}
+
 function root(folder: string, m: LibraryMeta) {
   return ['词典', ...(m.dictionaryFolders ?? [])]
     .filter((p) => folder === p || folder.startsWith(p + '/'))

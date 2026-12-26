@@ -220,6 +220,7 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
       if (active && !active.pinned) timer = window.setTimeout(() => animateBadgeExit(panel.current, close), 100)
     }
     function outside(e: Event) {
+      if (active?.pinned && active.m.badge.mode === 'gloss' && (e.target as Element).closest?.('.split-pane')) return
       const target = e.target as Node
       if (!panel.current?.contains(target) && !active?.button.contains(target)) close()
     }
@@ -231,7 +232,9 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
         e.target.click()
       }
     }
-    function scroll(e: Event) { if (!touch && !panel.current?.contains(e.target as Node)) close() }
+    function scroll(e: Event) {
+      if (active?.pinned && active.m.badge.mode === 'gloss' && (e.target as Element).closest?.('.split-pane')) return
+      if (!touch && !panel.current?.contains(e.target as Node)) close() }
     function selectionChange() {
       if (active && hasDocumentSelection()) close()
     }
@@ -297,7 +300,7 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
   if(touch)return createPortal(<div className="folio-scrim" onClick={e=>{if(e.target===e.currentTarget)dismiss()}}>
     <div className="folio-sheet" ref={panel} role="dialog" aria-label="批注详情">
       <button className="sheet-close" aria-label="关闭批注" onClick={dismiss}>×</button>
-      <BadgePopover dismiss={dismiss} external onExpand={expand} badge={m.badge} color={m.explicitColor?m.color:undefined}
+      <BadgePopover noteId={noteId} index={matches.indexOf(m)} dismiss={dismiss} external onExpand={expand} badge={m.badge} color={m.explicitColor?m.color:undefined}
         word={button.textContent??'词解'} revealed={memory.has(key)} onToggleReveal={dismiss}
         onEdit={canChange&&onEdit?()=>{dismiss();onEdit(m)}:undefined}
         onDelete={canChange&&onDelete?()=>{dismiss();onDelete(m)}:undefined}/>
@@ -308,7 +311,7 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
     ...(pos.above
       ? { bottom: pos.bottom, paddingBottom: pos.paddingBottom }
       : { top: pos.top, paddingTop: pos.paddingTop }) }}>
-    <BadgePopover dismiss={dismiss} external onExpand={expand} badge={m.badge} color={m.explicitColor ? m.color : undefined}
+    <BadgePopover noteId={noteId} index={matches.indexOf(m)} dismiss={dismiss} external onExpand={expand} badge={m.badge} color={m.explicitColor ? m.color : undefined}
       word={m.innerFrom < m.innerTo ? button.textContent ?? '' : '词解'} revealed={memory.has(key)} onToggleReveal={() => animateBadgeExit(panel.current, dismiss)}
       onEdit={canChange && onEdit ? () => { dismiss(); onEdit(m) } : undefined}
       onDelete={canChange && onDelete ? () => { dismiss(); onDelete(m) } : undefined} />

@@ -126,6 +126,11 @@ it.each([true,false])('editor defaults and shape choice %s', attached => {
   const heart = div.querySelector<HTMLButtonElement>('[aria-label="heart"]')
   if (attached) expect(heart).toBeNull()
   else act(() => heart!.click())
+  const area = div.querySelector('textarea')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, '正文')
+    area.dispatchEvent(new Event('input', { bubbles: true }))
+  })
   div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true }))
   expect(save.mock.calls[0][0]).toMatchObject({ shape: attached ? 'dot' : 'heart', mode: attached ? 'gloss' : 'note' })
   act(() => root.unmount())

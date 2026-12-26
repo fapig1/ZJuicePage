@@ -850,7 +850,10 @@ export function MarkdownEditor({
       {warning && <div role="status" className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[var(--bg-surface)] p-3 shadow-lg text-sm">
         请在同一行选择完整文字或标记，避开代码和跨界选区。
       </div>}
-      {modal && <BadgeEditorModal attached={modal.match ? modal.match.innerFrom !== modal.match.innerTo : !modal.state.selection.main.empty}
+      {modal && <BadgeEditorModal noteId={noteId}
+        word={modal.state.sliceDoc(modal.match?.innerFrom ?? modal.state.selection.main.from,
+          modal.match?.innerTo ?? modal.state.selection.main.to)}
+        attached={modal.match ? modal.match.innerFrom !== modal.match.innerTo : !modal.state.selection.main.empty}
         initial={modal.match?.badge} defaultMode={modal.mode}
         color={modal.match ? (modal.match.explicitColor ? modal.match.color : undefined)
           : getActiveHighlightColor(modal.state) ?? undefined}

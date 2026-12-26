@@ -619,6 +619,7 @@ export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
 }
 
 export function applyBadge(editor: Editor, value: Badge, color?: HighlightColor) {
+  if (value.mode !== 'gloss' && !value.body.trim()) return false
   if (!editor.isEditable || (color && !isHighlightColor(color))) return false
   const { from, to, $from, $to } = editor.state.selection
   if (value.mode !== 'gloss')

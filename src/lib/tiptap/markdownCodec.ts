@@ -131,6 +131,7 @@ function inline(tokens: Token[], marks: M[] = []): J[] {
         if (marks.some((mark) => ['mildlinerHighlight', 'glossBadge'].includes(mark.type)))
           unsafe('Overlapping badges')
         if (b && b.mode !== 'gloss') {
+          if (!b.body.trim()) unsafe('Empty mark')
           if (m.innerFrom !== m.innerTo) unsafe('Legacy ranged annotation')
           return [
             {

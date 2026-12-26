@@ -1,11 +1,11 @@
-import {dictionaryAction,isDictionaryFolder,isDictionaryNote,resolveDictionaryFolder,findDictionaryEntry,getDictionarySubject} from './lib/dictionary'
+import {dictionaryLead,appendDictionaryNote,resolveDictionarySubjectColor,dictionaryAction,isDictionaryFolder,isDictionaryNote,resolveDictionaryFolder,findDictionaryEntry,getDictionarySubject} from './lib/dictionary'
 import {dictionaryReview,DictionaryBar,DictionaryReferences} from './components/DictionaryReview'
 import { SplitActions, DropEdge, WikiAction } from './components/SplitActions'
 import { ChooseReference, ExtractDialog, SplitPane } from './components/SplitPane'
-import { blockSlice, editGloss, promote, extractEntry, resolveSplit, swap, type Extract, type Split } from './lib/split'
+import { blockSlice, editGloss, promote, extractEntry, resolveSplit, swap, type Extract, type Gloss, type Split } from './lib/split'
 import { Library } from './components/Library'
 import { NoteTabs } from './components/NoteTabs'
-import { archived, loadLibrary, metaKey, moveFolderPath, openTabs, persist, recent, restoreTabs, tabsKey } from './lib/libraryMeta'
+import { colors, archived, loadLibrary, metaKey, moveFolderPath, openTabs, persist, recent, restoreTabs, tabsKey } from './lib/libraryMeta'
 import { settleSearch } from './lib/searchScroll'
 import { matchAt } from './lib/globalSearch'
 import { CommandPalette } from './components/CommandPalette'
@@ -59,7 +59,7 @@ import {
   seedInitialNotesIfNeeded,
   setMeta,
 } from './lib/db'
-import { directoryBook, exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
+import { hydrateDictionaryGlosses, directoryBook, exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
 import {
   cleanupUnusedLocalImage,
   replaceMarkdownImageRef,
@@ -1387,19 +1387,22 @@ export function App() {
       splitFailure(e)
     }
   }
-  async function saveEntry(title: string, folder: string, keep: boolean) {
+  async function saveEntry(title: string, folder: string, keep: boolean, selected = part) {
+    const part = selected
     if (!part || batchBusy.current) return
     batchBusy.current = true
     try {
       await flushAllDirtyNotes()
       if (userId !== userIdRef.current || accountConflictRef.current)
         throw Error('请先解决账号冲突')
-      if (notesRef.current.some((n) => !n.isDeleted && titleKey(n.title) === titleKey(title)))
+      if (part.gloss?.badge.mode === 'gloss' && !isDictionaryFolder(folder, meta))
+        throw Error('请选择词典目录')
+      if (notesRef.current.some((n) => !n.isDeleted && (!part.gloss || n.folder === folder) && titleKey(n.title) === titleKey(title)))
         throw Error('已存在同名笔记，请换一个词条名')
       const original = currentSource(part.id)
       const { content, entry } = extractEntry(original, part, title, keep)
       const now = new Date().toISOString()
-      const source: Note | undefined = part.gloss ? undefined : {
+      const source: Note | undefined = content === original.content ? undefined : {
         ...original,
         content,
         isSeed: false,
@@ -1445,20 +1448,40 @@ export function App() {
     }
   }
 
-  const creatingTerm=useRef(false)
   const sourceFolder=activeNote?.folder??''
-  function lookup(word:string){return findDictionaryEntry(word,sourceFolder,notesRef.current,meta)}
-  async function dictionary(word:string,body=''){
-    const target=dictionaryAction(word,body,sourceFolder,notesRef.current,meta)
-    if(!target||creatingTerm.current)return
-    if(target.id)return openReference(target.id)
-    if(glossDirty.current&&!closeSplit())return
+  function folderOf(id?: string) {
+    return (id && notesRef.current.find(n=>n.id===id)?.folder) ?? sourceFolder
+  }
+  function lookup(word:string,id?:string){return findDictionaryEntry(word,folderOf(id),notesRef.current,meta)}
+  function definition(word:string,id?:string) {
+    const entry = lookup(word,id)
+    if (!entry) return
+    const subject = getDictionarySubject(entry.folder,meta)
+    return {id:entry.id,title:entry.title,subject,
+      color:colors[resolveDictionarySubjectColor(subject,meta)] || 'var(--accent)',
+      lead:dictionaryLead(entry)}
+  }
+  async function dictionary(word:string,body='',source?:Gloss){
+    const target=dictionaryAction(word,body,folderOf(source?.id),notesRef.current,meta)
+    if(!target)return
+    if('id' in target && target.id)return openReference(target.id)
+    if(!source || (glossDirty.current&&!closeSplit()))return
     if(rightBridge.current&&!rightBridge.current.flush())return
-    creatingTerm.current=true
-    try{
-      const id=await handleCreateNote(undefined,target.folder,target.title,true,target.content)
-      if(id)openReference(id,true)
-    }finally{creatingTerm.current=false}
+    let selected: Extract
+    try { selected=promote(currentSource(source.id),source) }
+    catch(e){splitFailure(e);return}
+    // saveEntry reports transaction failures to both the dialog and the toast.
+    if (target.title) await saveEntry(target.title,target.folder,false,selected).catch(()=>{})
+  }
+  async function append(id:string,body:string) {
+    try {
+      const entry=currentSource(id)
+      if(!isDictionaryNote(entry,meta) || !body.trim())return
+      patchReference(id,{content:appendDictionaryNote(entry.content,body)})
+      await flushDirtyNoteNow(id)
+      if(pane?.mode!=='note'||pane.id!==id)openReference(id)
+      pushToast('已追加至词典末尾','success')
+    }catch(e){splitFailure(e)}
   }
   const review=useMemo(()=>dictionaryReview(pane,reference,notes,meta),[pane,reference,notes,meta])
   function followWiki(target: string, right = false) {
@@ -1716,10 +1739,10 @@ export function App() {
 
   const handleOpenShare = useCallback(() => {
     if (!activeNote || activeNote.isDeleted) return
-    void flushDirtyNoteNow(activeNote.id).then(() => {
+    void flushAllDirtyNotes().then(() => {
       if(activeNoteIdRef.current===activeNote.id)setShareModalOpen(true)
     }).catch(() => pushToast('保存失败，未打开分享。请保留当前草稿并重试。', 'error'))
-  }, [activeNote, flushDirtyNoteNow, pushToast])
+  }, [activeNote, flushAllDirtyNotes, pushToast])
 
   const handleExitShareView = useCallback(() => {
     const cleanUrl = stripShareParamsFromUrl(window.location.href)
@@ -1802,9 +1825,10 @@ export function App() {
     async (format: 'md' | 'html' | 'pdf') => {
       if (!activeNote) return
       try {
-        await flushDirtyNoteNow(activeNote.id)
-        const snapshot=notesRef.current.find(n=>n.id===activeNote.id)
-        if(!snapshot)return
+        await flushAllDirtyNotes()
+        const source=notesRef.current.find(n=>n.id===activeNote.id)
+        if(!source)return
+        const snapshot={...source,content:hydrateDictionaryGlosses(source.content,source.folder,notesRef.current,meta)}
         const res =
           format === 'md'
             ? await exportAsMarkdown(snapshot, supabaseClient, isOnline)
@@ -1827,7 +1851,7 @@ export function App() {
         )
       }
     },
-    [activeNote, flushDirtyNoteNow, isOnline, pushToast, supabaseClient, theme, typography.font],
+    [activeNote, flushAllDirtyNotes, isOnline, pushToast, supabaseClient, theme, typography.font, meta],
   )
 
   const handleSelectOutlineHeading = useCallback(
@@ -2200,7 +2224,7 @@ export function App() {
 
   return (
     <SplitActions.Provider value={{
-      dictionary,hasEntry:word=>!!lookup(word),picker:()=>choose(true),note:openReference,block:handleBlock,
+      dictionary,definition,append,picker:()=>choose(true),note:openReference,block:handleBlock,
       gloss:g=>{if(g.badge.mode!=='answer'&&closeSplit()){setOutlineOpen(false);setPane(g)}}
     }}>
     <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
@@ -2458,13 +2482,17 @@ export function App() {
             saveGloss={body=>{
               if(pane.mode!=='gloss')return false
               try{
+                if(!body.trim() && (pane.badge.mode!=='gloss'||!lookup(pane.word,pane.id)))throw Error('请填写正文')
                 const original=currentSource(pane.id)
                 patchReference(pane.id,{content:editGloss(original.content,pane,body)})
                 setPane({...pane,badge:{...pane.badge,body}})
                 return true
               }catch(e){splitFailure(e);return false}
             }}
-            promote={()=>{if(pane.mode==='gloss')try{extract(promote(currentSource(pane.id),pane))}catch(e){splitFailure(e)}}}
+            promote={()=>{if(pane.mode==='gloss')try{
+              const found=pane.badge.mode==='gloss' && lookup(pane.word,pane.id)
+              if(found)return openReference(found.id,true)
+              extract(promote(currentSource(pane.id),pane))}catch(e){splitFailure(e)}}}
             follow={target=>followWiki(target,true)}/>}
           {!focusMode && (
             <OutlinePanel allowPin={!pane}
@@ -2510,7 +2538,7 @@ export function App() {
 
       <ShareModal
         isOpen={shareModalOpen}
-        note={activeNote}
+        note={shareModalOpen && activeNote ? {...activeNote,content:hydrateDictionaryGlosses(activeNote.content,activeNote.folder,notes,meta)} : activeNote}
         supabase={supabaseClient}
         userId={userId}
         isOnline={isOnline}

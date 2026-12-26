@@ -134,7 +134,7 @@ it('preserves the original anchor when promoting', () => {
   const source = { ...note, folder: '课/第一章', content: marked }
   const part = promote(source, gloss)
   const { content, entry } = extractEntry(source, part, part.title, false)
-  expect(content).toBe(marked)
+  expect(content).toBe(editGloss(marked, gloss, ''))
   expect(entry).toBe(gloss.badge.body)
   const meta = loadLibrary()
   const folder = resolveDictionaryFolder(source.folder, meta)
