@@ -603,21 +603,55 @@ function writeBlock(n: J): string {
   }
 }
 
+function isUnorderedList(type?: string) {
+  return type === 'bulletList' || type === 'taskList'
+}
+
+// Losslessly merge adjacent lists that Markdown always parses as one list.
+// Never merge bulletList with orderedList, nor any blockquotes/callouts.
+function mergeAdjacentLists(items: J[]): J[] {
+  const merged: J[] = []
+  for (const raw of items) {
+    const node = raw.content ? { ...raw, content: mergeAdjacentLists(raw.content) } : raw
+    const prev = merged.at(-1)
+    if (
+      prev &&
+      ((prev.type === 'orderedList' && node.type === 'orderedList') ||
+        (isUnorderedList(prev.type) && isUnorderedList(node.type)))
+    ) {
+      merged[merged.length - 1] = {
+        ...prev,
+        type: prev.type === node.type ? prev.type : 'bulletList',
+        content: [...(prev.content ?? []), ...(node.content ?? [])],
+      }
+      continue
+    }
+    merged.push(node)
+  }
+  return merged
+}
+
 // Never persist a candidate until its parsed ProseMirror document is equivalent.
 export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): string {
   const source: Snapshot | undefined = doc.attrs?.source
-  const nodes = canonical(doc).content!
+  const rawNodes = canonical(doc).content!
   function normalizeFigure(node: J) {
     if (node.type === 'figureImage' && node.attrs?.caption)
       node.attrs = { ...node.attrs, caption: normalizeCaption(node.attrs.caption) }
     node.content?.forEach(normalizeFigure)
   }
-  nodes.forEach(normalizeFigure)
+  rawNodes.forEach(normalizeFigure)
   const parts = source?.parts ?? []
-  const keys = nodes.map(fingerprint)
-  if (source && keys.length === parts.length && keys.every((k, i) => k === parts[i].fingerprint))
+  const rawKeys = rawNodes.map(fingerprint)
+  if (
+    source &&
+    rawKeys.length === parts.length &&
+    rawKeys.every((k, i) => k === parts[i].fingerprint)
+  )
     return source.markdown
   if (source?.fallback) unsafe(source.fallback)
+  const nodes = mergeAdjacentLists(rawNodes)
+  const keys = nodes.map(fingerprint)
   const original = source?.markdown ?? ''
   const eol = original.includes('\r\n') ? '\r\n' : '\n'
   const lookup = new Map<string, number[]>()
