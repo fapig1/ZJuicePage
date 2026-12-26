@@ -136,15 +136,12 @@ export function extractEntry(note: Note, part: Extract, title: string, keep: boo
   const link = '[[' + title + ']]'
   if (!title || wikiAt(link)?.target !== title) throw Error('请输入有效的词条名')
   const s = note.content
+  checked(part.body)
+  if (part.gloss) return { content: s, entry: part.body }
   const newline = s.includes('\r\n') ? '\r\n' : '\n'
-  const prefix = part.gloss
-    ? s.slice(0, part.to) + ' '
-    : keep
-      ? s.slice(0, part.to) + newline.repeat(2)
-      : s.slice(0, part.from)
+  const prefix = keep ? s.slice(0, part.to) + newline.repeat(2) : s.slice(0, part.from)
   const content = prefix + link + s.slice(part.to)
   checked(content)
-  checked(part.body)
   if (!wikiLinks(content).some((w) => w.from === prefix.length && w.target === title))
     throw Error('此处无法安全插入双链')
   return { content, entry: part.body }

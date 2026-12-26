@@ -671,7 +671,7 @@ export function TiptapTools({
           </form>
         )}
         {!modal && !field && (readOnly ? hasText && !archived : mobile ? focused : bubble) && (
-          <EditorToolbar selectionText={()=>e.state.doc.textBetween(e.state.selection.from,e.state.selection.to," ")}
+          <EditorToolbar
             mobile={mobile || readOnly}
             tablet={tablet}
             reading={readOnly}

@@ -1,6 +1,8 @@
 import { act, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { dictionaryReview } from '../components/DictionaryReview'
+import { resolveDictionaryFolder } from '../lib/dictionary'
 import { SplitPane } from '../components/SplitPane'
 import type { Note } from '../types/note'
 import { markPrefix } from '../lib/highlight'
@@ -21,7 +23,7 @@ import {
   type Gloss,
   type Split,
 } from '../lib/split'
-import { persist } from '../lib/libraryMeta'
+import { loadLibrary, persist } from '../lib/libraryMeta'
 import type { EditorBridge } from '../lib/tiptap/documentIndex'
 
 const note: Note = {
@@ -129,11 +131,20 @@ it('edits only the selected badge and preserves its label and color', () => {
   expect(result.endsWith('算法</mark> 后文')).toBe(true)
 })
 it('preserves the original anchor when promoting', () => {
-  const source = { ...note, content: marked }
-  expect(extractEntry(source, promote(source, gloss), '算法词条', false)).toEqual({
-    entry: gloss.badge.body,
-    content: marked.replace('</mark>', '</mark> [[算法词条]]'),
-  })
+  const source = { ...note, folder: '课/第一章', content: marked }
+  const part = promote(source, gloss)
+  const { content, entry } = extractEntry(source, part, part.title, false)
+  expect(content).toBe(marked)
+  expect(entry).toBe(gloss.badge.body)
+  const meta = loadLibrary()
+  const folder = resolveDictionaryFolder(source.folder, meta)
+  const term = { ...note, id: 'b', title: part.title, folder, content: entry }
+  expect(folder).toBe('词典/课')
+  const pane = resolveSplit(next, source.id, 1200)
+  expect(pane).toMatchObject({ mode: 'note', id: term.id, edit: true })
+  expect(dictionaryReview(next, term, [source, term], meta)?.links).toMatchObject([
+    { note: { id: source.id }, badgeIndex: 0 },
+  ])
 })
 it('rejects removed, stale and answer anchors', () => {
   expect(() => locateGloss('', gloss)).toThrow()

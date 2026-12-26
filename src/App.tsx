@@ -1399,7 +1399,7 @@ export function App() {
       const original = currentSource(part.id)
       const { content, entry } = extractEntry(original, part, title, keep)
       const now = new Date().toISOString()
-      const source: Note = {
+      const source: Note | undefined = part.gloss ? undefined : {
         ...original,
         content,
         isSeed: false,
@@ -1425,12 +1425,12 @@ export function App() {
         lastSyncedAt: null,
         syncStatus: 'pending',
       }
-      // A single optimistic IndexedDB transaction commits both documents or neither.
-      await putNotes([created, source], [original])
+      // Validate the original even when promotion only writes the new entry.
+      await putNotes(source ? [created, source] : [created], [original])
       if (userId !== userIdRef.current) return
       notesRef.current = sortNotes([
         created,
-        ...notesRef.current.map((n) => (n.id === source.id ? source : n)),
+        ...notesRef.current.map((n) => (source && n.id === source.id ? source : n)),
       ])
       setNotes(notesRef.current)
       extract(undefined)
