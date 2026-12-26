@@ -19,7 +19,19 @@ export function Backlinks({
   const links = useMemo(() => backlinks(notes, note), [notes, note])
   if (!links.length) return null
   return (
-    <details className="backlinks">
+    <details className="backlinks" onToggle={event => {
+      const details = event.currentTarget
+      if (!details.open) return
+      requestAnimationFrame(() => {
+        const root = details.closest<HTMLElement>('[data-note-scroll]')
+        if (!root || !details.open) return
+        const last = details.parentElement?.querySelector('.chapter-nav button:last-child') ?? details
+        const bottom = root.getBoundingClientRect().bottom
+        if (last.getBoundingClientRect().bottom > bottom - 152) {
+          root.scrollTo({ top: root.scrollHeight, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+        }
+      })
+    }}>
       <summary>
         <Link2 size={15} />被 {links.length} 篇笔记引用
         <ChevronDown size={14} />

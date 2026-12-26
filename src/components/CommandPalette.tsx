@@ -28,6 +28,10 @@ export function CommandPalette({
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
+  function choose(hit: SearchHit) {
+    dialog.current?.querySelector('input')?.blur()
+    select(hit)
+  }
   const hits = useMemo(() => searchNotes(notes, query), [notes, query])
   const selected = Math.min(index, hits.length - 1)
   const term = query.trim().replace(/^>\s*/, '')
@@ -66,7 +70,7 @@ export function CommandPalette({
         }
         if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
           e.preventDefault()
-          select(hits[selected])
+          choose(hits[selected])
         }
       }}
     >
@@ -99,7 +103,7 @@ export function CommandPalette({
                 id={'hit-' + i}
                 role="option"
                 aria-selected={selected === i}
-                onClick={() => select(hit)}
+                onClick={() => choose(hit)}
               >
                 <Icon size={16} />
                 <span>

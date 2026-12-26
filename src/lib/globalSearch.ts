@@ -47,6 +47,7 @@ export interface SearchHit {
   id?: string
   command?: Command
   badgeIndex?: number
+  bodyTerm?: string
 }
 function snippet(text: string, at: number) {
   return (
@@ -115,7 +116,7 @@ export function searchNotes(notes: Note[], input: string): SearchHit[] {
     })
     if (matchAt(row.title + ' ' + row.detail, q) >= 0) titles.push({ ...row, group: '笔记与目录' })
     const at = matchAt(doc.text, q)
-    if (at >= 0) body.push({ ...row, detail: snippet(doc.text, at), group: '正文命中' })
+    if (at >= 0) body.push({ ...row, bodyTerm: q, detail: snippet(doc.text, at), group: '正文命中' })
   }
   return [...dictionary, ...titles, ...body, ...actions]
 }

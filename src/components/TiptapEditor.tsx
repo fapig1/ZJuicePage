@@ -1,3 +1,4 @@
+import { matchAt } from '../lib/globalSearch'
 import { WikiSuggest } from './WikiTools'
 import { ScrollTools } from './ScrollTools'
 import { BlockTools, jumpEnd } from './BlockTools'
@@ -420,6 +421,21 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         replaceFigure(e, a, b)
         if (!flush()) throw new UnsafeMarkdownError('Upload conflict')
       },
+      searchTarget: (index, term) => {
+        let pos = -1
+        if (index !== undefined) pos = indexDocument(e, note.id).badges[index]?.from ?? -1
+        else if (term) e.state.doc.descendants((node, offset) => {
+          if (pos >= 0) return false
+          if (node.isTextblock && matchAt(node.textContent, term) >= 0) pos = offset
+        })
+        if (pos < 0) return null
+        reveal(e.view, pos)
+        const target = index === undefined ? e.view.nodeDOM(pos) :
+          Array.from(e.view.dom.querySelectorAll<HTMLElement>('[data-badge-from]')).find(
+            el => e.view.posAtDOM(el, 0) === pos,
+          ) ?? e.view.nodeDOM(pos)
+        return target instanceof HTMLElement ? target : target?.parentElement ?? null
+      },
       jump: (pos) => {
         if (pos > e.state.doc.content.size) return
         reveal(e.view, pos)
@@ -470,7 +486,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         'folio-scroll flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 ' +
         (readOnly ? 'folio-reading' : '')
       }
-      ref={root}
+      data-note-scroll="" ref={root}
       onClick={(ev) => {
         if (readOnly || !editor || editor.isDestroyed) return
         const last = editor.view.dom.lastElementChild

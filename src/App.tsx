@@ -1,3 +1,5 @@
+import { settleSearch } from './lib/searchScroll'
+import { matchAt } from './lib/globalSearch'
 import { CommandPalette } from './components/CommandPalette'
 import { Backlinks } from './components/WikiTools'
 import { titleKey, visibleText } from './lib/wikilinks'
@@ -1204,26 +1206,28 @@ export function App() {
     }
   }
 
-  // Markdown offsets and ProseMirror positions are different. Resolve after mounting.
+  const searchLine = useRef<((line: number) => HTMLElement | null) | null>(null)
   useEffect(() => {
-    if (!activeNote || locationHit?.id !== activeNote.id || locationHit.badgeIndex === undefined) return
-    const index = locationHit.badgeIndex
-    const frame = requestAnimationFrame(() => {
-      if (bridge.current?.id === activeNote.id) {
-        const match = currentIndex?.badges[index]
-        if (!match) return
-        bridge.current.jump(match.from)
-      } else {
-        if (!document.querySelector('.compat-trigger')) return
-        const match = collectBadges(activeNote.content)[index]
-        const jump = viewMode === 'preview' ? previewBadgeJump.current : editorBadgeJump.current
-        if (!match || !jump) return
-        jump(match)
+    if (!activeNote || locationHit?.id !== activeNote.id) return
+    const { badgeIndex, bodyTerm } = locationHit
+    if (badgeIndex === undefined && !bodyTerm) return
+    const source = activeNote.content
+    const badge = badgeIndex === undefined ? undefined : collectBadges(source)[badgeIndex]
+    return settleSearch(() => {
+      if (bridge.current?.id === activeNote.id)
+        return bridge.current.searchTarget?.(badgeIndex, bodyTerm) ?? null
+      if (!document.querySelector('.compat-trigger')) return null
+      if (viewMode === 'preview') {
+        const article = document.querySelector('[data-note-scroll] article')
+        if (badge) return article?.querySelector<HTMLElement>('[data-badge-from="' + badge.from + '"]') ?? null
+        return Array.from(article?.querySelectorAll<HTMLElement>('p,li,td,h1,h2,h3,pre') ?? [])
+          .find(el => matchAt(el.textContent ?? '', bodyTerm!) >= 0) ?? null
       }
-      setLocationHit(undefined)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [activeNote, currentIndex, locationHit, viewMode])
+      const line = badge ? source.slice(0, badge.from).split('\n').length :
+        source.split('\n').findIndex(text => matchAt(visibleText(text), bodyTerm!) >= 0) + 1
+      return line ? searchLine.current?.(line) ?? null : null
+    }, () => setLocationHit(undefined))
+  }, [activeNote, locationHit, viewMode])
 
   const chapterNav = activeNote && (
     <div key={activeNote.id} className="note-end">
@@ -2090,7 +2094,7 @@ export function App() {
                     updatedAt:new Date().toISOString(),localRevision:prev.localRevision+1,syncStatus:'pending'}))
                 }}>
                 <div hidden={viewMode !== 'live'} className="w-full h-full min-w-0 min-h-0">
-                  <MarkdownEditor chapterNav={chapterNav}
+                  <MarkdownEditor searchLine={searchLine} chapterNav={chapterNav}
                     answers={answers} registerBadgeJump={registerEditorBadge}
                     noteId={activeNote.id}
                     title={activeNote.title}

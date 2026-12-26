@@ -187,7 +187,7 @@ export function MarkdownPreview({
 
   return (
     <div
-      ref={containerRef}
+      data-note-scroll="" ref={containerRef}
       className="h-full overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 bg-[var(--bg-app)]"
     >
       <ScrollTools root={containerRef} reading jump={() => {}} />

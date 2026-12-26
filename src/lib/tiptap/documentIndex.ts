@@ -14,6 +14,7 @@ export interface DocumentIndex {
 export interface EditorBridge {
   id: string
   flush: () => boolean
+  searchTarget?: (badgeIndex?: number, term?: string) => HTMLElement | null
   jump: (pos: number) => void
   replace: (from: string, to: string) => void
   dirty: () => boolean

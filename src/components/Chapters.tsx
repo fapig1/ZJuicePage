@@ -1,3 +1,4 @@
+import { trackViewport } from '../lib/overlayPosition'
 import { countWords } from '../lib/markdown'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Note } from '../types/note'
@@ -49,6 +50,7 @@ export function SplitDialog({
     const el = dialog.current
     if (el?.showModal) el.showModal()
     else el?.setAttribute('open', '')
+    if (el) return trackViewport(el)
   }, [])
   const [path, setPath] = useState(
     [normalizePath(note.folder), note.title.trim().replaceAll('/', '／') || '章节合集']

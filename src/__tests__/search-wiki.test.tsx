@@ -1,3 +1,5 @@
+import { settleSearch } from '../lib/searchScroll'
+import { SplitDialog } from '../components/Chapters'
 import { act, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -250,4 +252,63 @@ it('redacts quoted delimiters before matching or clipping text', () => {
   expect(searchNotes([privateNote], 'SECRET')).toEqual([])
   expect(backlinks([privateNote], note('私密'))).toEqual([])
   expect(backlinks([privateNote], target)[0].context).not.toContain('SECRET')
+})
+
+it('blurs the IME input before handing off a body result', () => {
+  const select = vi.fn(() => document.activeElement?.tagName)
+  const host = mount(<CommandPalette notes={notes} select={select} close={vi.fn()} />)
+  const input = host.querySelector('input')!
+  input.focus()
+  key(input, 'Enter')
+  expect(select.mock.results[0].value).not.toBe('INPUT')
+  expect(searchNotes(notes, '运行策略').find(h => h.group === '正文命中')?.bodyTerm).toBe('运行策略')
+})
+
+it('rechecks late layout changes and stops on user input', () => {
+  vi.useFakeTimers()
+  try {
+    const host = mount(<div data-note-scroll=""><span>目标</span></div>)
+    const root = host.firstElementChild as HTMLElement
+    const target = host.querySelector('span')!
+    root.getBoundingClientRect = () => new DOMRect(0, 0, 360, 600)
+    let y = 2600
+    target.getBoundingClientRect = () => new DOMRect(0, y - root.scrollTop, 50, 20)
+    Object.defineProperty(target, 'getClientRects', { value: () => [target.getBoundingClientRect()] })
+    const done = vi.fn()
+    settleSearch(() => target, done)
+    vi.advanceTimersByTime(230)
+    expect(root.scrollTop).toBe(2408)
+    y += 300
+    vi.advanceTimersByTime(900)
+    expect(root.scrollTop).toBe(2708)
+    expect(done).toHaveBeenCalledOnce()
+    settleSearch(() => target, done)
+    window.dispatchEvent(new Event('touchstart'))
+    root.scrollTop = 0
+    vi.advanceTimersByTime(900)
+    expect(root.scrollTop).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('tracks a 352px split viewport and its offset', () => {
+  const vv = Object.assign(new EventTarget(), { height: 706, width: 360, offsetTop: 0 })
+  vi.stubGlobal('visualViewport', vv)
+  const host = mount(<SplitDialog note={note('讲义','# 一\n# 二')} folders={[]} close={vi.fn()} save={vi.fn()} />)
+  vv.height = 352
+  vv.offsetTop = 5
+  vv.dispatchEvent(new Event('resize'))
+  const dialog = host.querySelector('dialog')!
+  expect(dialog.style.getPropertyValue('--app-height')).toBe('352px')
+  expect(dialog.style.getPropertyValue('--view-top')).toBe('5px')
+  expect(dialog.hasAttribute('data-short-view')).toBe(true)
+})
+
+it('follows expansion when backlinks push the chapter into floating controls', async () => {
+  const host = mount(<div data-note-scroll=""><Backlinks notes={notes} note={target} open={vi.fn()} /><nav className="chapter-nav"><button /></nav></div>)
+  const root = host.firstElementChild as HTMLElement
+  root.scrollTo = vi.fn()
+  root.getBoundingClientRect = () => new DOMRect(0, 48, 360, 630)
+  host.querySelector('nav button')!.getBoundingClientRect = () => new DOMRect(181, 610, 157, 67)
+  host.querySelector('summary')!.click()
+  await vi.waitFor(() => expect(root.scrollTo).toHaveBeenCalledWith({top: root.scrollHeight, behavior: 'smooth'}))
 })
