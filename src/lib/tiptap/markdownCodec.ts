@@ -211,6 +211,7 @@ function readBlock(tokens: Token[], i: number, consume?: (raw: string) => void) 
 function block(t: Token): J {
   switch (t.type) {
     case 'html':
+      if (/^<br\s*\/?>$/i.test(t.raw.trim())) return paragraph([{ type: 'hardBreak' }])
       if (t.raw.trim() === '<!--foliotip-empty:v1-->') return paragraph()
       return unsafe('Unrecognized HTML')
     case 'heading':
@@ -285,7 +286,10 @@ function block(t: Token): J {
       if (image?.type === 'image' && t.tokens?.length === 1) {
         return { type: 'figureImage', attrs: imageAttrs(image as Tokens.Image) }
       }
-      return paragraph(inline(t.tokens ?? []))
+      const children = inline(t.tokens ?? [])
+      if (children[0]?.text && t.raw.startsWith('&#9;'))
+        children[0].text = children[0].text.replace(/^&#9;/, '\t')
+      return paragraph(children)
     }
     default:
       return unsafe('Unsupported block ' + t.type)
@@ -404,7 +408,7 @@ function badgeOf(attrs: Record<string, unknown>, mode: Badge['mode']): Badge {
   return { id: id || undefined, shape, mode, body } as Badge
 }
 
-function writeInline(nodes: J[]): string {
+function writeInline(nodes: J[], heading = false): string {
   let text = ''
   for (let i = 0; i < nodes.length;) {
     const n = nodes[i]
@@ -440,7 +444,7 @@ function writeInline(nodes: J[]): string {
         text += fence + pad + raw + pad + fence
         continue
       }
-      const inner = writeInline(group)
+      const inner = writeInline(group, heading)
       if (gloss || color) {
         if (!gloss && !a.explicitColor && a.color === 'yellow') text += '==' + inner + '=='
         else
@@ -472,7 +476,14 @@ function writeInline(nodes: J[]): string {
         text += escapeText(n.text!)
         break
       case 'hardBreak':
-        text += '  \n'
+        text +=
+          heading ||
+          !i ||
+          i === nodes.length - 1 ||
+          nodes[i - 1].type === 'hardBreak' ||
+          nodes[i + 1].type === 'hardBreak'
+            ? '<br>'
+            : '  \n'
         break
       case 'inlineImage':
         text += writeFigure({ ...a, width: 'full', align: 'center' })
@@ -517,9 +528,12 @@ function writeBlock(n: J): string {
   const a = n.attrs ?? {}
   switch (n.type) {
     case 'paragraph':
-      return writeInline(children) || '<!--foliotip-empty:v1-->'
+      // A raw initial tab would turn the paragraph into an indented code block.
+      return writeInline(children).replace(/^\t/, '&#9;') || '<!--foliotip-empty:v1-->'
     case 'heading':
-      return '#'.repeat(a.level) + ' ' + writeInline(children)
+      return (
+        '#'.repeat(a.level) + ' ' + writeInline(children, true).replace(/(^|\s)(#+)$/, '$1\\$2')
+      )
     case 'horizontalRule':
       return '---'
     case 'blockquote':
@@ -631,6 +645,56 @@ function mergeAdjacentLists(items: J[]): J[] {
   return merged
 }
 
+// Normalize only the whitespace that Markdown cannot represent in its original context.
+function normalizeWhitespace(node: J): J {
+  if (node.text) return { ...node, text: node.text.replace(/\r\n?/g, '\n') }
+  if (!node.content) return node
+  let content = node.content.map(normalizeWhitespace)
+  if (node.type === 'heading') {
+    for (const item of content) if (item.text) item.text = item.text.replace(/[\u2028\u2029]/g, ' ')
+    for (const side of ['start', 'end']) {
+      while (content.length) {
+        const edge = side === 'start' ? content[0] : content.at(-1)!
+        if (!edge.text) break
+        edge.text = side === 'start' ? edge.text.trimStart() : edge.text.trimEnd()
+        if (edge.text) break
+        if (side === 'start') content.shift()
+        else content.pop()
+      }
+    }
+  }
+  if (node.type === 'paragraph' && content.every((n) => n.text && /^[ \t]+$/.test(n.text)))
+    return paragraph()
+  // Inspect both ends of each continuous mark, including runs split by other marks.
+  for (const type of ['bold', 'italic', 'strike']) {
+    for (const reverse of [false, true]) {
+      if (reverse) content.reverse()
+      let inside = false
+      content = content.flatMap((item) => {
+        const marked = !!item.marks?.some((m) => m.type === type)
+        const edge = marked && !inside && item.text
+        inside = marked
+        if (!edge) return [item]
+        const text = reverse ? edge.trimEnd() : edge.trimStart()
+        if (text === edge) return [item]
+        const space = reverse ? edge.slice(text.length) : edge.slice(0, edge.length - text.length)
+        inside = !!text
+        const outside = { ...item, text: space, marks: item.marks?.filter((m) => m.type !== type) }
+        return text ? [outside, { ...item, text }] : [outside]
+      })
+      if (reverse) content.reverse()
+    }
+  }
+  const joined: J[] = []
+  for (const item of content) {
+    const last = joined.at(-1)
+    if (last?.text && item.text && fingerprint(last.marks ?? []) === fingerprint(item.marks ?? []))
+      last.text += item.text
+    else joined.push(item)
+  }
+  return { ...node, content: joined }
+}
+
 // Never persist a candidate until its parsed ProseMirror document is equivalent.
 export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): string {
   const source: Snapshot | undefined = doc.attrs?.source
@@ -650,7 +714,9 @@ export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): stri
   )
     return source.markdown
   if (source?.fallback) unsafe(source.fallback)
-  const nodes = mergeAdjacentLists(rawNodes)
+  const nodes = canonical({
+    content: mergeAdjacentLists(rawNodes).map(normalizeWhitespace),
+  }).content!
   const keys = nodes.map(fingerprint)
   const original = source?.markdown ?? ''
   const eol = original.includes('\r\n') ? '\r\n' : '\n'
@@ -672,7 +738,7 @@ export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): stri
           ? original.slice(parts[index - 1].to, p.from)
           : eol + eol
     result +=
-      p && keys[i] === p.fingerprint
+      p && p.to > p.from && keys[i] === p.fingerprint
         ? original.slice(p.from, p.to)
         : writeBlock(nodes[i]).replaceAll('\n', eol)
   }

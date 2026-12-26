@@ -1175,8 +1175,7 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
 .badge-body.markdown-prose li { margin-block: .15em; }
 .badge-body.markdown-prose blockquote { padding: .1em .65em; }
 .badge-body.markdown-prose pre { padding: .6em; font-size: .9em; }
-.badge-body :is(pre, .ink-math-block, .ink-math-inline) { max-width: 100%; overflow-x: auto; }
-.badge-body .ink-math-inline { display: inline-block; vertical-align: middle; }
+.badge-body :is(pre, .ink-math-block) { max-width: 100%; overflow-x: auto; }
 .badge-body.markdown-prose > :first-child { margin-top: 0; }
 .badge-body.markdown-prose > :last-child { margin-bottom: 0; }
 .dictionary > span:first-child strong { background: var(--accent-soft); padding: 0 4px; border-radius: 4px; color: var(--accent); }

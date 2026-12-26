@@ -1,3 +1,4 @@
+import { sanitizeHTML, sanitizeText } from '../lib/tiptap/pasteSanitize'
 import { matchAt } from '../lib/globalSearch'
 import { WikiSuggest } from './WikiTools'
 import { alignHeading } from '../lib/alignHeading'
@@ -270,6 +271,9 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         readonlyGuard,
       ],
       editorProps: {
+        transformPastedHTML: sanitizeHTML,
+        transformPastedText: (text, _, view) =>
+          sanitizeText(text, !!view.state.selection.$from.parent.type.spec.code),
         attributes: () => ({
           tabindex: latest.current.readOnly ? '-1' : '0',
           class: 'markdown-prose font-writing',
@@ -306,10 +310,10 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
             files.forEach((file) => insert.current(file))
             return true
           }
-          const plain = data?.getData('text/plain')
+          const plain = sanitizeText(data?.getData('text/plain') ?? '')
           if (!plain || e.isActive('codeBlock')) return false
           function pasteText(text: string) {
-            const lines = text.replace(/\r\n?/g, '\n').split('\n')
+            const lines = text.split('\n')
             if (lines.length === 1) {
               view.dispatch(view.state.tr.insertText(text))
               return true

@@ -990,3 +990,41 @@ it('preserves decoded inline and block ratios across eviction', async () => {
     expect(node.querySelector<HTMLElement>('.folio-frame')!.style.aspectRatio).toBe('9000 / 6000')
   }
 })
+
+it.each(['MsoNormal', 'MsoPowerPoint', 'wps-text'])(
+  'saves %s HTML after paste, bold and heading',
+  async (cls) => {
+    await mount('')
+    const e = node().editor
+    act(() => {
+      e.view.pasteHTML(
+        '<p class="' +
+          cls +
+          '">&nbsp;\ufeffPeterson’s\vSolution\u2003\u3000\u2028\r</p><p><strong>text&nbsp;</strong></p><p><span style="font-weight:700">text&nbsp;</span></p><p><br></p><p> </p>',
+        new Event('paste') as ClipboardEvent,
+      )
+      expect(bridge.current!.flush()).toBe(true)
+      expect(node().querySelectorAll('strong')).toHaveLength(2)
+      e.commands.setTextSelection({ from: 1, to: e.state.doc.firstChild!.nodeSize - 1 })
+      e.commands.setBold()
+      expect(bridge.current!.flush()).toBe(true)
+      e.commands.setHeading({ level: 3 })
+      expect(bridge.current!.flush()).toBe(true)
+      expect(saved.mock.lastCall?.[0]).toContain('### **Peterson’s Solution**')
+    })
+  },
+)
+it.each([true, false])('trims slash heading with prefix %s', async (prefix) => {
+  await mount('Peterson’s Solution')
+  const e = node().editor
+  await act(async () => {
+    e.view.focus()
+    if (prefix) {
+      e.commands.insertContentAt(1, '/h3 ')
+      e.commands.setTextSelection(4)
+    } else e.commands.insertContentAt(e.state.doc.content.size - 1, ' /h3')
+    await new Promise((r) => setTimeout(r, 50))
+  })
+  click('.ink-blocks button')
+  expect(node().querySelector('h3')?.textContent).toBe('Peterson’s Solution')
+})
