@@ -521,6 +521,70 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       expect(container.querySelector('input[placeholder="无标题笔记"]')).not.toBeNull()
     })
 
+    it('restores the sidebar preference and navigates between library, breadcrumbs and canvas', async () => {
+      const { stores, createHandle } = createMemoryStore()
+      const seed = makeNote({ id: 'course', folder: '课程/实验', title: '实验记录' })
+      stores.notes.set(seed.id, seed)
+      stores.meta.set('seeded', { key: 'seeded', value: 'true' })
+      mockOpenDB.mockImplementation(async () => createHandle())
+      container = document.createElement('div')
+      document.body.appendChild(container)
+      root = createRoot(container)
+      await act(async () => { root?.render(createElement(App)) })
+      await act(async () => { await import('../components/TiptapEditor') })
+      const click = async (selector: string) => {
+        await act(async () => { container!.querySelector<HTMLButtonElement>(selector)!.click() })
+      }
+      expect(container.querySelector('.note-tabs')).toBeTruthy()
+      expect(container.querySelector('.outline-float')).toBeNull()
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '\\', ctrlKey: true }))
+      })
+      expect(localStorage.getItem('inkflow_left_pinned')).toBe('true')
+      await click('.lib-home')
+      expect(container.querySelector('.library')).toBeTruthy()
+      await click('.lib-card')
+      await click('.lib-crumbs button:last-child')
+      expect(container.querySelector('.lib-row[aria-current=true]')?.textContent).toContain('实验')
+      await click('.lib-card')
+      await click('.note-tabs .current button:last-child')
+      expect(container.querySelector('.library')).toBeTruthy()
+      expect(JSON.parse(localStorage.getItem('inkflow_open_tabs_v1')!).ids).toEqual([])
+    })
+
+    it('extracts a chapter atomically and opens its editable reference', async () => {
+      const { stores, createHandle } = createMemoryStore()
+      const seed = makeNote({ id: 'course', folder: '课', content: '## 术语\n\n定义\n\n## 例题\n\n练习' })
+      stores.notes.set(seed.id, seed)
+      stores.meta.set('seeded', { key: 'seeded', value: 'true' })
+      mockOpenDB.mockImplementation(async () => createHandle())
+      container = document.createElement('div')
+      document.body.appendChild(container)
+      root = createRoot(container)
+      const original = HTMLDialogElement.prototype.showModal
+      HTMLDialogElement.prototype.showModal = vi.fn()
+      try {
+        await act(async () => { root?.render(createElement(App)) })
+        await act(async () => { await import('../components/TiptapEditor') })
+        const click = async (selector: string) => {
+          await act(async () => { container!.querySelector<HTMLButtonElement>(selector)!.click() })
+        }
+        await act(async () => {
+          container!.querySelector('.tiptap h2')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+        })
+        await click('.split-grip > button')
+        await click('.split-menu button:last-child')
+        await click('.split-confirm')
+        const entry = Array.from(stores.notes.values()).find(n => (n as Note).id !== seed.id)
+        expect(entry).toMatchObject({ title: '术语', content: '## 术语\n\n定义', folder: '课' })
+        expect(stores.notes.get(seed.id)).toMatchObject({ content: '[[术语]]\n\n## 例题\n\n练习' })
+        expect(container.querySelector('.split-pane .tiptap[contenteditable=true]')).toBeTruthy()
+        expect(container.querySelector('.main-document .wiki-chip')).toBeTruthy()
+      } finally {
+        HTMLDialogElement.prototype.showModal = original
+      }
+    })
+
     it('keeps unsaved edits in recovery drafts and stops "正在保存…" when local writes persistently fail', async () => {
       const { stores, createHandle } = createMemoryStore()
       const seed = makeNote({ id: 'n-keep', title: '旧标题', content: '旧正文' })

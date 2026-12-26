@@ -1,3 +1,9 @@
+import { SplitActions, DropEdge, WikiAction } from './components/SplitActions'
+import { ChooseReference, ExtractDialog, SplitPane } from './components/SplitPane'
+import { blockSlice, editGloss, promote, extractEntry, resolveSplit, swap, type Extract, type Split } from './lib/split'
+import { Library } from './components/Library'
+import { NoteTabs } from './components/NoteTabs'
+import { archived, loadLibrary, metaKey, moveFolderPath, openTabs, persist, recent, restoreTabs, tabsKey } from './lib/libraryMeta'
 import { settleSearch } from './lib/searchScroll'
 import { matchAt } from './lib/globalSearch'
 import { CommandPalette } from './components/CommandPalette'
@@ -12,7 +18,7 @@ import {importTitle} from './lib/callouts'
 import { normalizeViewMode, toggleViewMode } from './types/note'
 import { collectBadges, type BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { AlertTriangle, FilePlus2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CloudSyncModal } from './components/CloudSyncModal'
 import type { EditorBridge, DocumentIndex } from './lib/tiptap/documentIndex'
@@ -189,14 +195,32 @@ export function App() {
   const [scratchpadOpen, setScratchpadOpen] = useState(false)
 
   const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+    window.innerWidth >= 768 && localStorage.getItem('inkflow_left_pinned') === 'true',
   )
+  const [focusMode, setFocusMode] = useState(false)
+  // undefined opens the canvas, null the library root, and a string a folder (empty = ungrouped).
+  const [library, setLibrary] = useState<string | null | undefined>(undefined)
+  const [meta, setLibraryMeta] = useState(loadLibrary)
+  const [tabs, setTabs] = useState<string[]>([])
+  useEffect(() => {
+    if (window.innerWidth >= 768 && !focusMode) persist('inkflow_left_pinned', sidebarOpen)
+  }, [sidebarOpen, focusMode])
+  useEffect(() => {
+    persist(metaKey, meta)
+  }, [meta])
+  useEffect(() => {
+    if (loading) return
+    const ids = openTabs(tabs, notes, activeNoteId)
+    if (ids.length !== tabs.length || ids.some((id, i) => tabs[i] !== id)) setTabs(ids)
+  }, [tabs, notes, activeNoteId, loading])
+  useEffect(() => {
+    if (!loading) persist(tabsKey, { ids: tabs, active: activeNoteId })
+  }, [tabs, activeNoteId, loading])
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const raw = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
     return Number.isFinite(raw) && raw > 0 ? clampNumber(raw, 220, 420) : 276
   })
   const [outlineOpen, setOutlineOpen] = useState(false)
-  const [focusMode, setFocusMode] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     return normalizeViewMode(localStorage.getItem(VIEW_MODE_KEY))
   })
@@ -258,10 +282,16 @@ export function App() {
   const activeNoteIdRef = useRef<string | null>(null)
   activeNoteIdRef.current = activeNoteId
 
+  const glossDirty = useRef(false)
+  const rightBridge = useRef<EditorBridge|null>(null)
+  const [pane, setPane] = useState<Split>()
+  const [choosing, choose] = useState(false)
+  const [part, extract] = useState<Extract>()
   const bridge = useRef<EditorBridge|null>(null)
   const [docIndex,setDocIndex] = useState<DocumentIndex>()
   const currentIndex=docIndex?.id===activeNoteId?docIndex:undefined
-  const [pendingEditor,setPendingEditor]=useState(false)
+  const [pendingRight, setPendingRight] = useState(false)
+  const [pendingEditor, setPendingEditor] = useState(false)
   useEffect(()=>setPendingEditor(false),[activeNoteId])
   const dirtyNotesRef = useRef<Map<string, Note>>(new Map())
   const saveTimersRef = useRef<Map<string, number>>(new Map())
@@ -271,7 +301,13 @@ export function App() {
   const channelRef = useRef<BroadcastChannel | null>(null)
   const userIdRef = useRef<string | null>(null)
   userIdRef.current = userId
-  useEffect(() => setSplitSource(null), [userId])
+  useEffect(() => {
+    setSplitSource(null)
+    setPane(undefined)
+    setPendingRight(false)
+    extract(undefined)
+    choose(false)
+  }, [userId])
   const accountConflictRef = useRef<AccountSwitchConflict | null>(null)
   accountConflictRef.current = accountConflict
   const lastWakeSyncAtRef = useRef<number>(0)
@@ -349,7 +385,7 @@ export function App() {
       const msg = event.data
       if (!msg) return
       if (msg.type === 'notes-updated') {
-        if (bridge.current?.dirty() || (msg.noteId && dirtyNotesRef.current.has(msg.noteId))) {
+        if (rightBridge.current?.dirty() || bridge.current?.dirty() || (msg.noteId && dirtyNotesRef.current.has(msg.noteId))) {
           return
         }
         void getAllNotes()
@@ -452,6 +488,7 @@ export function App() {
   )
 
   const flushAllDirtyNotes = useCallback(async () => {
+    if (rightBridge.current && !rightBridge.current.flush()) throw new Error('无法安全写回对照草稿')
     if (bridge.current && !bridge.current.flush()) throw new Error('无法安全写回草稿')
     const ids = Array.from(dirtyNotesRef.current.keys())
     let firstError: unknown = null
@@ -482,8 +519,8 @@ export function App() {
     notesRef.current = all
     setNotes(all)
     setActiveNoteId((prev) => {
-      if (prev && all.some((n) => n.id === prev)) return prev
-      const firstActive = all.find((n) => !n.isDeleted) || all[0]
+      if (prev && all.some((n) => n.id === prev && !n.isDeleted)) return prev
+      const firstActive = recent(all, loadLibrary()) ?? all.find(n => !n.isDeleted)
       return firstActive ? firstActive.id : null
     })
   }, [])
@@ -502,6 +539,7 @@ export function App() {
           supabase: client,
           userId,
           onNoteContentReplaced: (noteId, fromUrl, toUrl) => {
+            if (rightBridge.current?.id === noteId && activeNoteIdRef.current !== noteId) rightBridge.current.replace(fromUrl,toUrl)
             if (activeNoteIdRef.current === noteId) {
               if(bridge.current)bridge.current.replace(fromUrl,toUrl)
               else editorReplaceCursorRef.current?.(fromUrl, toUrl)
@@ -648,8 +686,9 @@ export function App() {
         if (!mounted) return
 
         setNotes(initial)
-        const firstActive = initial.find((n) => !n.isDeleted) || initial[0]
-        setActiveNoteId(firstActive ? firstActive.id : null)
+        const restored = restoreTabs(initial, loadLibrary())
+        setTabs(restored.ids)
+        setActiveNoteId(restored.active)
 
         const lastSynced = await getMeta('lastSyncedAt')
         if (mounted && lastSynced) setLastSyncedAt(lastSynced)
@@ -764,6 +803,7 @@ export function App() {
         triggerWakeSync()
       } else if (document.visibilityState === 'hidden') {
         bridge.current?.flush()
+        rightBridge.current?.flush()
         const dirtyList = Array.from(dirtyNotesRef.current.values())
         if (dirtyList.length > 0) {
           saveRecoveryDrafts(dirtyList)
@@ -773,6 +813,7 @@ export function App() {
     }
     const handlePageHide = () => {
       bridge.current?.flush()
+      rightBridge.current?.flush()
       const dirtyList = Array.from(dirtyNotesRef.current.values())
       if (dirtyList.length > 0) {
         saveRecoveryDrafts(dirtyList)
@@ -874,6 +915,7 @@ export function App() {
 
   const handleSelectNote = useCallback(
     (nextId: string) => {
+      if (rightBridge.current?.id === nextId && !rightBridge.current.flush()) return
       if (activeNoteIdRef.current && activeNoteIdRef.current !== nextId) {
         if (bridge.current && !bridge.current.flush()) return
         void flushDirtyNoteNow(activeNoteIdRef.current).catch(() => {})
@@ -933,11 +975,12 @@ export function App() {
         setSearchQuery('')
         if (window.innerWidth < 768) setSidebarOpen(false)
       }
+      setLibrary(undefined)
       setActiveNoteId(imported[0].id)
       if (viewMode === 'preview') setViewMode('live')
       scheduleCloudPush()
     } catch (err) {
-      if(imported.length){setActiveNoteId(imported[0].id);scheduleCloudPush()}
+      if(imported.length){setLibrary(undefined);setActiveNoteId(imported[0].id);scheduleCloudPush()}
       const msg = formatLocalDbErrorMessage(err, '新建笔记')
       setLocalSaveError(msg)
       pushToast(msg, 'error')
@@ -984,6 +1027,7 @@ export function App() {
       notesRef.current = sortNotes([newNote, ...notesRef.current])
       setNotes((prev) => sortNotes([newNote, ...prev]))
       if (filter === 'trash') setFilter('all')
+      setLibrary(undefined)
       setActiveNoteId(newNote.id)
       if (viewMode === 'preview') setViewMode('live')
       scheduleCloudPush()
@@ -1098,11 +1142,65 @@ export function App() {
         }),
       )
       setNotes((prev) => sortNotes(prev.map((n) => byId.get(n.id) ?? n)))
+      setLibraryMeta(prev => moveFolderPath(prev, from, dest || null))
       setCustomFolders((prev) => Array.from(new Set(prev.map(rewrite).filter(Boolean))))
       setSelectedFolder((prev) => (prev && containsPath(from, prev) ? rewrite(prev) || null : prev))
       notifyOtherTabs()
       scheduleCloudPush()
       pushToast(dest ? '已重命名目录' : '已删除目录，笔记已移至未分组', 'success')
+    })
+  }
+
+  function showLibrary(path: string | null = null) {
+    if (bridge.current && !bridge.current.flush()) return
+    setOutlineOpen(false)
+    if (window.innerWidth < 768) setSidebarOpen(false)
+    if (!closeSplit()) return
+    setLibrary(path)
+    void flushAllDirtyNotes().catch(() => {})
+  }
+
+  function closeTab(id: string) {
+    const rest = tabs.filter((t) => t !== id)
+    if (activeNoteId === id) {
+      if (bridge.current && !bridge.current.flush()) return
+      const next = rest[Math.min(tabs.indexOf(id), rest.length - 1)] ?? recent(notes, meta, id)?.id
+      if (next) handleSelectNote(next)
+      else {
+        showLibrary()
+        setActiveNoteId(null)
+      }
+    }
+    setTabs(rest)
+  }
+
+  function editLibrary(items: Note[], patch: (n: Note) => Partial<Note>, done?: () => void) {
+    void batch(async () => {
+      if (accountConflictRef.current) throw new Error()
+      const ids = new Set(items.map((n) => n.id))
+      const before = notesRef.current.filter((n) => ids.has(n.id))
+      const updated = before.map((n) => ({
+        ...n,
+        ...patch(n),
+        isSeed: false,
+        updatedAt: new Date().toISOString(),
+        localRevision: n.localRevision + 1,
+        syncStatus: 'pending' as const,
+      }))
+      await putNotes(updated, before)
+      if (userId !== userIdRef.current) return
+      const byId = new Map(updated.map((n) => [n.id, n]))
+      setNotes((prev) => sortNotes(prev.map((n) => byId.get(n.id) ?? n)))
+      if (activeNoteId && byId.get(activeNoteId)?.isDeleted)
+        setActiveNoteId(
+          recent(
+            notesRef.current.filter((n) => !ids.has(n.id)),
+            meta,
+          )?.id ?? null,
+        )
+      done?.()
+      notifyOtherTabs()
+      scheduleCloudPush()
     })
   }
 
@@ -1154,8 +1252,9 @@ export function App() {
       setSelectedTag(null)
       setSearchQuery('')
       changeView(true)
-      setSidebarOpen(window.innerWidth >= 768)
+      setSidebarOpen(window.innerWidth >= 768 && localStorage.getItem('inkflow_left_pinned') === 'true')
       scrollRatio.current = 0
+      setLibrary(undefined)
       setActiveNoteId(copies[0].title === '00 · 前言' ? copies[1].id : copies[0].id)
       notifyOtherTabs()
       scheduleCloudPush()
@@ -1163,9 +1262,10 @@ export function App() {
     })
   }
 
-  function exportFolder(path: string) {
+  function exportFolder(path: string, items?: Note[]) {
     void batch(async () => {
-      const node = buildTree(notesRef.current).index.get(path)
+      const node = items ? { ...buildTree(items.map(n => ({...n,isDeleted:false}))).root, name:path }
+        : buildTree(notesRef.current).index.get(path)
       if (!node?.count) return pushToast('目录中没有可导出的笔记', 'info')
       const { missingImages } = await exportAsMarkdown(
         directoryBook(node),
@@ -1193,15 +1293,162 @@ export function App() {
       setSelectedFolder(null)
       setSelectedTag(null)
       if (window.innerWidth < 768) setSidebarOpen(false)
+      setLibrary(undefined)
       setActiveNoteId(id)
       setLocationHit(hit)
     })
   }
 
-  function followWiki(target: string) {
-    const found = notesRef.current.find(n => !n.isDeleted && titleKey(n.title) === titleKey(target))
-    if (found) navigate(found.id)
-    else if (confirm('尚无《' + target + '》，新建并打开这篇笔记？')) {
+  const reference = pane && notes.find((n) => n.id === pane.id && !n.isDeleted)
+  function closeSplit() {
+    if (glossDirty.current && !confirm('放弃未保存的批注修改？')) return false
+    if (rightBridge.current && !rightBridge.current.flush()) return false
+    setPane(undefined)
+    setPendingRight(false)
+    return true
+  }
+
+  function openReference(id: string, edit = false) {
+    if (!notesRef.current.some((n) => n.id === id && !n.isDeleted)) return
+    if (!closeSplit()) return
+    choose(false)
+    setOutlineOpen(false)
+    setLibrary(undefined)
+    const next = resolveSplit({ mode: 'note', id, edit }, activeNoteId, innerWidth)
+    if (next.mode === 'tab' || !activeNote || activeNote.isDeleted) {
+      handleSelectNote(id)
+      if (edit) setViewMode('live')
+      if (innerWidth < 768) {
+        setSidebarOpen(false)
+        pushToast('已在顶部标签打开', 'info')
+      }
+      return
+    }
+    setPane(next)
+  }
+
+  // Mount the read-only view immediately when both IDs coincide, even before effects run.
+  useEffect(() => {
+    if (!pane) return
+    if (!reference || !activeNote || activeNote.isDeleted) {
+      setPane(undefined)
+      setPendingRight(false)
+      return
+    }
+    if (pane.mode !== 'note') return
+    if (pane.edit && pane.id === activeNote.id) setPane({ ...pane, edit: false })
+    const resize = () => {
+      if (innerWidth < 768) openReference(pane.id, pane.edit)
+    }
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [pane, activeNote?.id, activeNote?.isDeleted, reference?.id])
+
+  function patchReference(id: string, change: Partial<Note>) {
+    updateNoteWithDebounce(id, (n) =>
+      n.isDeleted
+        ? n
+        : {
+            ...n,
+            ...change,
+            isSeed: false,
+            updatedAt: new Date().toISOString(),
+            localRevision: n.localRevision + 1,
+            syncStatus: 'pending',
+          },
+    )
+  }
+  function currentSource(id: string) {
+    if (bridge.current?.id === id && !bridge.current.flush()) throw Error('请先保存正文')
+    if (rightBridge.current?.id === id && !rightBridge.current.flush())
+      throw Error('请先保存对照笔记')
+    const n = notesRef.current.find((n) => n.id === id && !n.isDeleted)
+    if (!n) throw Error('原文已失效')
+    return n
+  }
+  function splitFailure(e: unknown) {
+    pushToast(e instanceof Error ? e.message : '未能安全写回，已保留原文', 'error')
+  }
+  function handleBlock(index: number, detach: boolean) {
+    if (!activeNote) return
+    try {
+      const n = currentSource(activeNote.id)
+      const block = blockSlice(n, index)
+      if (detach) {
+        if (glossDirty.current && !closeSplit()) return
+        extract(block)
+      } else if (closeSplit()) {
+        setOutlineOpen(false)
+        setPane({ mode: 'pin', id: n.id, index })
+      }
+    } catch (e) {
+      splitFailure(e)
+    }
+  }
+  async function saveEntry(title: string, folder: string, keep: boolean) {
+    if (!part || batchBusy.current) return
+    batchBusy.current = true
+    try {
+      await flushAllDirtyNotes()
+      if (userId !== userIdRef.current || accountConflictRef.current)
+        throw Error('请先解决账号冲突')
+      if (notesRef.current.some((n) => !n.isDeleted && titleKey(n.title) === titleKey(title)))
+        throw Error('已存在同名笔记，请换一个词条名')
+      const original = currentSource(part.id)
+      const { content, entry } = extractEntry(original, part, title, keep)
+      const now = new Date().toISOString()
+      const source: Note = {
+        ...original,
+        content,
+        isSeed: false,
+        updatedAt: now,
+        localRevision: original.localRevision + 1,
+        syncStatus: 'pending',
+      }
+      const created: Note = {
+        id: generateId(),
+        title,
+        folder,
+        content: entry,
+        tags: [],
+        createdAt: now,
+        updatedAt: now,
+        localRevision: 1,
+        isDeleted: false,
+        isSeed: false,
+        isPinned: false,
+        ownerId: userId,
+        serverVersion: null,
+        serverUpdatedAt: null,
+        lastSyncedAt: null,
+        syncStatus: 'pending',
+      }
+      // A single optimistic IndexedDB transaction commits both documents or neither.
+      await putNotes([created, source], [original])
+      if (userId !== userIdRef.current) return
+      notesRef.current = sortNotes([
+        created,
+        ...notesRef.current.map((n) => (n.id === source.id ? source : n)),
+      ])
+      setNotes(notesRef.current)
+      extract(undefined)
+      notifyOtherTabs()
+      scheduleCloudPush()
+      openReference(created.id, true)
+    } catch (e) {
+      splitFailure(e)
+      throw e
+    } finally {
+      batchBusy.current = false
+    }
+  }
+
+  function followWiki(target: string, right = false) {
+    const found = notesRef.current.find(
+      (n) => !n.isDeleted && titleKey(n.title) === titleKey(target),
+    )
+    if (found) return right ? openReference(found.id) : navigate(found.id)
+    if (confirm('尚无《' + target + '》，新建并打开这篇笔记？')) {
       void handleCreateNote(undefined, activeNote?.folder, target)
     }
   }
@@ -1216,9 +1463,9 @@ export function App() {
     return settleSearch(() => {
       if (bridge.current?.id === activeNote.id)
         return bridge.current.searchTarget?.(badgeIndex, bodyTerm) ?? null
-      if (!document.querySelector('.compat-trigger')) return null
+      if (!document.querySelector('.main-document .compat-trigger')) return null
       if (viewMode === 'preview') {
-        const article = document.querySelector('[data-note-scroll] article')
+        const article = document.querySelector('.main-document [data-note-scroll] article')
         if (badge) return article?.querySelector<HTMLElement>('[data-badge-from="' + badge.from + '"]') ?? null
         return Array.from(article?.querySelectorAll<HTMLElement>('p,li,td,h1,h2,h3,pre') ?? [])
           .find(el => matchAt(el.textContent ?? '', bodyTerm!) >= 0) ?? null
@@ -1320,10 +1567,9 @@ export function App() {
       localRevision: prev.localRevision + 1,
       syncStatus: 'pending',
     }))
-    const remaining = notesRef.current.filter((n) => !n.isDeleted && n.id !== deletingId)
-    setActiveNoteId(remaining[0]?.id ?? null)
+    setActiveNoteId(recent(notesRef.current, meta, deletingId)?.id ?? null)
     pushToast('已移入回收站', 'info')
-  }, [activeNote, pushToast, updateNoteWithDebounce])
+  }, [activeNote, meta, pushToast, updateNoteWithDebounce])
 
   const handleRestoreFromTrash = useCallback(() => {
     if (!activeNote) return
@@ -1336,7 +1582,7 @@ export function App() {
       syncStatus: 'pending',
     }))
     pushToast('已恢复笔记', 'success')
-  }, [activeNote, pushToast, updateNoteWithDebounce])
+  }, [activeNote, meta, pushToast, updateNoteWithDebounce])
 
   const permanentlyDeleteNotes = useCallback(
     async (targets: Note[]) => {
@@ -1397,9 +1643,8 @@ export function App() {
   }, [permanentlyDeleteNotes])
 
   const handleUploadImageFile = useCallback(
-    async (file: File, insertAtSelection: (markdownToken: string, dimensions:ImageDimensions) => void) => {
-      if (!activeNoteIdRef.current) return
-      const targetNoteId = activeNoteIdRef.current
+    async (file: File, insertAtSelection: (markdownToken: string, dimensions:ImageDimensions) => void, targetNoteId=activeNoteIdRef.current) => {
+      if (!targetNoteId) return
 
       try {
         const localSaved = await saveImageLocally(file)
@@ -1416,6 +1661,7 @@ export function App() {
             const fromUrl = `local-img://${localSaved.id}`
             const toUrl = `sb-img://${storagePath}`
 
+            if (rightBridge.current?.id === targetNoteId && activeNoteIdRef.current !== targetNoteId) rightBridge.current.replace(fromUrl,toUrl)
             if (activeNoteIdRef.current === targetNoteId) {
               if(bridge.current)bridge.current.replace(fromUrl,toUrl)
               else editorReplaceCursorRef.current?.(fromUrl, toUrl)
@@ -1478,6 +1724,7 @@ export function App() {
         notesRef.current = sortNotes([forkedNote, ...notesRef.current])
         setNotes((prev) => sortNotes([forkedNote, ...prev]))
         notifyOtherTabs(forkedNote.id)
+        setLibrary(undefined)
         setActiveNoteId(forkedNote.id)
         setFilter('all')
         setSelectedFolder(null)
@@ -1672,7 +1919,7 @@ export function App() {
             setSidebarOpen(false)
             setOutlineOpen(false)
           } else if (window.innerWidth >= 768) {
-            setSidebarOpen(true)
+            setSidebarOpen(localStorage.getItem("inkflow_left_pinned") === "true")
           }
           return next
         })
@@ -1934,14 +2181,21 @@ export function App() {
   }
 
   return (
+    <SplitActions.Provider value={{
+      picker:()=>choose(true),note:openReference,block:handleBlock,
+      gloss:g=>{if(g.badge.mode!=='answer'&&closeSplit()){setOutlineOpen(false);setPane(g)}}
+    }}>
     <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      <DropEdge/>
+      {choosing&&activeNote&&<ChooseReference current={activeNote.id} notes={notes} open={openReference} close={()=>choose(false)}/>}
+      {part&&<ExtractDialog part={part} folder={notes.find(n=>n.id===part.id)?.folder??''} save={saveEntry} close={()=>extract(undefined)}/>}
       <input type="file" hidden multiple accept=".md,.markdown" ref={importInput}
         onChange={e => {
           const files = Array.from(e.target.files ?? [])
           e.target.value = ''
           if (files.length) void handleCreateNote(files)
         }} />
-      {palette && <CommandPalette notes={notes} close={() => setPalette(false)} select={chooseResult} />}
+      {palette && <CommandPalette isArchived={n => archived(meta,n)} notes={notes} close={() => setPalette(false)} select={chooseResult} />}
       {splitSource && (
         <SplitDialog
           note={splitSource}
@@ -1950,6 +2204,13 @@ export function App() {
           save={saveSplit}
         />
       )}
+      {library !== undefined || !activeNote ? (
+        <Library theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+          initial={library ?? null} current={activeNote ?? undefined} open={navigate}
+          create={(path,files) => void handleCreateNote(files,path)}
+          forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}
+          newFolder={handleCreateFolder} rename={changeFolder} edit={editLibrary} exportBook={exportFolder}/>
+      ) : <>
       {!focusMode && (
         <>
           <Sidebar
@@ -2014,6 +2275,7 @@ export function App() {
 
       <main className="flex-1 flex flex-col min-w-0 h-full">
         <TopBar
+          onLibrary={showLibrary}
           onSplit={() => activeNote && previewSplit(activeNote.id)}
           note={activeNote}
           folders={allFolders}
@@ -2047,7 +2309,7 @@ export function App() {
                 setSidebarOpen(false)
                 setOutlineOpen(false)
               } else if (window.innerWidth >= 768) {
-                setSidebarOpen(true)
+                setSidebarOpen(localStorage.getItem("inkflow_left_pinned") === "true")
               }
               return next
             })
@@ -2062,15 +2324,17 @@ export function App() {
           onExport={(fmt) => void handleExport(fmt)}
         />
 
+        {!focusMode && <NoteTabs notes={notes} ids={tabs} active={activeNoteId}
+          select={handleSelectNote} close={closeTab} change={setTabs}
+          add={() => { if (!bridge.current || bridge.current.flush()) void handleCreateNote(undefined,activeNote.folder) }} />}
         <div className="flex-1 flex min-h-0">
-          {activeNote ? (
-            <div className="flex-1 flex min-w-0 min-h-0"
+            <div className="main-document flex-1 flex min-w-0 min-h-0"
               onClickCapture={event => {
                 const chip = (event.target as HTMLElement).closest<HTMLElement>('.wiki-chip[data-wiki]')
                 if (chip?.dataset.wiki) {
                   event.preventDefault()
                   event.stopPropagation()
-                  followWiki(chip.dataset.wiki)
+                  followWiki(chip.dataset.wiki,event.altKey||event.ctrlKey||event.metaKey)
                 }
               }}
               onKeyDownCapture={event => {
@@ -2161,29 +2425,28 @@ export function App() {
               </TiptapEditor>
               </Suspense>
             </div>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-4 text-[var(--text-muted)]">
-              <FilePlus2 className="w-12 h-12 opacity-30" />
-              <div className="space-y-1">
-                <p className="text-base font-medium text-[var(--text-primary)]">
-                  开始记录下一篇想法
-                </p>
-                <p className="text-xs">
-                  支持 Typora 实时渲染、分组管理、粘贴截图与跨设备云同步
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleCreateNote()}
-                className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium shadow-sm transition-transform active:scale-95 cursor-pointer"
-              >
-                + 新建笔记
-              </button>
-            </div>
-          )}
 
-          {activeNote && !focusMode && (
-            <OutlinePanel
+          <WikiAction open={target=>followWiki(target,true)}/>
+          {pane&&reference&&<SplitPane pending={setPendingRight} draftDirty={glossDirty} key={pane.mode+pane.id+(pane.mode==='pin'?pane.index:'')} pane={pane} note={reference}
+            same={reference.id===activeNote.id} bridge={rightBridge} supabase={supabaseClient} isOnline={isOnline}
+            upload={(file,insert)=>handleUploadImageFile(file,insert,reference.id)} allTags={allTags}
+            close={closeSplit} left={()=>{if(closeSplit())handleSelectNote(reference.id)}}
+            swap={()=>{const next=swap(activeNote.id,pane);if(closeSplit()){handleSelectNote(next.left);setPane(next.right)}}}
+            toggle={()=>{if(pane.mode==='note'&&closeSplit())setPane({...pane,edit:!pane.edit})}}
+            change={patch=>patchReference(reference.id,patch)}
+            saveGloss={body=>{
+              if(pane.mode!=='gloss')return false
+              try{
+                const original=currentSource(pane.id)
+                patchReference(pane.id,{content:editGloss(original.content,pane,body)})
+                setPane({...pane,badge:{...pane.badge,body}})
+                return true
+              }catch(e){splitFailure(e);return false}
+            }}
+            promote={()=>{if(pane.mode==='gloss')try{extract(promote(currentSource(pane.id),pane))}catch(e){splitFailure(e)}}}
+            follow={target=>followWiki(target,true)}/>}
+          {!focusMode && (
+            <OutlinePanel allowPin={!pane}
               isOpen={outlineOpen}
               noteId={activeNote.id}
               content={activeNote.content}
@@ -2205,12 +2468,12 @@ export function App() {
           note={activeNote}
           isOnline={isOnline}
           documentStats={currentIndex?.stats}
-          isSavingLocally={isSavingLocally||pendingEditor}
+          isSavingLocally={isSavingLocally||pendingEditor||pendingRight}
           localSaveError={localSaveError}
           isUploadingImage={isUploadingImage}
           syncSummary={syncSummary}
         />
-      </main>
+      </main></>}
 
       <CloudSyncModal
         isOpen={syncModalOpen}
@@ -2235,18 +2498,17 @@ export function App() {
         onOpenCloudSync={() => setSyncModalOpen(true)}
       />
 
-      <ScratchpadWidget
+      {(library === undefined || scratchpadOpen) && <ScratchpadWidget
         isOpen={scratchpadOpen}
-        offsetRight={outlineOpen && !focusMode}
         onToggle={() => setScratchpadOpen((v) => !v)}
         onClose={() => setScratchpadOpen(false)}
         onConvertToNote={(title, content) =>
           void handleCreateNoteFromScratchpad(title, content)
         }
-      />
+      />}
 
       <ToastList toasts={toasts} onDismiss={dismissToast} />
-    </div>
+    </div></SplitActions.Provider>
   )
 }
 

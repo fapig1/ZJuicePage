@@ -1,0 +1,289 @@
+import { act, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Library } from '../components/Library'
+import { Home, Crumbs, NoteTabs } from '../components/NoteTabs'
+import { OutlinePanel } from '../components/OutlinePanel'
+import {
+  archived,
+  loadLibrary,
+  metaKey,
+  moveFolderPath,
+  openTabs,
+  persist,
+  preview,
+  recent,
+  reorder,
+  restoreTabs,
+  sorted,
+  tabsKey,
+  toggle,
+} from '../lib/libraryMeta'
+import type { Note } from '../types/note'
+const a: Note = {
+  id: 'a',
+  title: '第10章',
+  content: '内容',
+  folder: '课/一',
+  tags: ['教材'],
+  isDeleted: false,
+  isPinned: false,
+  updatedAt: '2026-01-01',
+  createdAt: '2025-01-10',
+  localRevision: 1,
+  serverVersion: null,
+  serverUpdatedAt: null,
+  ownerId: null,
+  syncStatus: 'pending',
+  lastSyncedAt: null,
+}
+const b = {
+  ...a,
+  id: 'b',
+  title: '第2章',
+  folder: '课/二',
+  updatedAt: '2026-01-02',
+  createdAt: '2025-01-01',
+}
+const notes = [a, b]
+const originalShowModal = HTMLDialogElement.prototype.showModal
+const host = document.createElement('div')
+let root: ReturnType<typeof createRoot>
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const data = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => data.get(k),
+    setItem: (k: string, v: string) => data.set(k, v),
+  })
+  document.body.append(host)
+  root = createRoot(host)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  HTMLDialogElement.prototype.showModal = originalShowModal
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+it('ignores broken and malformed preferences', () => {
+  localStorage.setItem(metaKey, '{')
+  expect(loadLibrary().libraryView).toBe('grid')
+  persist(metaKey, {
+    folderColors: { a: 'black', b: 'sage' },
+    pinnedFolders: [2, 'a', 'a'],
+    librarySort: { field: 'oops' },
+  })
+  expect(loadLibrary()).toMatchObject({
+    folderColors: { b: 'sage' },
+    pinnedFolders: ['a'],
+    librarySort: { field: 'updatedAt' },
+  })
+})
+it('survives blocked storage', () => {
+  vi.stubGlobal('localStorage', null)
+  expect(persist(metaKey, {})).toBe(false)
+  expect(loadLibrary().archivedFolders).toEqual([])
+})
+it('moves all descendant preferences without touching similar siblings', () => {
+  const m = {
+    ...loadLibrary(),
+    folderColors: { 课: 'lake' as const, '课/一': 'sage' as const },
+    pinnedFolders: ['课', '课外'],
+    collapsedFolders: ['课/一'],
+    archivedFolders: ['课/二'],
+  }
+  expect(moveFolderPath(m, '课', '新/课')).toMatchObject({
+    folderColors: { '新/课': 'lake', '新/课/一': 'sage' },
+    pinnedFolders: ['新/课', '课外'],
+    collapsedFolders: ['新/课/一'],
+    archivedFolders: ['新/课/二'],
+  })
+  expect(moveFolderPath(m, '课', null).folderColors).toEqual({})
+  expect(m.pinnedFolders).toEqual(['课', '课外'])
+})
+it.each(['课', '课/一', '课 / 一 / 二'])('blocks cycles into %s', (dest) =>
+  expect(() => moveFolderPath(loadLibrary(), '课', dest)).toThrow(),
+)
+it('restoring an ancestor preserves explicit note archives', () => {
+  const m = { ...loadLibrary(), archivedNoteIds: ['a'], archivedFolders: ['课'] }
+  expect(archived(m, b)).toBe(true)
+  m.archivedFolders = toggle(m.archivedFolders, '课')
+  expect(archived(m, a)).toBe(true)
+  expect(archived(m, b)).toBe(false)
+  expect(recent(notes, m)?.id).toBe('b')
+  expect(recent(notes, m, 'b')).toBeUndefined()
+})
+it('keeps answers and figure metadata out of previews', () => {
+  const excerpt = preview({
+    ...a,
+    content:
+      '题目 <mark data-shape="dot" data-mode="answer" data-body="SECRET"></mark><!--foliotip-figure:SECRET-->',
+  }).excerpt
+  expect(excerpt).toBe('题目')
+})
+it.each([
+  ['name', 'b'],
+  ['updatedAt', 'a'],
+  ['createdAt', 'b'],
+] as const)('sorts both directions by %s', (field, id) => {
+  expect(sorted(notes, { field, dir: 'asc' })[0].id).toBe(id)
+  expect(sorted(notes, { field, dir: 'desc' })[1].id).toBe(id)
+})
+it('appends new tabs once and removes deleted or missing notes', () => {
+  expect(openTabs(['a', 'a', 'missing'], notes, 'b')).toEqual(['a', 'b'])
+  expect(openTabs(['a', 'b'], [a, { ...b, isDeleted: true }], 'b')).toEqual(['a'])
+})
+it('restores active tab and falls back after deletion', () => {
+  persist(tabsKey, { ids: ['b', 'a'], active: 'a' })
+  expect(restoreTabs(notes, loadLibrary())).toEqual({ ids: ['b', 'a'], active: 'a' })
+  expect(restoreTabs([b], loadLibrary())).toEqual({ ids: ['b'], active: 'b' })
+})
+it('reorders in both directions and ignores foreign drops', () => {
+  expect(reorder(['a', 'b', 'c'], 'a', 'c')).toEqual(['b', 'c', 'a'])
+  expect(reorder(['a', 'b'], 'b', 'a')).toEqual(['b', 'a'])
+  expect(reorder(['a'], 'z', 'a')).toEqual(['a'])
+})
+function click(selector: string) {
+  act(() => host.querySelector<HTMLElement>(selector)!.click())
+}
+function button(text: string) {
+  act(() =>
+    Array.from(host.querySelectorAll('button'))
+      .find((el) => el.textContent === text)!
+      .click(),
+  )
+}
+it('switches and closes tabs by button or middle click', () => {
+  const select = vi.fn(),
+    close = vi.fn()
+  act(() =>
+    root.render(
+      <NoteTabs
+        ids={['a', 'b']}
+        notes={notes}
+        active="a"
+        select={select}
+        close={close}
+        add={vi.fn()}
+        change={vi.fn()}
+      />,
+    ),
+  )
+  button(b.title)
+  expect(select).toHaveBeenCalledWith('b')
+  click('[aria-label="关闭 第2章"]')
+  act(() => {
+    host
+      .querySelector('.current')!
+      .dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+  })
+  expect(close.mock.calls).toEqual([['b'], ['a']])
+})
+function mount() {
+  const edit = vi.fn(),
+    open = vi.fn()
+  function Harness() {
+    const [m, save] = useState(loadLibrary)
+    return (
+      <Library
+        notes={notes}
+        folders={['课', '课/一', '课/二']}
+        meta={m}
+        save={save}
+        initial={null}
+        current={a}
+        open={open}
+        create={vi.fn()}
+        newFolder={vi.fn()}
+        forgetFolder={vi.fn()}
+        rename={vi.fn()}
+        edit={edit}
+        exportBook={vi.fn()}
+      />
+    )
+  }
+  act(() => root.render(<Harness />))
+  return { edit, open }
+}
+it('switches grid to list and opens the selected note', () => {
+  const { open } = mount()
+  expect(host.querySelector('.grid')).toBeTruthy()
+  click('[title="紧凑列表"]')
+  click('.list .lib-card')
+  expect(open).toHaveBeenCalledWith('b')
+})
+it('archives a selection, filters it out and restores it', () => {
+  mount()
+  button('批量管理')
+  click('.lib-card')
+  button('批量归档')
+  expect(host.querySelectorAll('article')).toHaveLength(1)
+  click('.lib-links button:nth-child(4)')
+  button('批量管理')
+  button('全选当前')
+  button('批量恢复')
+  expect(host.querySelectorAll('article')).toHaveLength(0)
+})
+it('confirms the exact trash count and respects cancellation', () => {
+  const { edit } = mount(),
+    confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+  vi.stubGlobal('confirm', confirm)
+  button('批量管理')
+  button('全选当前')
+  button('移入回收站')
+  expect(confirm.mock.calls[0][0]).toContain('2 篇')
+  expect(edit).not.toHaveBeenCalled()
+  button('移入回收站')
+  expect(edit.mock.calls[0][1](a).isDeleted).toBe(true)
+})
+it.each(['移动', '打标签'])('applies %s to current selection', (label) => {
+  HTMLDialogElement.prototype.showModal = vi.fn()
+  const { edit } = mount()
+  button('批量管理')
+  button('全选当前')
+  button(label)
+  const el = host.querySelector('dialog input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      el,
+      label === '移动' ? '课 / 三' : '教材 新 新',
+    )
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => {
+    host
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(edit.mock.calls[0][0]).toHaveLength(2)
+  expect(edit.mock.calls[0][1](a)).toEqual(
+    label === '移动' ? { folder: '课/三' } : { tags: ['教材', '新'] },
+  )
+})
+it('routes home and individual ancestors', () => {
+  const go = vi.fn()
+  act(() =>
+    root.render(
+      <>
+        <Home go={go} />
+        <Crumbs path="课/一/节" go={go} />
+      </>,
+    ),
+  )
+  button('文库')
+  button('一')
+  button('节')
+  expect(go.mock.calls.slice(1)).toEqual([['课/一'], ['课/一/节']])
+})
+it('dismisses the overlay from backdrop or Escape', () => {
+  const onClose = vi.fn()
+  act(() =>
+    root.render(<OutlinePanel isOpen headings={[]} onSelectHeading={vi.fn()} onClose={onClose} />),
+  )
+  click('.outline-mask')
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  })
+  expect(onClose).toHaveBeenCalledTimes(2)
+})

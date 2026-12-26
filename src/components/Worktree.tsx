@@ -1,3 +1,4 @@
+import {noteDrag} from './NoteTabs'
 import { ChevronRight, FileText, Folder, FolderOpen, MoreHorizontal, Pin } from 'lucide-react'
 import { useEffect, useMemo, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -189,7 +190,7 @@ export function Worktree({
                 ref={active === n.id ? activeRow : null}
                 key={n.id}
                 draggable
-                onDragStart={(e) => e.dataTransfer.setData('application/x-folio-note', n.id)}
+                onDragStart={(e) => {e.dataTransfer.setData('application/x-folio-note', n.id); e.dataTransfer.setData(noteDrag,n.id)}}
                 onDragEnd={() => setOver(undefined)}
                 aria-current={active === n.id}
               >

@@ -17,7 +17,10 @@ export function ScrollTools({
     if (!el) return
     let frame = 0
     let settle = 0
-    function stopFollowing() {
+    function stopFollowing(event?: Event) {
+      const target = event?.target
+      const other = target instanceof Element && target.closest('[data-note-scroll]')
+      if (other && other !== el) return
       following.current = false
       window.clearTimeout(settle)
     }
