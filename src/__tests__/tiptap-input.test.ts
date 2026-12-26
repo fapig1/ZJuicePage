@@ -245,6 +245,17 @@ it('indents and lifts a multiline list selection together', () => {
   expect(editor.view.dom.querySelectorAll('li li')).toHaveLength(0)
 })
 
+it('converts typed wikilinks into round-trippable atoms', () => {
+  const block = type('见 [[目标|别名]]。')
+  expect(block.content![1]).toMatchObject({ type: 'wikiLink', attrs: { raw: '[[目标|别名]]' } })
+  expect(tiptapToMarkdown(editor.getJSON())).toBe('见 [[目标|别名]]。')
+})
+it.each(['\x60a[[0]]\x60', '$a[[0]]$'])('keeps typed %s literal inside code and math', input => {
+  const block = type(input)
+  expect(JSON.stringify(block)).not.toContain('wikiLink')
+  expect(tiptapToMarkdown(editor.getJSON())).toBe(input)
+})
+
 function findEmptyParagraphPos(e: Editor): number {
   let found = -1
   e.state.doc.descendants((node, pos) => {

@@ -129,6 +129,7 @@ function createMemoryStore() {
         if (handle.closed) throw makeClosingError()
         return {
           store: {
+            get: async (key: string) => stores[storeName].get(key),
             put: async (value: Record<string, unknown>) => {
               if (handle.closed) throw makeClosingError()
               stores[storeName].set(keyFor(storeName, value), value)
@@ -158,6 +159,17 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
   afterEach(() => {
     resetDbConnection()
     vi.useRealTimers()
+  })
+
+  it('rejects the entire folder batch if a later snapshot has changed', async () => {
+    const { createHandle } = createMemoryStore()
+    mockOpenDB.mockResolvedValue(createHandle())
+    const originals = [makeNote(), makeNote({ id: 'second' })]
+    await putNotes(originals)
+    await putNote({ ...originals[1], localRevision: 2 })
+    const changed = originals.map(n => ({ ...n, folder: 'new' }))
+    await expect(putNotes(changed, originals)).rejects.toThrow()
+    expect((await getAllNotes()).map(n => n.folder)).toEqual(['', ''])
   })
 
   it('auto-reopens and retries when an existing IndexedDB connection closes unexpectedly', async () => {

@@ -1,13 +1,24 @@
+// Only the latest outline or search jump may adjust the active document.
+export function interruptOnNavigation(stop: () => void) {
+  const jump = 'folio:jump'
+  window.dispatchEvent(new Event(jump))
+  const events = [jump, 'wheel', 'touchstart', 'pointerdown', 'keydown']
+  for (const type of events) window.addEventListener(type, stop, { capture: true, passive: true })
+  return () => {
+    for (const type of events) window.removeEventListener(type, stop, true)
+  }
+}
+
 /** Follow layout changes briefly, yielding immediately to manual navigation. */
 export function alignHeading(root: HTMLElement, top: () => number | undefined) {
   // Allow the final heading to reach the same inset even in a short last section.
   root.style.removeProperty('--outline-tail')
-  const events = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+  const release = interruptOnNavigation(stop)
   const deadline = performance.now() + 1000
   let frame = 0
   function stop() {
     cancelAnimationFrame(frame)
-    for (const event of events) root.removeEventListener(event, stop, true)
+    release()
   }
   function check() {
     const y = top()
@@ -25,7 +36,6 @@ export function alignHeading(root: HTMLElement, top: () => number | undefined) {
     if (performance.now() >= deadline) stop()
     else frame = requestAnimationFrame(check)
   }
-  for (const event of events) root.addEventListener(event, stop, { capture: true, passive: true })
   frame = requestAnimationFrame(check)
   return stop
 }

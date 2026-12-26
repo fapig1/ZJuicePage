@@ -281,10 +281,20 @@ export async function putNote(note: Note): Promise<void> {
   })
 }
 
-export async function putNotes(notes: Note[]): Promise<void> {
+export async function putNotes(notes: Note[], expected: Note[] = []): Promise<void> {
   if (notes.length === 0) return
   await withDbRetry('批量保存本地笔记', async (db) => {
     const tx = db.transaction('notes', 'readwrite')
+    // Check all snapshots in the same transaction before issuing the first write.
+    for (const before of expected) {
+      const current = await tx.store.get(before.id)
+      if (!current || current.ownerId !== before.ownerId ||
+          current.localRevision !== before.localRevision ||
+          current.serverVersion !== before.serverVersion ||
+          (current.folder ?? '') !== before.folder || current.updatedAt !== before.updatedAt) {
+        throw new Error('笔记已在其他窗口或设备中更新，请刷新后重试')
+      }
+    }
     for (const note of notes) {
       await tx.store.put(note)
     }

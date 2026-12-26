@@ -1,3 +1,4 @@
+import { wikiAt, wikiSyntax, insideLiteral } from '../wikilinks'
 import { changeIndent } from './changeIndent'
 import { Code } from '@tiptap/extension-code'
 import { callouts, type Callout } from '../callouts'
@@ -79,6 +80,40 @@ export const GlossBadge = Mark.create({
     },
     0,
   ],
+})
+
+export const WikiLinkNode = Node.create({
+  name: 'wikiLink',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  addAttributes: () => attributes({ raw: '' }),
+  renderText: ({ node }) => node.attrs.raw,
+  renderHTML({ node }) {
+    const link = wikiAt(node.attrs.raw)
+    return ['span', {
+      class: 'wiki-chip', 'data-wiki': link?.target, 'data-wiki-raw': node.attrs.raw,
+      title: link?.target, role: 'link', tabindex: '0',
+    }, link?.label ?? node.attrs.raw]
+  },
+  parseHTML: () => [{
+    tag: 'span[data-wiki-raw]',
+    getAttrs(el) {
+      const raw = el.getAttribute('data-wiki-raw') ?? ''
+      return wikiAt(raw)?.raw === raw ? { raw } : false
+    },
+  }],
+  addInputRules() {
+    return [new InputRule({
+      find: new RegExp('(?<!\\\\)' + wikiSyntax.source + '$'),
+      handler: ({state, range, match}) => {
+        if (!wikiAt(match[0]) || this.editor.isActive('code') || this.editor.isActive('codeBlock')) return null
+        const start = state.doc.resolve(range.from)
+        if (insideLiteral(start.parent.textBetween(0, start.parentOffset))) return null
+        state.tr.replaceWith(range.from, range.to, this.type.create({raw:match[0]}))
+      },
+    })]
+  },
 })
 
 export const AnchorBadge = Node.create({
@@ -570,6 +605,7 @@ export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
     TableRow,
     TableHeader.extend({ content: 'paragraph' }),
     TableCell.extend({ content: 'paragraph' }),
+    WikiLinkNode,
     MildlinerHighlight,
     GlossBadge,
     views ? AnchorBadge.extend({ addNodeView: () => views.anchorBadge }) : AnchorBadge,

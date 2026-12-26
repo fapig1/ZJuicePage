@@ -79,6 +79,7 @@ function computeSelectionBubblePos(
 }
 
 interface MarkdownEditorProps extends BadgeNavigation {
+  chapterNav?: React.ReactNode
   noteId: string
   title: string
   content: string
@@ -101,6 +102,7 @@ interface MarkdownEditorProps extends BadgeNavigation {
   registerContentReplace?: (
     handler: (fromUrl: string, toUrl: string) => void,
   ) => void
+  searchLine?: React.MutableRefObject<((line: number) => HTMLElement | null) | null>
   registerJumpToLine?: (handler: (lineNumber: number, highlight?:boolean) => void) => void
 }
 
@@ -179,7 +181,8 @@ export function MarkdownEditor({
   onUploadImageFile,
   onScrollRatioChange,
   registerContentReplace,
-  answers, registerBadgeJump, registerJumpToLine,
+  answers, registerBadgeJump, registerJumpToLine, searchLine,
+  chapterNav,
 }: MarkdownEditorProps) {
   const editorHostRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -769,6 +772,22 @@ export function MarkdownEditor({
 
   // Outline jump-to-line support
   useEffect(() => {
+    if (!searchLine) return
+    searchLine.current = number => {
+      const view = viewRef.current
+      if (!view) return null
+      const line = view.state.doc.line(Math.min(number, view.state.doc.lines))
+      if (line.from < view.viewport.from || line.from > view.viewport.to) {
+        view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: 'center' }) })
+        return null
+      }
+      const node = view.domAtPos(line.from).node
+      return (node instanceof HTMLElement ? node : node.parentElement)?.closest<HTMLElement>('.cm-line') ?? null
+    }
+    return () => { searchLine.current = null }
+  }, [searchLine])
+
+  useEffect(() => {
     if (!registerJumpToLine) return
     let stopJump: (() => void) | undefined
     registerJumpToLine((lineNumber: number, highlight=false) => {
@@ -860,7 +879,7 @@ export function MarkdownEditor({
       />}
 
       <div
-        ref={scrollContainerRef}
+        data-note-scroll="" ref={scrollContainerRef}
         onScroll={(e) => {
           setSelectionBubble(null)
           bridge.current.close?.()
@@ -918,6 +937,7 @@ export function MarkdownEditor({
             }}
           />
         </div>
+        {chapterNav}
       </div>
 
       {isDraggingOver && (

@@ -41,6 +41,7 @@ interface TopBarProps {
   onChangeViewMode: (mode: ViewMode) => void
   onToggleFocusMode: () => void
   onTogglePin: () => void
+  onSplit?: () => void
   onMoveNoteToFolder: (folder: string) => void
   onMoveToTrash: () => void
   onRestoreFromTrash: () => void
@@ -67,6 +68,7 @@ export function TopBar({
   onChangeViewMode,
   onToggleFocusMode,
   onTogglePin,
+  onSplit,
   onMoveNoteToFolder,
   onMoveToTrash,
   onRestoreFromTrash,
@@ -272,6 +274,7 @@ export function TopBar({
                       <div>
                         <button
                           type="button"
+                          aria-label="移动到目录…"
                           onClick={() => setMobileFolderExpanded((v) => !v)}
                           className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
                         >
@@ -412,6 +415,11 @@ export function TopBar({
                       <div className="px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                         导出笔记
                       </div>
+                      {!note.isDeleted && (
+                        <button className="chapter-action" onClick={() => { closeMobileMenu(); onSplit?.() }}>
+                          按一级标题拆章
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -506,7 +514,7 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={() => setFolderOpen((v) => !v)}
-                  title="移动至分组"
+                  title="移动到目录…"
                   className="inline-flex items-center gap-1.5 px-2 lg:px-2.5 py-1 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent hover:border-[var(--border-subtle)] transition-all cursor-pointer max-w-[100px] lg:max-w-[140px]"
                 >
                   <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
@@ -679,6 +687,11 @@ export function TopBar({
               {exportOpen && (
                 <div className="absolute right-0 mt-1.5 w-48 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
                   {rawAction}
+                  {note && !note.isDeleted && (
+                    <button className="chapter-action" onClick={() => { setExportOpen(false); onSplit?.() }}>
+                      按一级标题拆章
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

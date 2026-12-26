@@ -1,3 +1,5 @@
+import { matchAt } from '../lib/globalSearch'
+import { WikiSuggest } from './WikiTools'
 import { alignHeading } from '../lib/alignHeading'
 import { ScrollTools } from './ScrollTools'
 import { BlockTools, jumpEnd } from './BlockTools'
@@ -32,6 +34,9 @@ import { TiptapTools, type Field } from './TiptapTools'
 import './tiptap.css'
 
 interface Props {
+  wikiNotes?: Note[]
+  onWikiCreate?: (title:string) => void
+  chapterNav?: React.ReactNode
   onDiagnosticLine?: (line: number) => void
   note: Note
   readOnly: boolean
@@ -319,9 +324,9 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           if (literal) return pasteText(plain)
           if (!view.state.selection.empty && /^https?:\/\//i.test(plain) && safeLink(plain))
             return e.commands.setLink({ href: plain })
-          if (data?.getData('text/html') && !/data-mode/i.test(plain)) return false
+          if (data?.getData('text/html') && !/data-mode|\[\[/i.test(plain)) return false
           if (
-            !/(?:^|\n)(?:#{1,6} |[-*+] |\d+\. |> |\x60{3}|~~~|\||\$\$)|\*\*|~~|\$[^$\n]+\$|==|<mark\b|\]\(/.test(
+            !/(?:^|\n)(?:#{1,6} |[-*+] |\d+\. |> |\x60{3}|~~~|\||\$\$)|\*\*|~~|\$[^$\n]+\$|==|<mark\b|\[\[|\]\(/.test(
               plain,
             )
           )
@@ -418,6 +423,21 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         replaceFigure(e, a, b)
         if (!flush()) throw new UnsafeMarkdownError('Upload conflict')
       },
+      searchTarget: (index, term) => {
+        let pos = -1
+        if (index !== undefined) pos = indexDocument(e, note.id).badges[index]?.from ?? -1
+        else if (term) e.state.doc.descendants((node, offset) => {
+          if (pos >= 0) return false
+          if (node.isTextblock && matchAt(node.textContent, term) >= 0) pos = offset
+        })
+        if (pos < 0) return null
+        reveal(e.view, pos)
+        const target = index === undefined ? e.view.nodeDOM(pos) :
+          Array.from(e.view.dom.querySelectorAll<HTMLElement>('[data-badge-from]')).find(
+            el => e.view.posAtDOM(el, 0) === pos,
+          ) ?? e.view.nodeDOM(pos)
+        return target instanceof HTMLElement ? target : target?.parentElement ?? null
+      },
       jump: (pos) => {
         if (pos > e.state.doc.content.size) return
         stopJump?.()
@@ -480,7 +500,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         'folio-scroll flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 ' +
         (readOnly ? 'folio-reading' : '')
       }
-      ref={root}
+      data-note-scroll="" ref={root}
       onClick={(ev) => {
         if (readOnly || !editor || editor.isDestroyed) return
         const last = editor.view.dom.lastElementChild
@@ -521,6 +541,10 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         />
         {editor && !editor.isDestroyed && !readOnly && <BlockTools e={editor} />}
         <div ref={host} className="folio-host" />
+        {editor && !editor.isDestroyed && !readOnly && props.wikiNotes && props.onWikiCreate && (
+          <WikiSuggest editor={editor} notes={props.wikiNotes} id={note.id} create={props.onWikiCreate} />
+        )}
+        {props.chapterNav}
         {editor && !editor.isDestroyed && (
           <TiptapTools
             editor={editor}

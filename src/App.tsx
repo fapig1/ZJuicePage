@@ -1,7 +1,16 @@
+import { settleSearch } from './lib/searchScroll'
+import { matchAt } from './lib/globalSearch'
+import { CommandPalette } from './components/CommandPalette'
+import { Backlinks } from './components/WikiTools'
+import { titleKey, visibleText } from './lib/wikilinks'
+import type { SearchHit } from './lib/globalSearch'
+import { buildTree, normalizePath, rewritePath, containsPath } from './lib/worktree'
+import { splitChapters, type Chapter } from './lib/chapterSplit'
+import { ChapterNav, SplitDialog } from './components/Chapters'
 import {restoreMarkdownImages} from './lib/importImages'
 import {importTitle} from './lib/callouts'
 import { normalizeViewMode, toggleViewMode } from './types/note'
-import type { BadgeMatch } from './lib/badges'
+import { collectBadges, type BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlertTriangle, FilePlus2, RefreshCw } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -42,7 +51,7 @@ import {
   seedInitialNotesIfNeeded,
   setMeta,
 } from './lib/db'
-import { exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
+import { directoryBook, exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
 import {
   cleanupUnusedLocalImage,
   replaceMarkdownImageRef,
@@ -194,6 +203,20 @@ export function App() {
 
   const [searchQuery, setSearchQuery] = useState('')
   const [filter, setFilter] = useState<SidebarFilter>('all')
+  const [tree, setTree] = useState(
+    () => localStorage.getItem('inkflow_sidebar_view_mode') === 'tree',
+  )
+  function changeView(next: boolean) {
+    setTree(next)
+    try {
+      localStorage.setItem('inkflow_sidebar_view_mode', next ? 'tree' : 'list')
+    } catch {}
+  }
+  const [palette, setPalette] = useState(false)
+  const importInput = useRef<HTMLInputElement>(null)
+  const [locationHit, setLocationHit] = useState<SearchHit>()
+  const [splitSource, setSplitSource] = useState<Note | null>(null)
+
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
   const [customFolders, setCustomFolders] = useState<string[]>(() =>
     getCustomFolders(),
@@ -248,6 +271,7 @@ export function App() {
   const channelRef = useRef<BroadcastChannel | null>(null)
   const userIdRef = useRef<string | null>(null)
   userIdRef.current = userId
+  useEffect(() => setSplitSource(null), [userId])
   const accountConflictRef = useRef<AccountSwitchConflict | null>(null)
   accountConflictRef.current = accountConflict
   const lastWakeSyncAtRef = useRef<number>(0)
@@ -859,7 +883,7 @@ export function App() {
     [flushDirtyNoteNow],
   )
 
-  const handleCreateNote = useCallback(async (files?:File[]) => {
+  const handleCreateNote = useCallback(async (files?:File[], here?:string, linkedTitle?:string, stay=false) => {
     const imported:Note[]=[]
     let missing=0, restored=0
     try {
@@ -872,10 +896,10 @@ export function App() {
       missing+=result.missing
       restored+=result.restored
       const now = new Date().toISOString()
-      const targetFolder = selectedFolder && selectedFolder !== '' ? selectedFolder : ''
+      const targetFolder = here ?? selectedFolder ?? ''
       const newNote: Note = {
         id: generateId(),
-        title: file?importTitle(file.name,source):'',
+        title: file?importTitle(file.name,source):linkedTitle ?? '',
         content: source,
         folder: targetFolder,
         tags: filter !== 'trash' && selectedTag ? [selectedTag] : [],
@@ -898,8 +922,17 @@ export function App() {
       imported.push(newNote)
       }
       if(!imported.length)return
+      if (stay) {
+        scheduleCloudPush()
+        pushToast('已新建并链接《' + linkedTitle + '》', 'success')
+        return
+      }
       if(files){pushToast('已导入 '+imported.length+' 篇笔记'+(restored?'，已还原 '+restored+' 张图片':'')+(missing?'，'+missing+' 处图片暂不可用，已保留原文':''),'success');setSearchQuery('');if(window.innerWidth<768)setSidebarOpen(false)}
       if (filter === 'trash') setFilter('all')
+      if (here !== undefined) {
+        setSearchQuery('')
+        if (window.innerWidth < 768) setSidebarOpen(false)
+      }
       setActiveNoteId(imported[0].id)
       if (viewMode === 'preview') setViewMode('live')
       scheduleCloudPush()
@@ -986,121 +1019,232 @@ export function App() {
 
   // Folder lists & counts
   const { allFolders, folderCounts, allActiveNotesCount, ungroupedCount } = useMemo(() => {
-    const counts: Record<string, number> = {}
-    let activeTotal = 0
-    let ungrouped = 0
-    const folderSet = new Set<string>(customFolders)
-
-    for (const n of notes) {
-      if (n.isDeleted) continue
-      activeTotal += 1
-      const f = (n.folder || '').trim()
-      if (!f) {
-        ungrouped += 1
-      } else {
-        folderSet.add(f)
-        counts[f] = (counts[f] || 0) + 1
-      }
-    }
-
-    const sortedFolders = Array.from(folderSet).sort((a, b) =>
-      a.localeCompare(b, 'zh-CN'),
-    )
+    const { root, index } = buildTree(notes, customFolders)
+    const allFolders = Array.from(index.keys())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }))
     return {
-      allFolders: sortedFolders,
-      folderCounts: counts,
-      allActiveNotesCount: activeTotal,
-      ungroupedCount: ungrouped,
+      allFolders,
+      folderCounts: Object.fromEntries(allFolders.map((f) => [f, index.get(f)!.notes.length])),
+      allActiveNotesCount: root.count,
+      ungroupedCount: root.notes.length,
     }
   }, [notes, customFolders])
 
-  const handleCreateFolder = useCallback(
-    (rawName: string) => {
-      const name = rawName.trim()
-      if (!name) return
-      setCustomFolders((prev) => (prev.includes(name) ? prev : [...prev, name]))
-      setSelectedFolder(name)
-      if (filter === 'trash') setFilter('all')
-      pushToast(`已创建分组「${name}」`, 'success')
-    },
-    [filter, pushToast],
-  )
+  function handleCreateFolder(raw: string) {
+    const path = normalizePath(raw)
+    if (!path || allFolders.includes(path)) return pushToast('目录路径无效或已存在', 'info')
+    setCustomFolders((prev) => [...prev, path])
+    if (!tree) setSelectedFolder(path)
+    pushToast('已创建目录「' + path + '」', 'success')
+  }
 
-  const handleRenameFolder = useCallback(
-    async (oldName: string, rawNewName: string) => {
-      const newName = rawNewName.trim()
-      if (!newName || newName === oldName) return
-
+  const batchBusy = useRef(false)
+  async function batch(run: () => Promise<void>) {
+    if (batchBusy.current) return
+    batchBusy.current = true
+    try {
       await flushAllDirtyNotes()
-      setCustomFolders((prev) =>
-        Array.from(new Set(prev.map((f) => (f === oldName ? newName : f)))),
+      if (userId !== userIdRef.current) throw new Error()
+      await run()
+    } catch {
+      pushToast('操作未完成，请检查保存状态后重试', 'error')
+    } finally {
+      batchBusy.current = false
+    }
+  }
+
+  function changeFolder(from: string, raw?: string) {
+    const dest = normalizePath(raw)
+    if (dest === from) return
+    if (raw !== undefined && (!dest || containsPath(from, dest) || allFolders.includes(dest)))
+      return pushToast('目录路径无效或已存在', 'info')
+    const rewrite = (path: string) => rewritePath(path, from, dest)
+    const affected = notes.filter((n) => rewrite(n.folder) !== n.folder)
+    if (
+      !dest &&
+      !confirm(
+        '删除目录「' +
+          from +
+          '」及全部子目录？其中 ' +
+          affected.length +
+          ' 篇笔记（含回收站 ' +
+          affected.filter((n) => n.isDeleted).length +
+          ' 篇）将移至未分组，内容与回收站状态保留。',
       )
+    )
+      return
+    void batch(async () => {
+      const before = notesRef.current.filter((n) => rewrite(n.folder) !== n.folder)
+      if (accountConflictRef.current) throw new Error()
+      const updated = before.map((n) => ({
+        ...n,
+        folder: rewrite(n.folder),
+        isSeed: false,
+        updatedAt: new Date().toISOString(),
+        localRevision: n.localRevision + 1,
+        syncStatus: 'pending' as const,
+      }))
+      await putNotes(updated, before)
+      if (userId !== userIdRef.current) return
+      // Preserve edits typed while IndexedDB was committing the folder change.
+      const byId = new Map(
+        updated.map((n) => {
+          const dirty = dirtyNotesRef.current.get(n.id)
+          if (!dirty) return [n.id, n] as const
+          const merged = { ...dirty, folder: n.folder, localRevision: dirty.localRevision + 1 }
+          dirtyNotesRef.current.set(n.id, merged)
+          return [n.id, merged] as const
+        }),
+      )
+      setNotes((prev) => sortNotes(prev.map((n) => byId.get(n.id) ?? n)))
+      setCustomFolders((prev) => Array.from(new Set(prev.map(rewrite).filter(Boolean))))
+      setSelectedFolder((prev) => (prev && containsPath(from, prev) ? rewrite(prev) || null : prev))
+      notifyOtherTabs()
+      scheduleCloudPush()
+      pushToast(dest ? '已重命名目录' : '已删除目录，笔记已移至未分组', 'success')
+    })
+  }
 
+  function previewSplit(id: string) {
+    void batch(async () => {
+      const note = notesRef.current.find((n) => n.id === id && !n.isDeleted)
+      if (!note || !splitChapters(note.content).length)
+        return pushToast('拆章需要至少 2 个一级标题（# 标题）', 'info')
+      setSplitSource(note)
+    })
+  }
+
+  function saveSplit(folder: string, parts: Chapter[]) {
+    return batch(async () => {
+      if (accountConflictRef.current) throw new Error()
+      const original = notesRef.current.find((n) => n.id === splitSource?.id)
+      if (
+        !original ||
+        original.isDeleted ||
+        original.content !== splitSource?.content ||
+        allFolders.includes(folder)
+      ) {
+        setSplitSource(null)
+        return pushToast('原稿或目标目录已变化，请重新预览', 'info')
+      }
       const now = new Date().toISOString()
-      const affected = notesRef.current.filter((n) => n.folder === oldName)
-      if (affected.length > 0) {
-        const updated = affected.map((n) => ({
-          ...n,
-          folder: newName,
-          isSeed: false,
-          updatedAt: now,
-          localRevision: n.localRevision + 1,
-          syncStatus: 'pending' as const,
-        }))
-        await putNotes(updated)
-        const updatedMap = new Map(updated.map((u) => [u.id, u]))
-        setNotes((prev) => sortNotes(prev.map((n) => updatedMap.get(n.id) || n)))
-        notifyOtherTabs()
-        scheduleCloudPush()
-      }
+      const copies: Note[] = parts.map((part) => ({
+        ...original,
+        ...part,
+        folder,
+        id: generateId(),
+        ownerId: userId,
+        isPinned: false,
+        isSeed: false,
+        createdAt: now,
+        updatedAt: now,
+        localRevision: 1,
+        serverVersion: null,
+        serverUpdatedAt: null,
+        lastSyncedAt: null,
+        syncStatus: 'pending',
+      }))
+      await putNotes(copies, [original])
+      if (userId !== userIdRef.current) return
+      setNotes((prev) => sortNotes([...copies, ...prev]))
+      setSplitSource(null)
+      setFilter('all')
+      setSelectedFolder(null)
+      setSelectedTag(null)
+      setSearchQuery('')
+      changeView(true)
+      setSidebarOpen(window.innerWidth >= 768)
+      scrollRatio.current = 0
+      setActiveNoteId(copies[0].title === '00 · 前言' ? copies[1].id : copies[0].id)
+      notifyOtherTabs()
+      scheduleCloudPush()
+      pushToast('已拆章，原笔记已保留', 'success')
+    })
+  }
 
-      if (selectedFolder === oldName) {
-        setSelectedFolder(newName)
-      }
-      pushToast(`分组已重命名为「${newName}」`, 'success')
-    },
-    [flushAllDirtyNotes, notifyOtherTabs, pushToast, scheduleCloudPush, selectedFolder],
-  )
+  function exportFolder(path: string) {
+    void batch(async () => {
+      const node = buildTree(notesRef.current).index.get(path)
+      if (!node?.count) return pushToast('目录中没有可导出的笔记', 'info')
+      const { missingImages } = await exportAsMarkdown(
+        directoryBook(node),
+        supabaseClient,
+        isOnline,
+      )
+      pushToast(
+        '已导出目录《' +
+          node.name +
+          '》（共 ' +
+          node.count +
+          ' 篇笔记）' +
+          (missingImages ? '，缺少 ' + missingImages + ' 张图片' : ''),
+        'success',
+      )
+    })
+  }
 
-  const handleDeleteFolder = useCallback(
-    async (folderName: string) => {
-      await flushAllDirtyNotes()
-      setCustomFolders((prev) => prev.filter((f) => f !== folderName))
+  function navigate(id: string, hit?: SearchHit) {
+    void batch(async () => {
+      if (!notesRef.current.some(n => n.id === id && !n.isDeleted)) return
+      scrollRatio.current = 0
+      setFilter('all')
+      setSearchQuery('')
+      setSelectedFolder(null)
+      setSelectedTag(null)
+      if (window.innerWidth < 768) setSidebarOpen(false)
+      setActiveNoteId(id)
+      setLocationHit(hit)
+    })
+  }
 
-      const now = new Date().toISOString()
-      const affected = notesRef.current.filter((n) => n.folder === folderName)
-      if (affected.length > 0) {
-        const updated = affected.map((n) => ({
-          ...n,
-          folder: '',
-          isSeed: false,
-          updatedAt: now,
-          localRevision: n.localRevision + 1,
-          syncStatus: 'pending' as const,
-        }))
-        await putNotes(updated)
-        const updatedMap = new Map(updated.map((u) => [u.id, u]))
-        setNotes((prev) => sortNotes(prev.map((n) => updatedMap.get(n.id) || n)))
-        notifyOtherTabs()
-        scheduleCloudPush()
-      }
+  function followWiki(target: string) {
+    const found = notesRef.current.find(n => !n.isDeleted && titleKey(n.title) === titleKey(target))
+    if (found) navigate(found.id)
+    else if (confirm('尚无《' + target + '》，新建并打开这篇笔记？')) {
+      void handleCreateNote(undefined, activeNote?.folder, target)
+    }
+  }
 
-      if (selectedFolder === folderName) {
-        setSelectedFolder(null)
+  const searchLine = useRef<((line: number) => HTMLElement | null) | null>(null)
+  useEffect(() => {
+    if (!activeNote || locationHit?.id !== activeNote.id) return
+    const { badgeIndex, bodyTerm } = locationHit
+    if (badgeIndex === undefined && !bodyTerm) return
+    const source = activeNote.content
+    const badge = badgeIndex === undefined ? undefined : collectBadges(source)[badgeIndex]
+    return settleSearch(() => {
+      if (bridge.current?.id === activeNote.id)
+        return bridge.current.searchTarget?.(badgeIndex, bodyTerm) ?? null
+      if (!document.querySelector('.compat-trigger')) return null
+      if (viewMode === 'preview') {
+        const article = document.querySelector('[data-note-scroll] article')
+        if (badge) return article?.querySelector<HTMLElement>('[data-badge-from="' + badge.from + '"]') ?? null
+        return Array.from(article?.querySelectorAll<HTMLElement>('p,li,td,h1,h2,h3,pre') ?? [])
+          .find(el => matchAt(el.textContent ?? '', bodyTerm!) >= 0) ?? null
       }
-      pushToast(`已删除分组「${folderName}」，笔记已保留至「未分组」`, 'info')
-    },
-    [flushAllDirtyNotes, notifyOtherTabs, pushToast, scheduleCloudPush, selectedFolder],
+      const line = badge ? source.slice(0, badge.from).split('\n').length :
+        source.split('\n').findIndex(text => matchAt(visibleText(text), bodyTerm!) >= 0) + 1
+      return line ? searchLine.current?.(line) ?? null : null
+    }, () => setLocationHit(undefined))
+  }, [activeNote, locationHit, viewMode])
+
+  const chapterNav = activeNote && (
+    <div key={activeNote.id} className="note-end">
+      <Backlinks notes={notes} note={activeNote} open={navigate} />
+      <ChapterNav note={activeNote} notes={notes} open={navigate} />
+    </div>
   )
 
   const handleMoveNoteToFolder = useCallback(
-    (folderName: string) => {
-      if (!activeNote) return
-      const cleaned = folderName.trim()
+    (folderName: string, id = activeNote?.id) => {
+      if (!id) return
+      const cleaned = normalizePath(folderName)
+      if (folderName && !cleaned) return pushToast('无效目录路径', 'info')
       if (cleaned) {
         setCustomFolders((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]))
       }
-      updateNoteWithDebounce(activeNote.id, (prev) => ({
+      updateNoteWithDebounce(id, (prev) => ({
         ...prev,
         folder: cleaned,
         isSeed: false,
@@ -1458,6 +1602,51 @@ export function App() {
     }
   }, [changeMode])
 
+  function chooseResult(hit: SearchHit) {
+    setPalette(false)
+    if (hit.id) return navigate(hit.id, hit)
+    switch (hit.command) {
+      case 'new':
+        if (window.innerWidth < 768) setSidebarOpen(false)
+        return void handleCreateNote()
+      case 'view':
+        changeView(!tree)
+        setFocusMode(false)
+        setSidebarOpen(true)
+        return
+      case 'mode': return changeMode('toggle')
+      case 'split':
+        if (activeNote && !activeNote.isDeleted) previewSplit(activeNote.id)
+        else pushToast('请先打开一篇笔记', 'info')
+        return
+      case 'import': return importInput.current?.click()
+      case 'export':
+        if (activeNote) void handleExport('md')
+        else pushToast('请先打开一篇笔记', 'info')
+        return
+      case 'light': case 'clean': case 'nord': case 'dark': return setTheme(hit.command)
+    }
+  }
+
+  function openPalette() {
+    if (bridge.current && !bridge.current.flush()) return
+    setPalette(true)
+  }
+  useEffect(() => {
+    if (activeShareTarget) return
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
+          event.key.toLowerCase() !== 'k' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.repeat) return
+      if (palette) setPalette(false)
+      else if (!document.querySelector('dialog[open]')) openPalette()
+    }
+    window.addEventListener('keydown', shortcut, true)
+    return () => window.removeEventListener('keydown', shortcut, true)
+  }, [activeShareTarget, palette])
+
   // Global keyboard shortcuts
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
@@ -1618,8 +1807,8 @@ export function App() {
       } else {
         if (n.isDeleted) return false
         if (filter === 'pinned' && !n.isPinned) return false
-        if (selectedFolder !== null) {
-          const noteFolder = (n.folder || '').trim()
+        if (!tree && selectedFolder !== null) {
+          const noteFolder = normalizePath(n.folder)
           if (noteFolder !== selectedFolder) return false
         }
         if (selectedTag && !n.tags.includes(selectedTag)) return false
@@ -1628,12 +1817,12 @@ export function App() {
       if (!q) return true
       return (
         n.title.toLowerCase().includes(q) ||
-        n.content.toLowerCase().includes(q) ||
+        visibleText(n.content).toLowerCase().includes(q) ||
         n.folder.toLowerCase().includes(q) ||
         (tagQuery ? n.tags.some((t) => t.toLowerCase().includes(tagQuery)) : false)
       )
     })
-  }, [notes, filter, selectedFolder, selectedTag, searchQuery])
+  }, [notes, filter, selectedFolder, selectedTag, searchQuery, tree])
 
   const pendingCount = useMemo(
     () => notes.filter((n) => n.syncStatus === 'pending').length,
@@ -1746,9 +1935,33 @@ export function App() {
 
   return (
     <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      <input type="file" hidden multiple accept=".md,.markdown" ref={importInput}
+        onChange={e => {
+          const files = Array.from(e.target.files ?? [])
+          e.target.value = ''
+          if (files.length) void handleCreateNote(files)
+        }} />
+      {palette && <CommandPalette notes={notes} close={() => setPalette(false)} select={chooseResult} />}
+      {splitSource && (
+        <SplitDialog
+          note={splitSource}
+          folders={allFolders}
+          close={() => setSplitSource(null)}
+          save={saveSplit}
+        />
+      )}
       {!focusMode && (
         <>
-          <Sidebar onImport={files=>void handleCreateNote(files)}
+          <Sidebar
+            onSearchAll={openPalette}
+            owner={userId}
+            tree={tree}
+            changeView={changeView}
+            onSplit={previewSplit}
+            onMove={handleMoveNoteToFolder}
+            onCreateHere={(path) => void handleCreateNote(undefined, path)}
+            onExportFolder={exportFolder}
+            onImport={(files) => void handleCreateNote(files)}
             isOpen={sidebarOpen}
             width={sidebarWidth}
             notes={filteredNotes}
@@ -1775,8 +1988,8 @@ export function App() {
             onChangeFilter={setFilter}
             onSelectFolder={setSelectedFolder}
             onCreateFolder={handleCreateFolder}
-            onRenameFolder={(o, n) => void handleRenameFolder(o, n)}
-            onDeleteFolder={(f) => void handleDeleteFolder(f)}
+            onRenameFolder={(o, n) => changeFolder(o, n)}
+            onDeleteFolder={(f) => changeFolder(f)}
             onSelectTag={setSelectedTag}
             onEmptyTrash={handleEmptyTrash}
             onChangeTheme={setTheme}
@@ -1801,6 +2014,7 @@ export function App() {
 
       <main className="flex-1 flex flex-col min-w-0 h-full">
         <TopBar
+          onSplit={() => activeNote && previewSplit(activeNote.id)}
           note={activeNote}
           folders={allFolders}
           headingCount={outlineHeadings.length}
@@ -1850,9 +2064,22 @@ export function App() {
 
         <div className="flex-1 flex min-h-0">
           {activeNote ? (
-            <div className="flex-1 flex min-w-0 min-h-0">
+            <div className="flex-1 flex min-w-0 min-h-0"
+              onClickCapture={event => {
+                const chip = (event.target as HTMLElement).closest<HTMLElement>('.wiki-chip[data-wiki]')
+                if (chip?.dataset.wiki) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  followWiki(chip.dataset.wiki)
+                }
+              }}
+              onKeyDownCapture={event => {
+                if (event.key === 'Enter' && (event.target as HTMLElement).matches('.wiki-chip'))
+                  (event.target as HTMLElement).click()
+              }}>
               <Suspense fallback={<div className="m-auto text-sm text-[var(--text-muted)]">打开笔记…</div>}>
-              <TiptapEditor onDiagnosticLine={line=>{
+              <TiptapEditor wikiNotes={notes} onWikiCreate={title=>void handleCreateNote(undefined,activeNote.folder,title,true)}
+                chapterNav={chapterNav} onDiagnosticLine={line=>{
                 setViewMode('live')
                 requestAnimationFrame(()=>editorJumpToLineRef.current?.(line,true))
               }} key={activeNote.id} note={activeNote} bridge={bridge} onIndex={setDocIndex}
@@ -1867,7 +2094,7 @@ export function App() {
                     updatedAt:new Date().toISOString(),localRevision:prev.localRevision+1,syncStatus:'pending'}))
                 }}>
                 <div hidden={viewMode !== 'live'} className="w-full h-full min-w-0 min-h-0">
-                  <MarkdownEditor
+                  <MarkdownEditor searchLine={searchLine} chapterNav={chapterNav}
                     answers={answers} registerBadgeJump={registerEditorBadge}
                     noteId={activeNote.id}
                     title={activeNote.title}
@@ -1913,7 +2140,7 @@ export function App() {
                 </div>
               {viewMode === 'preview' && (
                 <div className="w-full h-full min-h-0">
-                  <MarkdownPreview
+                  <MarkdownPreview chapterNav={chapterNav}
                     answers={answers} registerBadgeJump={registerPreviewBadge}
                     noteId={activeNote.id}
                     title={activeNote.title}
