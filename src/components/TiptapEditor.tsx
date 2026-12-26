@@ -1,3 +1,4 @@
+import { WikiSuggest } from './WikiTools'
 import { ScrollTools } from './ScrollTools'
 import { BlockTools, jumpEnd } from './BlockTools'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
@@ -31,6 +32,9 @@ import { TiptapTools, type Field } from './TiptapTools'
 import './tiptap.css'
 
 interface Props {
+  wikiNotes?: Note[]
+  onWikiCreate?: (title:string) => void
+  chapterNav?: React.ReactNode
   onDiagnosticLine?: (line: number) => void
   note: Note
   readOnly: boolean
@@ -317,9 +321,9 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           if (literal) return pasteText(plain)
           if (!view.state.selection.empty && /^https?:\/\//i.test(plain) && safeLink(plain))
             return e.commands.setLink({ href: plain })
-          if (data?.getData('text/html') && !/data-mode/i.test(plain)) return false
+          if (data?.getData('text/html') && !/data-mode|\[\[/i.test(plain)) return false
           if (
-            !/(?:^|\n)(?:#{1,6} |[-*+] |\d+\. |> |\x60{3}|~~~|\||\$\$)|\*\*|~~|\$[^$\n]+\$|==|<mark\b|\]\(/.test(
+            !/(?:^|\n)(?:#{1,6} |[-*+] |\d+\. |> |\x60{3}|~~~|\||\$\$)|\*\*|~~|\$[^$\n]+\$|==|<mark\b|\[\[|\]\(/.test(
               plain,
             )
           )
@@ -507,6 +511,10 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         />
         {editor && !editor.isDestroyed && !readOnly && <BlockTools e={editor} />}
         <div ref={host} className="folio-host" />
+        {editor && !editor.isDestroyed && !readOnly && props.wikiNotes && props.onWikiCreate && (
+          <WikiSuggest editor={editor} notes={props.wikiNotes} id={note.id} create={props.onWikiCreate} />
+        )}
+        {props.chapterNav}
         {editor && !editor.isDestroyed && (
           <TiptapTools
             editor={editor}

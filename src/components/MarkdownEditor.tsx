@@ -78,6 +78,7 @@ function computeSelectionBubblePos(
 }
 
 interface MarkdownEditorProps extends BadgeNavigation {
+  chapterNav?: React.ReactNode
   noteId: string
   title: string
   content: string
@@ -179,6 +180,7 @@ export function MarkdownEditor({
   onScrollRatioChange,
   registerContentReplace,
   answers, registerBadgeJump, registerJumpToLine,
+  chapterNav,
 }: MarkdownEditorProps) {
   const editorHostRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -908,6 +910,7 @@ export function MarkdownEditor({
             }}
           />
         </div>
+        {chapterNav}
       </div>
 
       {isDraggingOver && (

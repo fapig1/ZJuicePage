@@ -1,0 +1,238 @@
+.chapter-dialog input:not([type='checkbox']):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.14);
+}
+.search-trigger {
+  position: absolute;
+  right: 5px;
+  font-size: 10px;
+  line-height: 18px;
+  padding: 0 6px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.search-trigger:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.search-dialog,
+.wiki-suggest {
+  position: fixed;
+  z-index: 155;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 17px;
+  box-shadow: 0 18px 65px rgba(0, 0, 0, 0.19);
+  font-size: 14px;
+  overflow: hidden;
+}
+.search-dialog {
+  width: min(580px, 94vw);
+  margin: 0 auto;
+  inset: calc(var(--view-top, 0px) + min(12vh, 64px)) 0 auto;
+  max-height: calc(var(--app-height, 100vh) - 90px);
+}
+.search-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.search-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.27);
+}
+.search-dialog header,
+.search-dialog footer,
+.search-dialog button,
+.wiki-suggest button,
+.backlinks summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.search-dialog header,
+.search-dialog footer {
+  flex-shrink: 0;
+  padding: 14px 18px;
+  color: var(--text-muted);
+}
+.search-dialog header {
+  border-bottom: 1px solid var(--border-subtle);
+}
+.search-dialog header input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  font-size: 16px;
+  color: var(--text-primary);
+}
+.search-dialog header button {
+  padding: 5px;
+}
+.search-dialog footer {
+  border-top: 1px solid var(--border-subtle);
+  justify-content: space-between;
+  font-size: 11px;
+  padding: 10px 18px;
+}
+.search-dialog section,
+.wiki-suggest {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 8px 10px;
+}
+.search-dialog h3,
+.wiki-suggest h3 {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 10px 12px 5px;
+  font-weight: 600;
+}
+.search-dialog p {
+  padding: 32px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.search-dialog button,
+.wiki-suggest button,
+.backlinks button {
+  cursor: pointer;
+  text-align: left;
+  border-radius: 9px;
+}
+.search-dialog section button,
+.wiki-suggest button {
+  width: 100%;
+  padding: 9px 12px;
+  transition: background 140ms;
+}
+.search-dialog button:hover,
+.wiki-suggest button:hover,
+.backlinks button:hover {
+  background: var(--bg-hover);
+}
+.search-dialog [aria-selected='true'],
+.wiki-suggest [aria-selected='true'] {
+  background: rgba(var(--accent-rgb), 0.1);
+}
+.search-dialog svg,
+.wiki-suggest svg,
+.backlinks summary svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.search-dialog button span,
+.wiki-suggest span {
+  min-width: 0;
+  flex: 1;
+}
+.search-dialog strong,
+.search-dialog small,
+.wiki-suggest span,
+.wiki-suggest small,
+.backlinks span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-dialog strong,
+.backlinks strong {
+  font-weight: 500;
+}
+.search-dialog small,
+.wiki-suggest small,
+.backlinks small,
+.backlinks span {
+  color: var(--text-secondary);
+  margin-top: 3px;
+  font-size: 12px;
+}
+.search-dialog mark {
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+  border-radius: 3px;
+}
+.wiki-suggest {
+  width: min(288px, 94vw);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.wiki-chip {
+  display: inline;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  border-radius: 5px;
+  padding: 1px 5px;
+  background: rgba(var(--accent-rgb), 0.09);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 140ms;
+  overflow-wrap: anywhere;
+}
+.wiki-chip:hover {
+  background: rgba(var(--accent-rgb), 0.17);
+}
+.wiki-chip::before {
+  content: '↗';
+  font-size: 0.82em;
+  margin-right: 3px;
+}
+.backlinks {
+  max-width: var(--editor-content-max-width, 760px);
+  margin: 20px auto 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+  padding-top: 12px;
+  color: var(--text-primary);
+}
+.backlinks:last-child {
+  padding-bottom: 150px;
+}
+.backlinks summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--text-secondary);
+  padding: 6px 3px;
+  gap: 7px;
+}
+.backlinks summary::-webkit-details-marker {
+  display: none;
+}
+.backlinks[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.backlinks button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+}
+.backlinks small {
+  margin-left: 10px;
+  color: var(--text-muted);
+}
+.note-end:empty {
+  display: none;
+}
+@media (max-width: 767px), (max-height: 500px) {
+  .search-dialog {
+    top: calc(var(--view-top, 0px) + 10px);
+    max-height: calc(var(--app-height, 100vh) - 24px);
+  }
+  .search-dialog header {
+    padding: 10px 12px;
+  }
+  .search-dialog footer {
+    display: none;
+  }
+  .search-dialog section button {
+    padding: 10px 8px;
+  }
+  .search-trigger {
+    padding: 3px 7px;
+  }
+}

@@ -1,3 +1,4 @@
+import { wikiExtension } from '../wikilinks'
 import { calloutPrefix } from '../callouts'
 import { emphasisTokenizer } from '../markdown'
 import { figureLayout as layout, normalizeCaption } from '../imageMarkdown'
@@ -39,6 +40,7 @@ const lexer = new Marked({
   gfm: true,
   tokenizer: emphasisTokenizer,
   extensions: [
+    wikiExtension,
     {
       name: 'blockMath',
       level: 'block',
@@ -106,6 +108,8 @@ function inline(tokens: Token[], marks: M[] = []): J[] {
         return [{ type: 'inlineImage', attrs: imageAttrs(t as Tokens.Image), marks }]
       case 'br':
         return [{ type: 'hardBreak', marks }]
+      case 'wikiLink':
+        return [{ type: 'wikiLink', attrs: { raw: t.raw }, marks }]
       case 'inlineMath':
         return [{ type: 'inlineMath', attrs: { tex: t.tex }, marks }]
       case 'strong':
@@ -146,7 +150,7 @@ function inline(tokens: Token[], marks: M[] = []): J[] {
             attrs: { color: m.color, explicitColor: b ? !!m.explicitColor : m.syntax === 'mark' },
           })
         const result = inline(t.tokens!, next)
-        if (!result.length || (b && !result.some((n) => n.text?.trim()))) unsafe('Empty mark')
+        if (!result.length || (b && !result.some((n) => n.text?.trim() || n.type === 'wikiLink'))) unsafe('Empty mark')
         return result
       }
       default:
@@ -472,6 +476,9 @@ function writeInline(nodes: J[]): string {
         break
       case 'inlineImage':
         text += writeFigure({ ...a, width: 'full', align: 'center' })
+        break
+      case 'wikiLink':
+        text += a.raw
         break
       case 'inlineMath':
         text += '$' + a.tex + '$'

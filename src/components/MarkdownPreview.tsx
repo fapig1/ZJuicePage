@@ -11,6 +11,7 @@ import {
 import { TagBar } from './TagBar'
 
 interface MarkdownPreviewProps extends BadgeNavigation {
+  chapterNav?: React.ReactNode
   noteId?: string
   title: string
   content: string
@@ -42,6 +43,7 @@ export function MarkdownPreview({
   onAddTag,
   onRemoveTag,
   answers, registerBadgeJump, registerJumpToHeading,
+  chapterNav,
 }: MarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const articleRef = useRef<HTMLElement>(null)
@@ -210,6 +212,7 @@ export function MarkdownPreview({
           dangerouslySetInnerHTML={articleHtml}
         />
         <BadgeLayer host={articleRef} matches={matches} noteId={noteId} answers={answers} />
+        {chapterNav}
       </div>
     </div>
   )

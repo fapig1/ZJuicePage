@@ -1,3 +1,4 @@
+import { wikiExtension } from './wikilinks'
 import { callouts, calloutPrefix, type Callout } from './callouts'
 import { privateImagePattern, figureLayout } from './imageMarkdown'
 import DOMPurify from 'dompurify'
@@ -278,7 +279,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
 
   const markedInstance = new Marked({ gfm: true, breaks: true })
   markedInstance.use({
-    extensions: [mathBlockExtension, mathInlineExtension, highlightExtension],
+    extensions: [mathBlockExtension, mathInlineExtension, highlightExtension, wikiExtension],
     tokenizer: emphasisTokenizer,
   })
 
@@ -328,7 +329,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
 
   const sanitized = DOMPurify.sanitize(rawHtml, {
     ALLOWED_URI_REGEXP,
-    ADD_ATTR: ['data-checkbox-index', 'target', 'rel', 'data-ink-math-slot', 'data-color', 'data-shape', 'data-mode', 'data-id', 'data-body'],
+    ADD_ATTR: ['data-wiki', 'data-checkbox-index', 'target', 'rel', 'data-ink-math-slot', 'data-color', 'data-shape', 'data-mode', 'data-id', 'data-body'],
     // The element hook above only admits checkbox inputs. Keep their non-URL type.
     ADD_URI_SAFE_ATTR: ['start', 'type'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'svg'],

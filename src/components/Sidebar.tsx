@@ -1,5 +1,10 @@
+import { publicMarkdown } from '../lib/wikilinks'
+import { Actions, Worktree, type TreeActions } from './Worktree'
 import {
   AlertTriangle,
+  List,
+  ListTree,
+  Download,
   Check,
   ChevronDown,
   ChevronRight,
@@ -35,19 +40,21 @@ const excerpts = new WeakMap<Note, string>()
 function noteExcerpt(note: Note) {
   const cached = excerpts.get(note)
   if (cached !== undefined) return cached
-  const text = extractExcerpt(note.content, 90)
+  const text = extractExcerpt(publicMarkdown(note.content), 90)
   excerpts.set(note, text)
   return text
 }
 
-interface SidebarProps {
+interface SidebarProps extends TreeActions {
+  onSearchAll?: () => void
+  tree?: boolean
+  changeView?: (tree: boolean) => void
   isOpen: boolean
   width: number
   notes: Note[]
   allActiveNotesCount: number
   ungroupedCount: number
   folderCounts: Record<string, number>
-  folders: string[]
   selectedFolder: string | null
   activeNoteId: string | null
   searchQuery: string
@@ -65,9 +72,6 @@ interface SidebarProps {
   onChangeSearch: (q: string) => void
   onChangeFilter: (f: SidebarFilter) => void
   onSelectFolder: (folder: string | null) => void
-  onCreateFolder: (name: string) => void
-  onRenameFolder: (oldName: string, newName: string) => void
-  onDeleteFolder: (name: string) => void
   onSelectTag: (tag: string | null) => void
   onEmptyTrash: () => void
   onChangeTheme: (theme: ThemeMode) => void
@@ -87,39 +91,41 @@ const THEME_SWATCHES: Array<{
   { id: 'dark', label: '墨炭', bg: '#181715', accent: '#da702c' },
 ]
 
-export function Sidebar({
-  isOpen,
-  width,
-  notes,
-  allActiveNotesCount,
-  ungroupedCount,
-  folderCounts,
-  folders,
-  selectedFolder,
-  activeNoteId,
-  searchQuery,
-  filter,
-  selectedTag,
-  allTags,
-  theme,
-  typography,
-  syncSummary,
-  onCloseMobile,
-  onCollapseDesktop,
-  onImport,onCreateNote,
-  onSelectNote,
-  onChangeSearch,
-  onChangeFilter,
-  onSelectFolder,
-  onCreateFolder,
-  onRenameFolder,
-  onDeleteFolder,
-  onSelectTag,
-  onEmptyTrash,
-  onChangeTheme,
-  onChangeTypography,
-  onOpenSyncModal,
-}: SidebarProps) {
+export function Sidebar(props: SidebarProps) {
+  const {
+    isOpen,
+    width,
+    notes,
+    allActiveNotesCount,
+    ungroupedCount,
+    folderCounts,
+    folders,
+    selectedFolder,
+    activeNoteId,
+    searchQuery,
+    filter,
+    selectedTag,
+    allTags,
+    theme,
+    typography,
+    syncSummary,
+    onCloseMobile,
+    onCollapseDesktop,
+    onImport,onCreateNote,
+    onSelectNote,
+    onChangeSearch,
+    onChangeFilter,
+    onSelectFolder,
+    onCreateFolder,
+    onRenameFolder,
+    onDeleteFolder,
+    onSelectTag,
+    onEmptyTrash,
+    onChangeTheme,
+    onChangeTypography,
+    onOpenSyncModal,
+  } = props
+  const tree = props.tree && filter !== 'trash'
   const [foldersExpanded, setFoldersExpanded] = useState(true)
   const [creatingFolder, setCreatingFolder] = useState(false)
   const [newFolderInput, setNewFolderInput] = useState('')
@@ -254,13 +260,16 @@ export function Sidebar({
             value={searchQuery}
             onChange={(e) => onChangeSearch(e.target.value)}
             placeholder="搜索标题、正文或标签"
-            className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
+            className="w-full pl-8 pr-14 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
           />
+          <button className="search-trigger" title="全局搜索" aria-label="全局搜索" onClick={props.onSearchAll}>
+            {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
+          </button>
           {searchQuery && (
             <button
               type="button"
               onClick={() => onChangeSearch('')}
-              className="absolute right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="absolute right-14 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               aria-label="清空搜索"
             >
               <X className="w-3.5 h-3.5" />
@@ -297,30 +306,38 @@ export function Sidebar({
             <div className="flex items-center justify-between px-1 mb-1">
               <button
                 type="button"
-                onClick={() => setFoldersExpanded((v) => !v)}
+                onClick={() => tree ? setCreatingFolder(v => !v) : setFoldersExpanded((v) => !v)}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
-                {foldersExpanded ? (
+                {tree ? <FolderOpen size={13}/> : foldersExpanded ? (
                   <ChevronDown className="w-3 h-3" />
                 ) : (
                   <ChevronRight className="w-3 h-3" />
                 )}
-                <span>分组</span>
+                <span>{tree ? '目录' : '分组'}</span>
               </button>
+              <div className="tree-switch">
+                {[List, ListTree].map((Icon, i) => (
+                  <button key={i} title={i ? '目录树' : '列表'} aria-pressed={!!tree === !!i}
+                    onClick={() => props.changeView?.(!!i)}>
+                    <Icon size={15} />
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setFoldersExpanded(true)
                   setCreatingFolder((v) => !v)
                 }}
-                title="新建分组"
+                title={tree?'新建目录':'新建分组'}
                 className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {foldersExpanded && (
+            {(tree ? creatingFolder : foldersExpanded) && (
               <div className="space-y-0.5 max-h-40 overflow-y-auto pr-0.5">
                 {creatingFolder && (
                   <form
@@ -350,7 +367,7 @@ export function Sidebar({
                   </form>
                 )}
 
-                {/* All folders item */}
+                {!tree && <>
                 <button
                   type="button"
                   onClick={() => onSelectFolder(null)}
@@ -435,6 +452,7 @@ export function Sidebar({
 
                       <div className="flex items-center gap-1 shrink-0">
                         <div className="flex md:hidden md:group-hover:flex items-center gap-0.5 text-[var(--text-muted)]">
+                          <button title="导出整目录 (.md)" onClick={()=>props.onExportFolder?.(folderName)}><Download size={13}/></button>
                           <button
                             type="button"
                             title="重命名分组"
@@ -463,7 +481,7 @@ export function Sidebar({
                       </div>
                     </div>
                   )
-                })}
+                })}</>}
               </div>
             )}
           </div>
@@ -519,7 +537,10 @@ export function Sidebar({
 
       {/* Note List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-        {notes.length === 0 ? (
+        {tree ? (
+          <Worktree key={props.owner || 'local'} notes={notes} active={activeNoteId}
+            actions={props} open={(id) => { onSelectNote(id); onCloseMobile() }} />
+        ) : notes.length === 0 ? (
           <div className="h-44 flex flex-col items-center justify-center text-center px-4 text-[var(--text-muted)] text-xs gap-2">
             <FileText className="w-7 h-7 opacity-40" />
             <p>{filter === 'trash' ? '回收站空空如也' : '没有匹配的笔记'}</p>
@@ -528,14 +549,14 @@ export function Sidebar({
           notes.map((n) => {
             const isActive = n.id === activeNoteId
             return (
+              <div className="relative group" key={n.id}>
               <button
-                key={n.id}
                 type="button"
                 onClick={() => {
                   onSelectNote(n.id)
                   onCloseMobile()
                 }}
-                className={`relative w-full text-left p-2.5 pl-3 rounded-xl transition-all duration-150 cursor-pointer border ${
+                className={`relative w-full text-left p-2.5 pl-3 pr-7 rounded-xl transition-all duration-150 cursor-pointer border ${
                   isActive
                     ? 'bg-[var(--bg-surface)] border-[var(--accent)]/30 shadow-[var(--shadow-card)]'
                     : 'bg-transparent border-transparent hover:bg-[var(--bg-hover)] hover:translate-x-0.5'
@@ -582,6 +603,10 @@ export function Sidebar({
                   )}
                 </div>
               </button>
+                {!n.isDeleted && (
+                  <div className="absolute right-0 top-1"><Actions item={n} actions={props} /></div>
+                )}
+              </div>
             )
           })
         )}

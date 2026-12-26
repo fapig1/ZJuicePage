@@ -1,3 +1,5 @@
+import { parser } from '@lezer/markdown'
+import { readingOrder, type Branch } from './worktree'
 import { imageAtUrl } from './imageMarkdown'
 import { staticBadges } from './badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -5,7 +7,7 @@ import katexCssUrl from 'katex/dist/katex.min.css?url'
 import { buildExportCss } from '../styles/exportCss'
 import type { FontMode, Note, ThemeMode } from '../types/note'
 import { resolveExportImages } from './images'
-import { renderMarkdown, stripFigureLayout } from './markdown'
+import { extractOutlineHeadings, renderMarkdown, stripFigureLayout } from './markdown'
 import { escapeHtml, sanitizeFilename } from './utils'
 
 function resolveKatexStylesheetUrl(): string {
@@ -32,20 +34,94 @@ export async function exportAsMarkdown(
   supabase: SupabaseClient | null,
   isOnline: boolean,
 ): Promise<{ missingImages: number }> {
-  const { dataUriByRef, missingCount } = await resolveExportImages(
-    note.content,
-    supabase,
-    isOnline,
+  const { finalMd, missingImages } = await markdownFile(note, supabase, isOnline)
+  triggerBlobDownload(
+    new Blob([finalMd], { type: 'text/markdown;charset=utf-8' }),
+    sanitizeFilename(note.title) + '.md',
   )
+  return { missingImages }
+}
+
+// Apply edits backwards so all offsets refer to the unmodified chapter.
+function bookChapter(markdown: string, index: number) {
+  const source = staticBadges(markdown)
+  const tree = parser.parse(source)
+  const labels = new Set<string>()
+  const edits: { at: number; text: string }[] = []
+  const prefix = 'ch-' + (index + 1) + '-'
+  tree.iterate({
+    enter(node) {
+      if (node.name === 'LinkLabel' && node.node.parent?.name === 'LinkReference') {
+        labels.add(source.slice(node.from + 1, node.to - 1).toLowerCase())
+      }
+    },
+  })
+  if (labels.size)
+    tree.iterate({
+      enter(node) {
+        if (
+          node.name === 'LinkLabel' &&
+          labels.has(source.slice(node.from + 1, node.to - 1).toLowerCase())
+        ) {
+          edits.push({ at: node.from + 1, text: prefix })
+        }
+        if (
+          (node.name === 'Link' || node.name === 'Image') &&
+          !node.node.getChild('LinkLabel') &&
+          !node.node.getChild('URL')
+        ) {
+          const word = source.slice(node.from + (node.name === 'Image' ? 2 : 1), node.to - 1)
+          if (labels.has(word.toLowerCase()))
+            edits.push({ at: node.to, text: '[' + prefix + word + ']' })
+        }
+      },
+    })
+  const lines = source.split('\n')
+  const levels = new Set(extractOutlineHeadings(source).map((h) => h.line))
+  let offset = 0
+  lines.forEach((line, i) => {
+    if (levels.has(i + 1)) edits.push({ at: offset, text: '##' })
+    offset += line.length + 1
+  })
+  let result = source
+  for (const { at, text } of edits.sort((a, b) => b.at - a.at))
+    result = result.slice(0, at) + text + result.slice(at)
+  return result
+}
+
+export function directoryBook(node: Branch): Note {
+  const chapters = readingOrder(node)
+  const content = [
+    '# ' + node.name,
+    ...chapters.map((n, index) => {
+      const subpath = n.folder
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(node.path.split('/').length)
+      const title = [...subpath, n.title || '无标题笔记'].join(' / ')
+      return '## ' + title + '\n\n' + bookChapter(n.content, index)
+    }),
+  ].join('\n\n')
+  return { ...chapters[0], title: node.name, content }
+}
+
+export async function markdownFile(note: Note, supabase: SupabaseClient | null, isOnline: boolean) {
+  const { dataUriByRef, missingCount } = await resolveExportImages(note.content, supabase, isOnline)
 
   let body = stripFigureLayout(staticBadges(note.content))
   const refLines: string[] = []
-  let imgCounter = 0
+  const seen = new Map<string, string>()
 
   for (const [refUrl, dataUri] of dataUriByRef.entries()) {
     body = body.replace(imageAtUrl(refUrl), (_match, alt: string, title?: string) => {
-      const refId = 'img-' + ++imgCounter
-      refLines.push('[' + refId + ']: ' + dataUri + (title ? ' "' + title + '"' : ''))
+      const target = dataUri + (title ? ' "' + title + '"' : '')
+      let refId = seen.get(target)
+      if (!refId) {
+        refId = 'img-' + (seen.size + 1)
+        seen.set(target, refId)
+        refLines.push('[' + refId + ']: ' + target)
+      }
       return '![' + (alt || '图片') + '][' + refId + ']'
     })
   }
@@ -56,10 +132,7 @@ export async function exportAsMarkdown(
   const footerRefs = refLines.length > 0 ? `\n\n${refLines.join('\n')}\n` : ''
   const finalMd = `${titleHeader}${body}${footerRefs}`
 
-  const filename = `${sanitizeFilename(note.title)}.md`
-  triggerBlobDownload(new Blob([finalMd], { type: 'text/markdown;charset=utf-8' }), filename)
-
-  return { missingImages: missingCount }
+  return { finalMd, missingImages: missingCount }
 }
 
 export async function exportAsHtml(
