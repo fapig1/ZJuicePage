@@ -1,3 +1,4 @@
+import { alignHeading } from '../lib/alignHeading'
 import { settleSearch } from '../lib/searchScroll'
 import { SplitDialog } from '../components/Chapters'
 import { act, type ReactNode } from 'react'
@@ -311,4 +312,25 @@ it('follows expansion when backlinks push the chapter into floating controls', a
   host.querySelector('nav button')!.getBoundingClientRect = () => new DOMRect(181, 610, 157, 67)
   host.querySelector('summary')!.click()
   await vi.waitFor(() => expect(root.scrollTo).toHaveBeenCalledWith({top: root.scrollHeight, behavior: 'smooth'}))
+})
+
+it('lets the latest outline or search jump take over until manual scrolling', () => {
+  vi.useFakeTimers()
+  try {
+    const root = mount(<div />)
+    const heading = vi.fn(() => 48)
+    alignHeading(root, heading)
+    const done = vi.fn()
+    settleSearch(() => null, done)
+    vi.advanceTimersByTime(200)
+    expect(heading).not.toHaveBeenCalled()
+    alignHeading(root, heading)
+    expect(done).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(40)
+    expect(heading).toHaveBeenCalled()
+    window.dispatchEvent(new Event('wheel'))
+    heading.mockClear()
+    vi.advanceTimersByTime(200)
+    expect(heading).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
 })

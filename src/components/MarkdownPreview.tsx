@@ -1,3 +1,4 @@
+import { alignHeading } from '../lib/alignHeading'
 import { ScrollTools } from './ScrollTools'
 import { BadgeLayer, usePreviewBadges, type BadgeNavigation } from './BadgeLayer'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -157,15 +158,19 @@ export function MarkdownPreview({
   // Outline jump-to-heading support
   useEffect(() => {
     if (!registerJumpToHeading) return
+    let stopJump: (() => void) | undefined
     registerJumpToHeading((headingIndex: number) => {
       const article = articleRef.current
       if (!article) return
-      const headings = article.querySelectorAll('h1, h2, h3')
+      const headings = article.querySelectorAll('h1, h2, h3, h4, h5, h6')
       const target = headings[headingIndex] as HTMLElement | undefined
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }
+      stopJump?.()
+      if (target && containerRef.current)
+        stopJump = alignHeading(containerRef.current, () =>
+          target.isConnected ? target.getBoundingClientRect().top : undefined,
+        )
     })
+    return () => stopJump?.()
   }, [registerJumpToHeading])
 
   const handleArticleClick = (e: React.MouseEvent<HTMLElement>) => {
@@ -188,7 +193,7 @@ export function MarkdownPreview({
   return (
     <div
       data-note-scroll="" ref={containerRef}
-      className="h-full overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 bg-[var(--bg-app)]"
+      className="h-full outline-scroll overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 bg-[var(--bg-app)]"
     >
       <ScrollTools root={containerRef} reading jump={() => {}} />
       <div className="max-w-[var(--editor-content-max-width,760px)] mx-auto pb-16">

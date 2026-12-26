@@ -1,5 +1,6 @@
 import { matchAt } from '../lib/globalSearch'
 import { WikiSuggest } from './WikiTools'
+import { alignHeading } from '../lib/alignHeading'
 import { ScrollTools } from './ScrollTools'
 import { BlockTools, jumpEnd } from './BlockTools'
 import { AddMarkStep, RemoveMarkStep } from '@tiptap/pm/transform'
@@ -181,6 +182,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
       indexTimer = 0
     let previous = note.content
     const scroller = root.current!
+    let stopJump: (() => void) | undefined
     function upload(file: File, done: (attrs: FigureAttrs) => void) {
       void latest.current.upload(file, (token, d) => {
         if (disposed || !e.isEditable) return
@@ -438,7 +440,18 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
       },
       jump: (pos) => {
         if (pos > e.state.doc.content.size) return
+        stopJump?.()
         reveal(e.view, pos)
+        if (e.state.doc.nodeAt(pos)?.type.name === 'heading') {
+          const heading = e.view.nodeDOM(pos)
+          if (heading instanceof HTMLElement) {
+            stopJump = alignHeading(scroller, () =>
+              heading.isConnected ? heading.getBoundingClientRect().top : undefined,
+            )
+            flashBadge(heading)
+          }
+          return
+        }
         requestAnimationFrame(() => {
           if (disposed) return
           const target =
@@ -456,6 +469,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
     setEditor(e)
     return () => {
       if (dirty) flush()
+      stopJump?.()
       disposed = true
       clearTimeout(indexTimer)
       clearTimeout(timer)
@@ -608,6 +622,7 @@ function Lightbox({ image, close }: { image: LightboxImage; close: () => void })
         ×
       </button>
       <img
+        decoding="async"
         alt={image.alt}
         src={image.url}
         onClick={() => setZoom(!zoom)}

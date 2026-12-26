@@ -1,3 +1,4 @@
+import { interruptOnNavigation } from './alignHeading'
 import { flashBadge } from './badges'
 import { getViewportBounds } from './overlayPosition'
 
@@ -6,12 +7,12 @@ export function settleSearch(find: () => HTMLElement | null, done: () => void) {
   let timer = 0, frame = 0, passes = 0, attempts = 0
   let target: HTMLElement | null = null
   const viewport = window.visualViewport
-  const interrupts = ['pointerdown', 'touchstart', 'wheel', 'keydown']
+  const release = interruptOnNavigation(stop)
   function cleanup() {
     clearTimeout(timer)
     cancelAnimationFrame(frame)
     viewport?.removeEventListener('resize', resize)
-    for (const type of interrupts) window.removeEventListener(type, stop, true)
+    release()
   }
   function stop() {
     cleanup()
@@ -45,7 +46,6 @@ export function settleSearch(find: () => HTMLElement | null, done: () => void) {
     flashBadge(target)
     stop()
   }
-  for (const type of interrupts) window.addEventListener(type, stop, true)
   viewport?.addEventListener('resize', resize)
   schedule(160)
   return cleanup
