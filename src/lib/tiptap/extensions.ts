@@ -3,6 +3,7 @@ import { Code } from '@tiptap/extension-code'
 import { callouts, type Callout } from '../callouts'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { TextSelection } from '@tiptap/pm/state'
+import { canJoin } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { DOMSerializer } from '@tiptap/pm/model'
@@ -241,6 +242,14 @@ function handleTab(editor: Editor, backwards: boolean) {
   return true
 }
 
+function isMergeableListPair(prev: PMNode, curr: PMNode) {
+  const a = prev.type.name
+  const b = curr.type.name
+  if (a === 'orderedList' && b === 'orderedList') return true
+  const unordered = (name: string) => name === 'bulletList' || name === 'taskList'
+  return unordered(a) && unordered(b)
+}
+
 const Protocol = Extension.create({
   name: 'folioProtocol',
   priority: 1100,
@@ -424,6 +433,53 @@ const Protocol = Extension.create({
           decorations(state) {
             return this.getState(state)
           },
+        },
+      }),
+      new Plugin({
+        // Markdown merges adjacent lists sharing a marker class (ordered or
+        // unordered `-`), so join them immediately to keep round-tripping lossless.
+        appendTransaction(transactions, _old, state) {
+          if (!transactions.some((tr) => tr.docChanged)) return null
+          const { bulletList, taskList } = state.schema.nodes
+          const seen = new Set<number>()
+          const joins: number[] = []
+          for (let i = 0; i < transactions.length; i++) {
+            const tr = transactions[i]
+            if (!tr.docChanged) continue
+            for (const { newRange } of getChangedRanges(tr)) {
+              let from = newRange.from
+              let to = newRange.to
+              for (let j = i + 1; j < transactions.length; j++) {
+                from = transactions[j].mapping.map(from, -1)
+                to = transactions[j].mapping.map(to, 1)
+              }
+              const start = Math.max(0, from - 1)
+              const end = Math.min(state.doc.content.size, to + 1)
+              if (start > end) continue
+              state.doc.nodesBetween(start, end, (node, pos, parent, index) => {
+                if (
+                  index > 0 &&
+                  parent &&
+                  !seen.has(pos) &&
+                  isMergeableListPair(parent.child(index - 1), node)
+                ) {
+                  seen.add(pos)
+                  joins.push(pos)
+                }
+              })
+            }
+          }
+          if (!joins.length) return null
+          joins.sort((a, b) => b - a)
+          const tr = state.tr
+          for (const pos of joins) {
+            const { nodeBefore, nodeAfter } = tr.doc.resolve(pos)
+            if (!nodeBefore || !nodeAfter || !isMergeableListPair(nodeBefore, nodeAfter)) continue
+            if (nodeBefore.type === taskList && nodeAfter.type === bulletList)
+              tr.setNodeMarkup(pos - nodeBefore.nodeSize, bulletList)
+            if (canJoin(tr.doc, pos)) tr.join(pos)
+          }
+          return tr.docChanged ? tr : null
         },
       }),
       new Plugin({
