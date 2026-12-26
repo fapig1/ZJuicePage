@@ -94,3 +94,65 @@ it('keeps hyphens in prose and preserves the divider shortcut', () => {
   editor.destroy()
   expect(type('---').type).toBe('horizontalRule')
 })
+
+function selectText(md: string, text: string) {
+  type('', '# Heading\n\n' + md)
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  document.body.append(editor.view.dom)
+  editor.state.doc.descendants((node, pos) => {
+    if (!node.text?.includes(text)) return
+    const from = pos + node.text.indexOf(text)
+    editor.commands.setTextSelection({ from, to: from + text.length })
+  })
+  editor.view.focus()
+}
+
+function pressTab(shiftKey = false) {
+  const event = new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, shiftKey, cancelable: true })
+  editor.view.dom.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(true)
+  expect(document.activeElement).toBe(editor.view.dom)
+}
+
+function selected() {
+  const { from, to } = editor.state.selection
+  return editor.state.doc.textBetween(from, to)
+}
+
+it.each(['- ', '1. ', '- [ ] '])('keeps selected text while nesting and lifting %s', (prefix) => {
+  selectText(prefix + 'first\n' + prefix + 'second sentence.', 'second sentence.')
+  pressTab()
+  expect(editor.view.dom.querySelector('li li')?.textContent).toContain('second sentence.')
+  expect(selected()).toBe('second sentence.')
+  pressTab(true)
+  expect(editor.view.dom.querySelector('li li')).toBeNull()
+  expect(selected()).toBe('second sentence.')
+})
+
+it.each(['- ', '1. ', '- [ ] ', '', '## ', '> '])('consumes Tab without replacing %s text', (prefix) => {
+  selectText(prefix + 'first sentence.', 'first sentence.')
+  const before = editor.state.doc
+  pressTab()
+  expect(editor.state.doc.eq(before)).toBe(true)
+  expect(selected()).toBe('first sentence.')
+})
+
+it('adds a row from the last table cell and returns to the previous cell', () => {
+  selectText('| head |\n| --- |\n| last |', 'last')
+  editor.commands.setTextSelection(editor.state.selection.to)
+  pressTab()
+  expect(editor.view.dom.querySelectorAll('tr')).toHaveLength(3)
+  pressTab(true)
+  expect(editor.state.selection.$from.parent.textContent).toBe('last')
+})
+
+it('indents selected code lines and inserts spaces at the caret', () => {
+  selectText('~~~js\none\ntwo\n~~~', 'one\ntwo')
+  pressTab()
+  expect(editor.state.selection.$from.parent.textContent).toBe('  one\n  two')
+  pressTab(true)
+  expect(selected()).toBe('one\ntwo')
+  editor.commands.setTextSelection(editor.state.selection.from)
+  pressTab()
+  expect(editor.state.selection.$from.parent.textContent).toBe('  one\ntwo')
+})

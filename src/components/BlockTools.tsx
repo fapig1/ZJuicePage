@@ -199,6 +199,7 @@ export function BlockTools({ e }: { e: Editor }) {
       )}
       {hover && edge !== undefined && (
         <button
+          tabIndex={-1}
           className="insert-line"
           title="插入正文段落"
           style={{
@@ -252,6 +253,7 @@ export function BlockTools({ e }: { e: Editor }) {
               ))}
           </select>
           <button
+            tabIndex={-1}
             title="复制代码"
             onClick={async () => {
               try {

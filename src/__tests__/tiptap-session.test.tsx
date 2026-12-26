@@ -197,10 +197,27 @@ it('defers hidden math, code and image requests and reveals ancestors from the o
   expect(setMeta).toHaveBeenCalledWith(expect.stringContaining('test'), '[]')
   expect(saved).not.toHaveBeenCalled()
 })
+it('keeps Tab in read-only prose without changing the list', async () => {
+  await mount('# Heading\n\n- first\n- second', true)
+  const prose = host.querySelector<HTMLElement>('.ProseMirror')!
+  await act(async () => {
+    prose.focus()
+    window.getSelection()!.selectAllChildren(prose.querySelectorAll('li p')[1])
+  })
+  for (const shiftKey of [false, true]) {
+    const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true })
+    prose.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(prose)
+    expect(prose.querySelector('li li')).toBeNull()
+  }
+  expect(saved).not.toHaveBeenCalled()
+})
 it('restores local fold state without changing Markdown', async () => {
   vi.mocked(getMeta).mockResolvedValueOnce('["1-标题-1"]')
   await mount('# 标题\n\n文本')
   expect(host.querySelector('.folio-folded')?.textContent).toBe('文本')
+  expect(host.querySelector<HTMLButtonElement>('.folio-fold')?.tabIndex).toBe(-1)
   click('.folio-fold')
   expect(host.querySelector('.folio-folded')).toBeNull()
   expect(saved).not.toHaveBeenCalled()
