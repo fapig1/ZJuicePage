@@ -4,21 +4,37 @@ import { useContext,useState, useEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { Columns2,ChevronDown, Link2, Plus } from 'lucide-react'
 import { calculateBadgePopoverPos, getViewportBounds } from '../lib/overlayPosition'
-import { matchAt } from '../lib/globalSearch'
+import { findDictionaryReferences, isDictionaryNote } from '../lib/dictionary'
+import { preview, type LibraryMeta } from '../lib/libraryMeta'
+import { matchAt, type SearchHit } from '../lib/globalSearch'
 import { backlinks, wikiAt, insideLiteral } from '../lib/wikilinks'
 import type { Note } from '../types/note'
 
 export function Backlinks({
   notes,
+  meta,
   note,
   open,
 }: {
   notes: Note[]
   note: Note
-  open: (id: string) => void
+  meta?: LibraryMeta
+  open: (id: string, hit?: SearchHit) => void
 }) {
   const split=useContext(SplitActions)
-  const links = useMemo(() => backlinks(notes, note), [notes, note])
+  const links = useMemo(() => {
+    if (!meta || !isDictionaryNote(note, meta)) return backlinks(notes, note)
+    if (note.isDeleted || !note.title.trim()) return []
+    return findDictionaryReferences(note, notes, meta).references.map(
+      ({ note: source, badgeIndex, bodyTerm }) => ({
+        id: source.id,
+        title: source.title || '无标题笔记',
+        folder: source.folder,
+        context: preview(source).excerpt,
+        hit: { id: source.id, title: source.title, group: '讲义', detail: '', badgeIndex, bodyTerm },
+      }),
+    )
+  }, [notes, note, meta])
   if (!links.length) return null
   return (
     <details className="backlinks" onToggle={event => {
@@ -39,7 +55,7 @@ export function Backlinks({
         <ChevronDown size={14} />
       </summary>
       {links.map((link) => (
-        <div className="split-backlink" key={link.id}><button onClick={() => open(link.id)}>
+        <div className="split-backlink" key={link.id}><button onClick={() => 'hit' in link ? open(link.id, link.hit as SearchHit) : open(link.id)}>
           <strong>{link.title}</strong>
           <small>{link.folder || '未分组'}</small>
           <span>{link.context}</span>

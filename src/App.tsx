@@ -1496,7 +1496,7 @@ export function App() {
 
   const chapterNav = activeNote && (
     <div key={activeNote.id} className="note-end">
-      <Backlinks notes={notes} note={activeNote} open={navigate} />
+      <Backlinks meta={meta} notes={notes} note={activeNote} open={navigate} />
       <ChapterNav note={activeNote} notes={notes} open={navigate} />
     </div>
   )

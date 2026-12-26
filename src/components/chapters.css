@@ -236,7 +236,6 @@
 }
 @media (max-width: 767px) {
   .chapter-nav {
-    padding-bottom: calc(160px + env(safe-area-inset-bottom));
     gap: 8px;
   }
   .chapter-nav button {
@@ -263,5 +262,25 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@media (max-width: 768px) {
+  /* Keep the scroll runway after the controls, outside the editable document. */
+  .folio-host:has(~ .note-end:not(:empty)) .tiptap {
+    padding-bottom: 12px;
+  }
+  .note-end:not(:empty) {
+    padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+    padding-right: 60px;
+  }
+  .note-end .chapter-nav,
+  .note-end .backlinks:last-child {
+    padding-bottom: 0;
+  }
+}
+@media (min-width: 640px) and (max-width: 768px) {
+  .note-end:not(:empty) {
+    padding-right: 80px;
   }
 }

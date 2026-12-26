@@ -1,3 +1,4 @@
+import { Backlinks } from '../components/WikiTools'
 import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -255,4 +256,30 @@ it.each([360, 767, 768, 1440])('routes successive lookups at %ipx', (width) => {
       resolveSplit({ mode: 'note', id: target.id!, edit: false }, source.id, width),
     ).toMatchObject({ mode: width < 768 ? 'tab' : 'note', id: entry.id })
   }
+})
+
+it('merges gloss and wiki sources on the main canvas and locates each lecture', () => {
+  const open = vi.fn()
+  const gloss = { ...a, content: '<mark data-mode="gloss"> Cpu </mark>' + cpu.content }
+  const wiki = { ...b, content: '[[cpu|处理器]] [[CPU]]' }
+  const rows = [gloss, wiki, cpu]
+  act(() => root.render(<Backlinks meta={meta} note={cpu} notes={rows} open={open} />))
+  const details = host.querySelector('details')!
+  expect(details.open).toBe(false)
+  expect(details.querySelector('summary')!.textContent).toContain('被 2 篇笔记引用')
+  expect(details.textContent).not.toContain('HIDDEN')
+  act(() => {
+    details.querySelector('summary')!.click()
+    details.querySelectorAll('button').forEach(button => button.click())
+  })
+  expect(open.mock.calls).toEqual([
+    [gloss.id, expect.objectContaining({ badgeIndex: 0 })],
+    [wiki.id, expect.objectContaining({ bodyTerm: '处理器' })],
+  ])
+})
+it('keeps ordinary canvas backlinks limited to wiki links', () => {
+  const note = { ...cpu, folder: '课' }
+  const gloss = { ...a, content: '<mark data-mode="gloss">CPU</mark>' }
+  act(() => root.render(<Backlinks meta={meta} note={note} notes={[gloss,note]} open={vi.fn()} />))
+  expect(host.querySelector('details')).toBeNull()
 })
