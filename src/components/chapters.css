@@ -68,8 +68,7 @@
 .tree-more,
 .tree-menu button,
 .chapter-dialog button,
-.chapter-nav button,
-.chapter-action {
+.chapter-nav button {
   cursor: pointer;
   transition:
     background 140ms,
@@ -78,7 +77,6 @@
 .tree-row:hover,
 .tree-more:hover,
 .tree-menu button:hover,
-.chapter-action:hover,
 .chapter-nav button:enabled:hover {
   background: rgba(var(--accent-rgb), 0.08);
   color: var(--accent);
@@ -115,8 +113,7 @@
   overflow: auto;
 }
 .tree-menu button,
-.tree-menu label,
-.chapter-action {
+.tree-menu label {
   display: block;
   width: 100%;
   padding: 10px 13px;
