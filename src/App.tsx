@@ -1,3 +1,5 @@
+import {dictionaryAction,isDictionaryFolder,isDictionaryNote,resolveDictionaryFolder,findDictionaryEntry,getDictionarySubject} from './lib/dictionary'
+import {dictionaryReview,DictionaryBar,DictionaryReferences} from './components/DictionaryReview'
 import { SplitActions, DropEdge, WikiAction } from './components/SplitActions'
 import { ChooseReference, ExtractDialog, SplitPane } from './components/SplitPane'
 import { blockSlice, editGloss, promote, extractEntry, resolveSplit, swap, type Extract, type Split } from './lib/split'
@@ -925,7 +927,7 @@ export function App() {
     [flushDirtyNoteNow],
   )
 
-  const handleCreateNote = useCallback(async (files?:File[], here?:string, linkedTitle?:string, stay=false) => {
+  const handleCreateNote = useCallback(async (files?:File[], here?:string, linkedTitle?:string, stay=false, initialBody?:string) => {
     const imported:Note[]=[]
     let missing=0, restored=0
     try {
@@ -942,10 +944,10 @@ export function App() {
       const newNote: Note = {
         id: generateId(),
         title: file?importTitle(file.name,source):linkedTitle ?? '',
-        content: source,
+        content: initialBody??source,
         folder: targetFolder,
-        tags: filter !== 'trash' && selectedTag ? [selectedTag] : [],
-        isPinned: filter === 'pinned',
+        tags: initialBody===undefined && filter !== 'trash' && selectedTag ? [selectedTag] : [],
+        isPinned: initialBody===undefined && filter === 'pinned',
         isDeleted: false,
         createdAt: now,
         updatedAt: now,
@@ -966,8 +968,8 @@ export function App() {
       if(!imported.length)return
       if (stay) {
         scheduleCloudPush()
-        pushToast('已新建并链接《' + linkedTitle + '》', 'success')
-        return
+        if(initialBody===undefined)pushToast('已新建并链接《' + linkedTitle + '》', 'success')
+        return imported[0].id
       }
       if(files){pushToast('已导入 '+imported.length+' 篇笔记'+(restored?'，已还原 '+restored+' 张图片':'')+(missing?'，'+missing+' 处图片暂不可用，已保留原文':''),'success');setSearchQuery('');if(window.innerWidth<768)setSidebarOpen(false)}
       if (filter === 'trash') setFilter('all')
@@ -1070,10 +1072,10 @@ export function App() {
     return {
       allFolders,
       folderCounts: Object.fromEntries(allFolders.map((f) => [f, index.get(f)!.notes.length])),
-      allActiveNotesCount: root.count,
+      allActiveNotesCount: notes.filter(n=>!n.isDeleted&&!isDictionaryNote(n,meta)).length,
       ungroupedCount: root.notes.length,
     }
-  }, [notes, customFolders])
+  }, [notes, customFolders,meta])
 
   function handleCreateFolder(raw: string) {
     const path = normalizePath(raw)
@@ -1443,8 +1445,24 @@ export function App() {
     }
   }
 
+  const creatingTerm=useRef(false)
+  const sourceFolder=activeNote?.folder??''
+  function lookup(word:string){return findDictionaryEntry(word,sourceFolder,notesRef.current,meta)}
+  async function dictionary(word:string,body=''){
+    const target=dictionaryAction(word,body,sourceFolder,notesRef.current,meta)
+    if(!target||creatingTerm.current)return
+    if(target.id)return openReference(target.id)
+    if(glossDirty.current&&!closeSplit())return
+    if(rightBridge.current&&!rightBridge.current.flush())return
+    creatingTerm.current=true
+    try{
+      const id=await handleCreateNote(undefined,target.folder,target.title,true,target.content)
+      if(id)openReference(id,true)
+    }finally{creatingTerm.current=false}
+  }
+  const review=useMemo(()=>dictionaryReview(pane,reference,notes,meta),[pane,reference,notes,meta])
   function followWiki(target: string, right = false) {
-    const found = notesRef.current.find(
+    const found = (right&&lookup(target))||notesRef.current.find(
       (n) => !n.isDeleted && titleKey(n.title) === titleKey(target),
     )
     if (found) return right ? openReference(found.id) : navigate(found.id)
@@ -2052,7 +2070,7 @@ export function App() {
       if (filter === 'trash') {
         if (!n.isDeleted) return false
       } else {
-        if (n.isDeleted) return false
+        if (n.isDeleted||(!q&&isDictionaryNote(n,meta))) return false
         if (filter === 'pinned' && !n.isPinned) return false
         if (!tree && selectedFolder !== null) {
           const noteFolder = normalizePath(n.folder)
@@ -2069,7 +2087,7 @@ export function App() {
         (tagQuery ? n.tags.some((t) => t.toLowerCase().includes(tagQuery)) : false)
       )
     })
-  }, [notes, filter, selectedFolder, selectedTag, searchQuery, tree])
+  }, [notes, filter, selectedFolder, selectedTag, searchQuery, tree,meta])
 
   const pendingCount = useMemo(
     () => notes.filter((n) => n.syncStatus === 'pending').length,
@@ -2182,20 +2200,20 @@ export function App() {
 
   return (
     <SplitActions.Provider value={{
-      picker:()=>choose(true),note:openReference,block:handleBlock,
+      dictionary,hasEntry:word=>!!lookup(word),picker:()=>choose(true),note:openReference,block:handleBlock,
       gloss:g=>{if(g.badge.mode!=='answer'&&closeSplit()){setOutlineOpen(false);setPane(g)}}
     }}>
     <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       <DropEdge/>
       {choosing&&activeNote&&<ChooseReference current={activeNote.id} notes={notes} open={openReference} close={()=>choose(false)}/>}
-      {part&&<ExtractDialog part={part} folder={notes.find(n=>n.id===part.id)?.folder??''} save={saveEntry} close={()=>extract(undefined)}/>}
+      {part&&<ExtractDialog part={part} folder={part.gloss?resolveDictionaryFolder(notes.find(n=>n.id===part.id)?.folder??'',meta):notes.find(n=>n.id===part.id)?.folder??''} save={saveEntry} close={()=>extract(undefined)}/>}
       <input type="file" hidden multiple accept=".md,.markdown" ref={importInput}
         onChange={e => {
           const files = Array.from(e.target.files ?? [])
           e.target.value = ''
           if (files.length) void handleCreateNote(files)
         }} />
-      {palette && <CommandPalette isArchived={n => archived(meta,n)} notes={notes} close={() => setPalette(false)} select={chooseResult} />}
+      {palette && <CommandPalette openRight={openReference} subject={n=>isDictionaryNote(n,meta)?getDictionarySubject(n.folder,meta):""} isArchived={n => archived(meta,n)} notes={notes} close={() => setPalette(false)} select={chooseResult} />}
       {splitSource && (
         <SplitDialog
           note={splitSource}
@@ -2229,7 +2247,7 @@ export function App() {
             allActiveNotesCount={allActiveNotesCount}
             ungroupedCount={ungroupedCount}
             folderCounts={folderCounts}
-            folders={allFolders}
+            folders={allFolders.filter(p=>!isDictionaryFolder(p,meta))}
             selectedFolder={selectedFolder}
             activeNoteId={activeNoteId}
             searchQuery={searchQuery}
@@ -2427,7 +2445,10 @@ export function App() {
             </div>
 
           <WikiAction open={target=>followWiki(target,true)}/>
-          {pane&&reference&&<SplitPane pending={setPendingRight} draftDirty={glossDirty} key={pane.mode+pane.id+(pane.mode==='pin'?pane.index:'')} pane={pane} note={reference}
+          {pane&&reference&&<SplitPane
+            dictionaryBar={review&&<DictionaryBar review={review} meta={meta} openReference={openReference}/>}
+            references={review&&<DictionaryReferences review={review} navigate={navigate}/>}
+            pending={setPendingRight} draftDirty={glossDirty} key={pane.mode+pane.id+(pane.mode==='pin'?pane.index:'')} pane={pane} note={reference}
             same={reference.id===activeNote.id} bridge={rightBridge} supabase={supabaseClient} isOnline={isOnline}
             upload={(file,insert)=>handleUploadImageFile(file,insert,reference.id)} allTags={allTags}
             close={closeSplit} left={()=>{if(closeSplit())handleSelectNote(reference.id)}}

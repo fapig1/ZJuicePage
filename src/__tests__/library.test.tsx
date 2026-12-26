@@ -219,7 +219,7 @@ it('archives a selection, filters it out and restores it', () => {
   click('.lib-card')
   button('批量归档')
   expect(host.querySelectorAll('article')).toHaveLength(1)
-  click('.lib-links button:nth-child(4)')
+  click('.lib-links button[aria-label="结课归档"]')
   button('批量管理')
   button('全选当前')
   button('批量恢复')
