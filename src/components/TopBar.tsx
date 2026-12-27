@@ -1,3 +1,4 @@
+import {History,Archive} from 'lucide-react'
 import { SplitActions } from './SplitActions'
 import { Home, Crumbs } from './NoteTabs'
 import {
@@ -52,6 +53,7 @@ interface TopBarProps {
   onRestoreFromTrash: () => void
   onPermanentDelete: () => void
   onSyncNow: () => void
+  onVault?:(mode:'backup'|'history')=>void
   onReadSource?:()=>boolean
   onOpenShare: () => void
   onExport: (format: 'md' | 'html' | 'pdf') => void
@@ -80,7 +82,7 @@ export function TopBar({
   onRestoreFromTrash,
   onPermanentDelete,
   onSyncNow,
-  onReadSource,
+  onReadSource,onVault,
   onOpenShare,
   onExport,
 }: TopBarProps) {
@@ -143,6 +145,10 @@ export function TopBar({
   const menuActionClass =
     'w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer'
   const menuIconClass = 'size-[15px] shrink-0 text-[var(--text-secondary)]'
+  const vaultActions = onVault && <>
+    {note&&!note.isDeleted&&<button className={menuActionClass} onClick={()=>{closeMobileMenu();setExportOpen(false);onVault?.('history')}}><History size={15} className={menuIconClass}/>历史快照</button>}
+    <button className={menuActionClass} onClick={()=>{closeMobileMenu();setExportOpen(false);onVault?.('backup')}}><Archive size={15} className={menuIconClass}/>备份与导入</button>
+  </>
   const rawAction = note && <button type="button" className={menuActionClass}
     onClick={() => {
       restore.current = (mobileMenuOpen ? mobileMenuRef : exportRef).current?.querySelector('button') ?? null
@@ -264,7 +270,7 @@ export function TopBar({
 
               {mobileMenuOpen && (
                 <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-view-75 overflow-y-auto py-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
-                  {rawAction}
+                  {rawAction}{vaultActions}
                   {note && !note.isDeleted && (
                     <>
                       <button
@@ -708,7 +714,7 @@ export function TopBar({
 
               {exportOpen && (
                 <div className="absolute right-0 mt-1.5 w-52 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
-                  {rawAction}
+                  {rawAction}{vaultActions}
                   {note && !note.isDeleted && (
                     <button type="button" className={menuActionClass} onClick={() => { setExportOpen(false); onSplit?.() }}>
                       <Scissors className={menuIconClass} />按一级标题拆章

@@ -1,3 +1,5 @@
+import {snapshot} from '../lib/snapshots'
+import {Archive as VaultIcon} from 'lucide-react'
 import { Fragment, useMemo } from 'react'
 import {
   getDictionarySubject,
@@ -60,6 +62,7 @@ import '../styles/library.css'
 const sections = ['全部笔记', '置顶', '未分组', '结课归档', '回收站', '词典']
 const icons = [LibraryBig, Pin, Folder, Archive, Trash2, BookOpen]
 interface Props {
+  backup?:()=>void
   theme?: ThemeMode
   switchTheme?: (theme: ThemeMode) => void
   notes: Note[]
@@ -100,6 +103,7 @@ function Modal({ children, close }: { children: ReactNode; close: () => void }) 
   )
 }
 export function Library({
+  backup,
   theme,
   switchTheme,
   notes,
@@ -350,7 +354,7 @@ export function Library({
     if (archive && inherited.length) {
       if (confirm(inherited.length + ' 篇笔记继承目录归档。将它们恢复到未分组？原目录仍归档。'))
         edit(inherited, () => ({ folder: '' }), done)
-    } else done()
+    } else {list.forEach(n=>void snapshot(n,'before-batch'));done()}
   }
   function submit() {
     const v = normalizePath(value)
@@ -591,6 +595,7 @@ export function Library({
               e.target.value = ''
             }}
           />
+          <button title="备份与导入" onClick={backup}><VaultIcon size={16}/>备份与导入</button>
           <button title="导入 .md" onClick={() => file.current?.click()}>
             <Upload size={16} />
             导入

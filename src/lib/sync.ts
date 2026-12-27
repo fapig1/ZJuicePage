@@ -1,3 +1,4 @@
+import {snapshot} from './snapshots'
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js'
 import type {
   AccountSwitchConflict,
@@ -622,6 +623,8 @@ export class SyncCoordinator {
         userId,
       })
 
+      const replaced = new Set([...merged.toDeleteLocalIds,...merged.toSaveLocally.map(n=>n.id)])
+      for(const n of localNotes)if(n.ownerId===userId&&replaced.has(n.id))void snapshot(n,'before-conflict',userId)
       if (merged.toSaveLocally.length > 0) {
         await putNotes(merged.toSaveLocally)
       }
@@ -726,6 +729,7 @@ export function subscribeToRemoteChanges(params: {
             if (!oldRow?.id) return
             const local = await getNote(oldRow.id)
             if (local && local.syncStatus === 'synced') {
+              void snapshot(local,'before-conflict',userId)
               await hardDeleteNotes([oldRow.id])
               onDataChanged()
             }
@@ -740,6 +744,7 @@ export function subscribeToRemoteChanges(params: {
             return
           }
 
+          if(local?.ownerId===userId)void snapshot(local,'before-conflict',userId)
           if (!local || local.syncStatus !== 'pending') {
             await putNote({
               ...remoteRowToNote(remote),

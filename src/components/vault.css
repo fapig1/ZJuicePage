@@ -1,0 +1,229 @@
+.vault {
+  margin: auto;
+  width: min(680px, 95vw);
+  max-height: 92vh;
+  border: 1px solid var(--border-subtle);
+  border-radius: 22px;
+  padding: 28px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 22px 84px #0003;
+  font-size: 14px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.vault:has(.timeline) {
+  width: min(920px, 95vw);
+}
+.vault::backdrop {
+  background: #15171c55;
+  backdrop-filter: blur(4px);
+}
+.vault > h2,
+.vault button,
+.vault footer,
+.vbar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.vault > h2 {
+  font-size: 21px;
+  font-weight: 600;
+  margin: 0 30px 10px 0;
+}
+.vault > h2 svg,
+.vault .metrics b,
+.vbar svg {
+  color: var(--accent);
+}
+.vault p:not(.markdown-prose p),
+.vault .vbar {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 12px 0;
+}
+.vault button {
+  cursor: pointer;
+  justify-content: center;
+  border-radius: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  color: var(--text-primary);
+  line-height: 20px;
+}
+.vault button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.vault button:hover {
+  background: var(--bg-hover);
+}
+.vault button.primary {
+  background: var(--accent);
+  color: white;
+}
+.vault button.primary svg {
+  color: inherit;
+}
+.vault .dismiss {
+  position: absolute;
+  right: 15px;
+  top: 17px;
+  border: none;
+}
+.vault button[aria-pressed] {
+  border: 0;
+}
+.vault button[aria-pressed='true'],
+.vault small {
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.11);
+}
+.vault footer {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.vcard,
+.timeline {
+  border: 1px solid var(--border-subtle);
+  border-radius: 15px;
+  margin-top: 18px;
+  overflow: hidden;
+}
+.vcard {
+  padding: 22px;
+  background: var(--bg-app);
+}
+.vcard h3,
+.timeline section > h3 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.vcard hr {
+  border-color: var(--border-subtle);
+  margin: 20px 0;
+}
+.vcard input[type='text'] {
+  width: 100%;
+  background: var(--bg-surface);
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+.vcard ul {
+  max-height: 24vh;
+  overflow: auto;
+  margin: 14px 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 2;
+}
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+}
+.metrics div {
+  flex: 1;
+  min-width: 80px;
+  background: var(--bg-surface);
+  border-radius: 12px;
+  padding: 14px 5px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.metrics b {
+  display: block;
+  font-size: 24px;
+  font-weight: 500;
+}
+.timeline {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  height: min(480px, 53vh);
+}
+.timeline aside,
+.timeline section {
+  overflow: auto;
+  padding: 12px;
+}
+.timeline aside {
+  background: var(--bg-app);
+  border-right: 1px solid var(--border-subtle);
+}
+.timeline aside button {
+  justify-content: space-between;
+  width: 100%;
+  padding: 14px 10px;
+  margin-bottom: 6px;
+}
+.timeline aside span {
+  width: 100%;
+  text-align: left;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.timeline small {
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.timeline section {
+  padding: 8px 24px;
+}
+.timeline section > h3 {
+  margin: 20px 0;
+}
+.timeline pre {
+  white-space: pre-wrap;
+}
+@media (max-width: 620px) {
+  .vault {
+    padding: 16px;
+    border-radius: 16px;
+  }
+  .vault > h2 {
+    font-size: 18px;
+  }
+  .vault button {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+  .vault .dismiss {
+    top: 10px;
+    right: 10px;
+  }
+  .vcard {
+    padding: 14px;
+  }
+  .timeline {
+    display: flex;
+    flex-direction: column;
+    height: 47vh;
+  }
+  .timeline aside {
+    display: flex;
+    flex: none;
+    padding: 6px;
+  }
+  .timeline aside button {
+    min-width: 184px;
+    margin: 0;
+  }
+  .timeline section {
+    padding: 0 12px;
+  }
+  .vault footer {
+    gap: 5px;
+  }
+  .vault .tabs {
+    align-items: stretch;
+  }
+  .vault .tabs button {
+    flex: 1;
+  }
+}

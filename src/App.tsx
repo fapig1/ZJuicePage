@@ -1,3 +1,6 @@
+import {BackupModal} from './components/BackupModal'
+import {SnapshotModal} from './components/SnapshotModal'
+import {snapshot as takeSnapshot,restoredNote} from './lib/snapshots'
 import {dictionaryLead,appendDictionaryNote,resolveDictionarySubjectColor,dictionaryAction,isDictionaryFolder,isDictionaryNote,resolveDictionaryFolder,findDictionaryEntry,getDictionarySubject} from './lib/dictionary'
 import {dictionaryReview,DictionaryBar,DictionaryReferences} from './components/DictionaryReview'
 import { SplitActions, DropEdge, WikiAction } from './components/SplitActions'
@@ -202,6 +205,7 @@ export function App() {
   const [focusMode, setFocusMode] = useState(false)
   // undefined opens the canvas, null the library root, and a string a folder (empty = ungrouped).
   const [library, setLibrary] = useState<string | null | undefined>(undefined)
+  const [vault, setVault] = useState<'backup'|'history'>()
   const [meta, setLibraryMeta] = useState(loadLibrary)
   const [tabs, setTabs] = useState<string[]>([])
   useEffect(() => {
@@ -303,6 +307,10 @@ export function App() {
   const channelRef = useRef<BroadcastChannel | null>(null)
   const userIdRef = useRef<string | null>(null)
   userIdRef.current = userId
+  useEffect(()=>setVault(undefined),[userId])
+  function openVault(mode:'backup'|'history'){
+    void batch(async()=>{if(!accountConflictRef.current)setVault(mode)})
+  }
   useEffect(() => {
     setSplitSource(null)
     setPane(undefined)
@@ -473,6 +481,7 @@ export function App() {
       dirtyNotesRef.current.delete(noteId)
       try {
         await persistNoteToDb(dirty)
+        void takeSnapshot(dirty,'auto')
       } catch (err) {
         handleLocalSaveFailure(dirty, err)
         throw err
@@ -896,6 +905,7 @@ export function App() {
         void persistNoteToDb(latest)
           .then(() => {
             if (!dirtyNotesRef.current.has(noteId)) {
+              void takeSnapshot(latest,'auto')
               removeRecoveryDraft(noteId)
             }
             notifyOtherTabs(noteId)
@@ -1131,6 +1141,7 @@ export function App() {
         localRevision: n.localRevision + 1,
         syncStatus: 'pending' as const,
       }))
+      before.forEach(n=>void takeSnapshot(n,'before-batch'))
       await putNotes(updated, before)
       if (userId !== userIdRef.current) return
       // Preserve edits typed while IndexedDB was committing the folder change.
@@ -1189,6 +1200,7 @@ export function App() {
         localRevision: n.localRevision + 1,
         syncStatus: 'pending' as const,
       }))
+      before.forEach(n=>void takeSnapshot(n,'before-batch'))
       await putNotes(updated, before)
       if (userId !== userIdRef.current) return
       const byId = new Map(updated.map((n) => [n.id, n]))
@@ -1245,6 +1257,7 @@ export function App() {
         lastSyncedAt: null,
         syncStatus: 'pending',
       }))
+      void takeSnapshot(original,'before-split')
       await putNotes(copies, [original])
       if (userId !== userIdRef.current) return
       setNotes((prev) => sortNotes([...copies, ...prev]))
@@ -2229,6 +2242,38 @@ export function App() {
     }}>
     <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       <DropEdge/>
+      {vault==='backup'&&<BackupModal key={userId??'local'} serialize={task=>coordinatorRef.current.runSerialized(task)} notes={notes} meta={meta} owner={userId} client={supabaseClient}
+        close={()=>setVault(undefined)} changed={(add,remove,settings)=>{
+          if(userId!==userIdRef.current)return
+          if(settings)setLibraryMeta(settings)
+          const ids=new Set(remove)
+          notesRef.current=sortNotes([...add,...notesRef.current.filter(n=>!ids.has(n.id))])
+          setNotes(notesRef.current)
+          notifyOtherTabs()
+          scheduleCloudPush()
+        }}/>}
+      {vault==='history'&&activeNote&&<SnapshotModal key={(userId??'local')+activeNote.id}
+        note={activeNote} scope={userId??'local'} close={()=>setVault(undefined)}
+        restore={(v,copy)=>void batch(async()=>{
+          const current=notesRef.current.find(n=>n.id===v.noteId)
+          if(!current||current.isDeleted||accountConflictRef.current)return
+          if(v.scope!==(userId??'local'))return
+          if(!copy&&!await takeSnapshot(current,'before-restore',v.scope)){
+            pushToast('无法保存当前稿快照，已取消覆盖','error')
+            return
+          }
+          if(userId!==userIdRef.current)return
+          const next=restoredNote(current,v,copy)
+          await putNotes([next],copy?[]:[current])
+          if(userId!==userIdRef.current)return
+          notesRef.current=sortNotes([next,...notesRef.current.filter(n=>n.id!==next.id)])
+          setNotes(notesRef.current)
+          setVault(undefined)
+          if(copy){setActiveNoteId(next.id);setFilter('all');setLibrary(undefined)}
+          notifyOtherTabs(next.id)
+          scheduleCloudPush()
+        })}/>}
+
       {choosing&&activeNote&&<ChooseReference current={activeNote.id} notes={notes} open={openReference} close={()=>choose(false)}/>}
       {part&&<ExtractDialog part={part} folder={part.gloss?resolveDictionaryFolder(notes.find(n=>n.id===part.id)?.folder??'',meta):notes.find(n=>n.id===part.id)?.folder??''} save={saveEntry} close={()=>extract(undefined)}/>}
       <input type="file" hidden multiple accept=".md,.markdown" ref={importInput}
@@ -2247,7 +2292,7 @@ export function App() {
         />
       )}
       {library !== undefined || !activeNote ? (
-        <Library theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+        <Library backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
           forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}
@@ -2316,7 +2361,7 @@ export function App() {
       )}
 
       <main className="flex-1 flex flex-col min-w-0 h-full">
-        <TopBar
+        <TopBar onVault={openVault}
           onLibrary={showLibrary}
           onSplit={() => activeNote && previewSplit(activeNote.id)}
           note={activeNote}
