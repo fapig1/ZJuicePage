@@ -184,3 +184,25 @@
  background:var(--accent);color:var(--accent-fg);border-radius:9px;padding:9px 12px;font-weight:500;
 }
 .collection-primary:hover {filter:brightness(1.1)}
+.collection-secondary {
+  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  transition: background-color 150ms, color 150ms, transform 150ms;
+}
+.collection-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+.collection-revoke:hover:not(:disabled) {
+  background: rgba(203, 83, 65, 0.12);
+  border-color: rgba(203, 83, 65, 0.45);
+}
+.collection-secondary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

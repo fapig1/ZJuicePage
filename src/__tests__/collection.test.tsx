@@ -49,6 +49,31 @@ it('round trips only referenced subject entries and leaves legacy shares alone',
   expect(book.entries).toHaveLength(1)
   expect(await collectionId('系统')).toMatch(/^[a-f0-9]{8}-.{4}-8.{3}-8.{3}-.{12}$/)
 })
+it('preserves literal image schemes and fenced examples but rejects private images', () => {
+  const content = '`sb-img://`\n\n~~~md\nlocal-img://example\n![a](sb-img://example)\n~~~'
+  const sample = prepareCollection('系统', [make('示例', content)], meta)
+  const text = sample.encode(sample.bodies)
+  expect(sample.count).toBe(0)
+  expect(parseCollection(text)?.chapters[0].content).toBe(content)
+  expect(() => sample.encode(['![a](local-img://x)'])).toThrow('私有图片')
+  expect(parseCollection(text.replace('`sb-img://`', '![a](sb-img://x)'))).toBeNull()
+})
+it('prefers the subject and only falls back to referenced uncategorized entries', () => {
+  const sample = prepareCollection(
+    '系统',
+    [
+      make('CPU', 'fallback', '词典/未分类'),
+      make('公共', 'common', '词典/未分类'),
+      make('无关', 'secret', '词典/未分类'),
+      make('跨科', 'private', '词典/其他'),
+      make('CPU', 'specific', '词典/系统'),
+      make('章节', '[[CPU]] [[跨科]] <mark data-mode="gloss">公共</mark>'),
+    ],
+    meta,
+  )
+  expect(sample.book.entries.map((e) => e.content).sort()).toEqual(['common', 'specific'])
+  expect(sample.book.chapters[0].content).toContain('data-body="common"')
+})
 it('deduplicates across chapters before uploading and encodes after replacement', async () => {
   const media = prepareCollection(
     '系统',

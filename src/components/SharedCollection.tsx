@@ -107,7 +107,7 @@ export function SharedCollection({
             aria-label="词典详情"
             onClick={(e) => e.stopPropagation()}
           >
-            <button className="float-right" onClick={() => open(undefined)}>
+            <button className="collection-secondary float-right" onClick={() => open(undefined)}>
               关闭
             </button>
             <h2 className="text-xl font-semibold mb-5">{entry.title}</h2>

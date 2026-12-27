@@ -147,6 +147,7 @@ export function CollectionShare({
                 onFocus={(e) => e.target.select()}
               />
               <button
+                className="collection-secondary"
                 onClick={() =>
                   Promise.resolve()
                     .then(() => navigator.clipboard.writeText(link))
@@ -160,7 +161,7 @@ export function CollectionShare({
               </button>
             </div>
           )}
-          <div className="flex justify-between items-center gap-3">
+          <div className="flex flex-wrap justify-between items-center gap-3">
             <button
               className="collection-primary"
               disabled={!id || busy || !draft.source}
@@ -169,7 +170,11 @@ export function CollectionShare({
               {record ? '更新' : '生成'}云端合卷链接
             </button>
             {record && (
-              <button disabled={busy} onClick={() => void run(true)}>
+              <button
+                className="collection-secondary collection-revoke"
+                disabled={busy}
+                onClick={() => void run(true)}
+              >
                 撤销合卷链接
               </button>
             )}

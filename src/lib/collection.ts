@@ -30,10 +30,17 @@ export async function collectionId(folder: string) {
   return hex.replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-8$3-8$4-$5')
 }
 
+function hasPrivateImages(content: string) {
+  const { localIds, sbPaths } = extractMarkdownImageRefs(content)
+  return localIds.length > 0 || sbPaths.length > 0
+}
+
 export function prepareCollection(folder: string, notes: Note[], meta: LibraryMeta) {
   const subject = folder.split('/')[0]
   const dictionaries = notes.filter(
-    (n) => isDictionaryNote(n, meta) && getDictionarySubject(n.folder, meta) === subject,
+    (n) =>
+      isDictionaryNote(n, meta) &&
+      [subject, '未分类'].includes(getDictionarySubject(n.folder, meta)),
   )
   const source = volumeNotes(notes, meta, folder).filter((n) => !isDictionaryNote(n, meta))
   const selected = new Set<Note>()
@@ -67,11 +74,11 @@ export function prepareCollection(folder: string, notes: Note[], meta: LibraryMe
   function encode(contents: string[]) {
     let i = 0
     const replace = (p: Page) => ({ ...p, content: contents[i++] })
-    const text =
+    if (contents.some(hasPrivateImages)) throw Error('仍包含私有图片地址，请检查图片上传状态')
+    return (
       prefix +
       JSON.stringify({ ...book, chapters: chapters.map(replace), entries: entries.map(replace) })
-    if (/(?:local|sb)-img:\/\//i.test(text)) throw Error('仍包含私有图片地址，请检查正文或代码示例')
-    return text
+    )
   }
   return { book, source: source[0], count, bodies, encode }
 }
@@ -84,6 +91,7 @@ export function parseCollection(text: string): Collection | null {
       return (
         typeof p?.title === 'string' &&
         typeof p.content === 'string' &&
+        !hasPrivateImages(p.content) &&
         typeof p.path === 'string' &&
         normalizePath(p.path) === p.path &&
         typeof p.isPinned === 'boolean' &&
@@ -99,8 +107,7 @@ export function parseCollection(text: string): Collection | null {
       !b.chapters.length ||
       !b.chapters.every(valid) ||
       !Array.isArray(b.entries) ||
-      !b.entries.every(valid) ||
-      /(?:local|sb)-img:\/\//i.test(JSON.stringify(b))
+      !b.entries.every(valid)
     )
       return null
     if (typeof b.color !== 'string' || !Object.hasOwn(colors, b.color)) delete b.color
