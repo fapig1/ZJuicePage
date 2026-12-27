@@ -88,6 +88,11 @@ export function GluedReader({
       ]),
     [notes],
   )
+  const chapterRows = useMemo(
+    () => rows.flatMap((row, index) => (row.heading === -1 ? [index] : [])),
+    [rows],
+  )
+  const [currentIndex, setCurrentIndex] = useState(chapterRows[active])
   // BadgeLayer uses a single coordinate space. Reserve each chapter's range without
   // parsing its annotations until the chapter or the marks panel is mounted.
   const indexed = useMemo(() => {
@@ -128,6 +133,26 @@ export function GluedReader({
     setIndex(i)
     aim({ i, heading, badge })
   }
+  // Refresh the heading list when virtualization mounts another chapter.
+  useLayoutEffect(() => {
+    const el = root.current!
+    if (!outline) return
+    const headings = el.children[active].querySelectorAll('article h1,article h2,article h3')
+    const start = chapterRows[active]
+    const end = chapterRows[active + 1] ?? rows.length
+    function trackHeading() {
+      const threshold = el.getBoundingClientRect().top + 96
+      let index = start
+      for (const heading of headings) {
+        if (index + 1 >= end || heading.getBoundingClientRect().top > threshold) break
+        index++
+      }
+      setCurrentIndex(index)
+    }
+    trackHeading()
+    el.addEventListener('scroll', trackHeading)
+    return () => el.removeEventListener('scroll', trackHeading)
+  }, [active, chapterRows, rows, outline])
   function track() {
     if (!root.current) return
     const el = root.current
@@ -290,6 +315,7 @@ export function GluedReader({
         <OutlinePanel
           isOpen={outline}
           headings={rows}
+          currentIndex={currentIndex}
           noteId={start.folder}
           badges={marks}
           onSelectBadge={(m) => {

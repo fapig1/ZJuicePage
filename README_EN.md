@@ -6,7 +6,7 @@
 
 A local-first Markdown PWA for writing and deep reading. Look up a term alongside your notes, hide an answer until you’re ready, and optionally sync through your own Supabase project.
 
-**[Try it online ↗](https://fapig1.github.io/ZJuicePage/)** · Start writing without an account
+**[Try it online ↗](https://fapig1.github.io/ZJuicePage/)** · Write locally in this browser without an account, `git clone`, or self-hosting.
 
 ![Paper workspace with a live definition, a folded answer and a dictionary entry alongside the lecture](./docs/screenshots/hero-paper-workbench.png)
 
@@ -32,13 +32,17 @@ A local-first Markdown PWA for writing and deep reading. Look up a term alongsid
 
 Notes live in your browser’s IndexedDB. Once the app is cached, you can write offline. Browse automatic history snapshots, import Typora or Obsidian folders, and restore full-library ZIP backups. Export before clearing site data, changing browsers or moving domains. **Backups are unencrypted.**
 
-Bring your own Supabase project (a free project works) to sync across devices. Conflicts keep a separate copy. For short notes, a cloud-free link carries the snapshot, replaces internal images with placeholders and cannot be revoked remotely. Cloud links can be revoked. Both formats keep answers interactive and let readers Fork an independent copy in one click. **Anyone with the link can reveal answers.** Static Markdown, HTML and print-to-PDF exports use answer placeholders.
+**Optional sync** · In Cloud Sync, follow the five-step guide with screenshots to connect your own free Supabase project, or paste a one-line configuration invite from a trusted friend. Verify the project domain and sign up with a unique password. Connect each device to the same project and sign in with the same account. Project administrators can manage cloud data. Free projects may pause after about seven days of inactivity. An administrator can select Restore in the dashboard to resume service. Sync conflicts keep a separate copy.
+
+**Sharing and export** · For short notes, a cloud-free link carries the snapshot, replaces internal images with placeholders and cannot be revoked remotely. Cloud links can be revoked. Both formats keep answers interactive and let readers Fork an independent copy in one click. **Anyone with the link can reveal answers.** Static Markdown, HTML and print-to-PDF exports use answer placeholders.
 
 **Non-goals** include multidimensional databases, a plugin marketplace and scheduled quizzes. No mandatory first-launch dialog.
 
 <br clear="right" />
 
-## Deploy or run locally
+## Deployment and development (optional)
+
+Follow these steps only to host the app on your own domain or develop it locally.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ffapig1%2FZJuicePage)
 

@@ -78,6 +78,7 @@ it('mounts three chapters, locks measured shells, jumps far and edits without di
       (b) => b.textContent === 'section10',
     )
     act(() => target!.click())
+    expect(el.querySelector('[aria-current="location"]')?.getAttribute('title')).toBe('第 11 章')
     expect(el.querySelectorAll('article')).toHaveLength(3)
     expect(el.querySelector<HTMLElement>('.glued-chapter')!.style.height).toBe('741.5px')
     expect(el.querySelector('.glued-scroll')!.scrollTop).toBe(312)
@@ -87,6 +88,52 @@ it('mounts three chapters, locks measured shells, jumps far and edits without di
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }))
     })
     expect(edit).toHaveBeenCalledWith('10')
+  } finally {
+    act(() => root.unmount())
+    el.remove()
+  }
+})
+
+it('tracks the current chapter and heading on scroll, folding and keyboard navigation', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const el = document.createElement('div')
+  document.body.append(el)
+  const root = createRoot(el)
+  let offset = 0
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const chapter = this.closest<HTMLElement>('[data-chapter-id]')
+    const top = chapter ? Number(chapter.dataset.chapterId) * 800 - offset : 0
+    return new DOMRect(0, top + (this.matches('article h2') ? 200 : 0), 700, 800)
+  })
+  const current = () => el.querySelector('[aria-current="location"]')?.getAttribute('title')
+  const key = (key: string) => act(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key }))
+  })
+  const scroll = (y: number) => act(() => {
+    offset = y
+    el.querySelector('.glued-scroll')!.dispatchEvent(new Event('scroll'))
+  })
+  try {
+    act(() => root.render(
+      <GluedReader notes={notes} start={{ kind: 'glued', folder: 'course', chapterId: '0' }}
+        edit={vi.fn()} exit={vi.fn()} home={vi.fn()} save={vi.fn()} client={null} online={false} />,
+    ))
+    key('o')
+    expect(current()).toBe('第 1 章')
+    scroll(120)
+    expect(current()).toBe('section0')
+    scroll(800)
+    expect(current()).toBe('第 2 章')
+    scroll(920)
+    expect(current()).toBe('section1')
+    act(() => el.querySelector<HTMLButtonElement>('[aria-label="折叠 第 2 章"]')!.click())
+    expect(current()).toBe('第 2 章')
+    key(']')
+    expect(current()).toBe('第 3 章')
+    key('[')
+    expect(current()).toBe('第 2 章')
   } finally {
     act(() => root.unmount())
     el.remove()

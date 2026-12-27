@@ -200,17 +200,27 @@ describe('OutlinePanel heading folding UI', () => {
     container = null
   })
 
-  it('shows six shared vector shortcuts in both tabs and toggles the active filter', () => {
-    mount(<OutlinePanel isOpen headings={[h(1,'章节',1)]} onSelectHeading={vi.fn()} onClose={vi.fn()} />)
+  it('only shows shape filters under marks and filters entries by the selected shape', () => {
+    const content = '<mark data-shape="star" data-mode="note" data-body="A">Alpha</mark> ' +
+      '<mark data-shape="dot" data-mode="note" data-body="B">Beta</mark>'
+    mount(<OutlinePanel isOpen content={content} headings={[h(1,'章节',1)]} onSelectHeading={vi.fn()} onClose={vi.fn()} />)
     const panel = getDesktopPanel()
-    expect(panel.querySelectorAll('.outline-shapes button svg path')).toHaveLength(6)
     expect(panel.querySelector('[aria-current="location"]')?.textContent).toBe('章节')
+    expect(panel.querySelector('.outline-shapes')).toBeNull()
+    const tabs = panel.querySelectorAll<HTMLButtonElement>('.outline-head button[aria-pressed]')
+    act(() => tabs[1].click())
+    expect(panel.querySelectorAll('.outline-shapes button[aria-pressed=false]')).toHaveLength(6)
+    expect(panel.querySelectorAll('.mark-entry')).toHaveLength(2)
     const star = panel.querySelector<HTMLButtonElement>('button[aria-label="star"]')!
     act(() => star.click())
     expect(star.getAttribute('aria-pressed')).toBe('true')
-    expect(panel.querySelector('.badge-filter')).not.toBeNull()
+    expect(panel.querySelectorAll('.mark-entry')).toHaveLength(1)
+    expect(panel.querySelector('.mark-entry')?.textContent).toContain('Alpha')
     act(() => star.click())
     expect(star.getAttribute('aria-pressed')).toBe('false')
+    expect(panel.querySelectorAll('.mark-entry')).toHaveLength(2)
+    act(() => tabs[0].click())
+    expect(panel.querySelector('.outline-shapes')).toBeNull()
   })
 
   it('folds H1 and H2 independently, updates aria attributes and badge, and avoids nested buttons', () => {

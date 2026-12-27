@@ -15,6 +15,7 @@ interface OutlinePanelProps {
   onSelectBadge?: (match: BadgeMatch) => void
   isOpen: boolean
   noteId?: string
+  currentIndex?: number
   headings: HeadingItem[]
   onSelectHeading: (heading: HeadingItem, index: number) => void
   onClose: () => void
@@ -31,6 +32,7 @@ export function OutlinePanel({
   onSelectBadge,
   noteId,
   headings,
+  currentIndex,
   onSelectHeading,
   onClose,
 }: OutlinePanelProps) {
@@ -117,7 +119,7 @@ export function OutlinePanel({
   const [current, setCurrent] = useState(0)
   useEffect(() => setCurrent(0), [noteKey])
   useEffect(() => {
-    if (!isOpen || !headings.length) return
+    if (currentIndex !== undefined || !isOpen || !headings.length) return
     const article = document.querySelector('.folio-host .markdown-prose, article.markdown-prose')
     const scroller = article?.closest('.folio-scroll, .overflow-y-auto')
     if (!article || !scroller) return
@@ -143,7 +145,7 @@ export function OutlinePanel({
       scroller.removeEventListener('scroll', track)
       cancelAnimationFrame(frame)
     }
-  }, [headings, isOpen, noteKey])
+  }, [currentIndex, headings, isOpen, noteKey])
   const [showBadges, setShowBadges] = useState(false)
   const [shape, setShape] = useState<Badge['shape']>()
   const [mode, setMode] = useState<Badge['mode']>()
@@ -154,7 +156,7 @@ export function OutlinePanel({
   const filtered = matches.filter(
     (m) => (!shape || m.badge.shape === shape) && (!mode || m.badge.mode === mode),
   )
-  const active = [...visibleRows].reverse().find((row) => row.originalIndex <= current)
+  const active = [...visibleRows].reverse().find((row) => row.originalIndex <= (currentIndex ?? current))
   if (!isOpen) return null
 
   const body = (
@@ -206,32 +208,30 @@ export function OutlinePanel({
         </div>
       </div>
 
-      <div className="outline-shapes">
-        {BADGE_SHAPES.map((v) => (
-          <button
-            key={v}
-            aria-label={v}
-            aria-pressed={showBadges && shape === v}
-            title={
-              {
-                triangle: '三角',
-                star: '星形',
-                heart: '爱心',
-                dot: '圆点',
-                diamond: '菱形',
-                question: '问号',
-              }[v]
-            }
-            onClick={() => {
-              if (!showBadges) setMode(undefined)
-              setShape(showBadges && shape === v ? undefined : v)
-              setShowBadges(true)
-            }}
-          >
-            <BadgeIcon shape={v} />
-          </button>
-        ))}
-      </div>
+      {showBadges && (
+        <div className="outline-shapes">
+          {BADGE_SHAPES.map((v) => (
+            <button
+              key={v}
+              aria-label={v}
+              aria-pressed={shape === v}
+              title={
+                {
+                  triangle: '三角',
+                  star: '星形',
+                  heart: '爱心',
+                  dot: '圆点',
+                  diamond: '菱形',
+                  question: '问号',
+                }[v]
+              }
+              onClick={() => setShape(shape === v ? undefined : v)}
+            >
+              <BadgeIcon shape={v} />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto p-2.5 space-y-0.5">
         {showBadges ? (
           <>
@@ -342,7 +342,7 @@ export function OutlinePanel({
                   type="button"
                   aria-current={active === row ? 'location' : undefined}
                   onClick={() => {
-                    setCurrent(originalIndex)
+                    if (currentIndex === undefined) setCurrent(originalIndex)
                     onSelectHeading(heading, originalIndex)
                   }}
                   className={`flex-1 min-w-0 flex items-center text-left pl-0.5 pr-2 py-1.5 rounded-lg text-xs cursor-pointer ${
