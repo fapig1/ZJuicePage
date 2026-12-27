@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { repairLink } from '../components/CloudWizard'
 import { CloudSyncModal } from '../components/CloudSyncModal'
+import { CloudPausedDialog } from '../components/CloudPausedDialog'
 import { getSupabaseConfig, saveSupabaseConfig, hasEnvSupabaseConfig } from '../lib/supabase'
 import {
   encodeCloudInvite,
@@ -12,7 +13,17 @@ import {
   validateSupabasePublicKey,
   validateSupabaseUrl,
 } from '../lib/supabaseEnv'
-import { probe, checks, failure, timed } from '../lib/supabaseHealth'
+import {
+  probe,
+  checks,
+  failure,
+  isPausedErrorText,
+  isUnreachableSyncFailure,
+  SEVEN_DAYS_MS,
+  shouldShowPausedHint,
+  supabaseRestoreUrl,
+  timed,
+} from '../lib/supabaseHealth'
 const url = 'https://leaf.supabase.co',
   anonKey = 'sb_publishable_test',
   cfg = { url, anonKey }
@@ -288,4 +299,143 @@ it('拒绝私密凭证、会话和项目不一致的伪造邀请码', () => {
     expect(decodeCloudInvite(code).error).toBeTruthy()
     expect(decodeCloudInvite(code).anonKey).toBe('')
   }
+})
+
+it('Supabase 7 天休眠判断零误报且直达项目 Restore 页', () => {
+  const now = Date.parse('2026-12-27T12:00:00Z')
+  const eightDaysAgo = new Date(now - SEVEN_DAYS_MS - 1000).toISOString()
+  const twoDaysAgo = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString()
+  expect(supabaseRestoreUrl('https://leaf.supabase.co')).toBe(
+    'https://supabase.com/dashboard/project/leaf',
+  )
+  expect(supabaseRestoreUrl('https://notes.example.org')).toBe(
+    'https://supabase.com/dashboard/projects',
+  )
+  expect(isPausedErrorText('Project paused')).toBe(true)
+  expect(isPausedErrorText('project inactive')).toBe(true)
+  expect(isUnreachableSyncFailure({ state: '无法确认', code: 'NETWORK', message: 'net err' })).toBe(
+    true,
+  )
+  expect(isUnreachableSyncFailure({ state: '待登录', code: '401', message: 'unauthorized' })).toBe(
+    false,
+  )
+  expect(
+    shouldShowPausedHint({
+      hasConfig: true,
+      isOnline: true,
+      alreadyShown: false,
+      explicitPaused: false,
+      lastSyncedAt: eightDaysAgo,
+      unreachable: true,
+      now,
+    }),
+  ).toBe(true)
+  expect(
+    shouldShowPausedHint({
+      hasConfig: true,
+      isOnline: true,
+      alreadyShown: false,
+      explicitPaused: true,
+      lastSyncedAt: twoDaysAgo,
+      unreachable: false,
+      now,
+    }),
+  ).toBe(true)
+  // Sync succeeded, local-only, offline, already shown, or < 7 days non-paused must NOT prompt
+  for (const overrides of [
+    { unreachable: false, explicitPaused: false },
+    { hasConfig: false },
+    { isOnline: false },
+    { alreadyShown: true },
+    { lastSyncedAt: twoDaysAgo },
+    { lastSyncedAt: null },
+  ]) {
+    expect(
+      shouldShowPausedHint({
+        hasConfig: true,
+        isOnline: true,
+        alreadyShown: false,
+        explicitPaused: false,
+        lastSyncedAt: eightDaysAgo,
+        unreachable: true,
+        now,
+        ...overrides,
+      }),
+    ).toBe(false)
+  }
+})
+
+it('CloudPausedDialog 使用原生 dialog 展示直达链接并回调重试与离线继续', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const el = document.createElement('div')
+  const root = createRoot(el)
+  const onRetrySync = vi.fn()
+  const onDismiss = vi.fn()
+  await act(() =>
+    root.render(
+      <CloudPausedDialog
+        isOpen
+        projectUrl={url}
+        onRetrySync={onRetrySync}
+        onDismiss={onDismiss}
+      />,
+    ),
+  )
+  expect(el.querySelector('dialog.cloud-paused-dialog')).not.toBeNull()
+  expect(el.textContent).toContain('云端数据库可能已休眠（数据安全无损）')
+  const link = el.querySelector<HTMLAnchorElement>('a[href="https://supabase.com/dashboard/project/leaf"]')
+  expect(link?.textContent).toContain('前往 Supabase 唤醒 (Restore)')
+  expect(link?.getAttribute('target')).toBe('_blank')
+  expect(link?.getAttribute('rel')).toContain('noopener')
+  const click = (t: string) =>
+    act(() =>
+      Array.from(el.querySelectorAll('button'))
+        .find((b) => b.textContent?.includes(t))!
+        .click(),
+    )
+  await click('已唤醒，重新同步')
+  expect(onRetrySync).toHaveBeenCalledTimes(1)
+  await click('先继续离线写')
+  expect(onDismiss).toHaveBeenCalledTimes(1)
+  await act(() => root.unmount())
+})
+
+it('登录前探针返回 paused/inactive 时触发 onPausedDetected', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('Project paused', { status: 503 })),
+  )
+  saveSupabaseConfig(cfg)
+  const onPausedDetected = vi.fn()
+  const el = document.createElement('div')
+  const root = createRoot(el)
+  await act(() =>
+    root.render(
+      <CloudSyncModal
+        isOpen
+        syncSummary={{
+          mode: 'local',
+          state: 'local',
+          userId: null,
+          pendingCount: 0,
+          lastSyncedAt: null,
+        }}
+        accountConflict={null}
+        onClose={vi.fn()}
+        onConfigChanged={vi.fn()}
+        onAuthSuccess={vi.fn()}
+        onSyncNow={vi.fn()}
+        onSignOut={vi.fn()}
+        onResolveAccountConflict={vi.fn()}
+        onPausedDetected={onPausedDetected}
+      />,
+    ),
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600)
+  })
+  expect(onPausedDetected).toHaveBeenCalledTimes(1)
+  await act(() => root.unmount())
 })

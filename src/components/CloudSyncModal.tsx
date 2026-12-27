@@ -19,6 +19,7 @@ interface CloudSyncModalProps {
   onSyncNow: () => Promise<void>
   onSignOut: (forceDiscardPending?: boolean) => Promise<void>
   onResolveAccountConflict: (action: 'discard_old' | 'cancel_switch') => Promise<void>
+  onPausedDetected?: () => void
 }
 
 export function CloudSyncModal({
@@ -31,6 +32,7 @@ export function CloudSyncModal({
   onSyncNow,
   onSignOut,
   onResolveAccountConflict,
+  onPausedDetected,
 }: CloudSyncModalProps) {
   const account = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -371,6 +373,7 @@ export function CloudSyncModal({
             onStepChange={() => {
               if (dialogRef.current) dialogRef.current.scrollTop = 0
             }}
+            onPausedDetected={onPausedDetected}
           />
       </div>
     </dialog>

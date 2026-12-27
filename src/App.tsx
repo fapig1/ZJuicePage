@@ -29,8 +29,14 @@ import { collectBadges, type BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {probe} from './lib/supabaseHealth'
+import {
+  isPausedErrorText,
+  isUnreachableSyncFailure,
+  probe,
+  shouldShowPausedHint,
+} from './lib/supabaseHealth'
 import { CloudSyncModal } from './components/CloudSyncModal'
+import { CloudPausedDialog } from './components/CloudPausedDialog'
 import type { EditorBridge, DocumentIndex } from './lib/tiptap/documentIndex'
 import type { ImageDimensions } from './types/note'
 const MarkdownEditor = lazy(() => import('./components/MarkdownEditor').then(m => ({default:m.MarkdownEditor})))
@@ -314,6 +320,47 @@ export function App() {
   const [syncState, setSyncState] = useState<SyncConnectionState>('local')
   const [syncError, setSyncError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
+  const [pausedHintOpen, setPausedHintOpen] = useState(false)
+  const pausedHintShownRef = useRef(false)
+  const PAUSED_HINT_SESSION_KEY = 'foliotip:paused-hint-dismissed'
+  const hasShownPausedHint = useCallback(() => {
+    if (pausedHintShownRef.current) return true
+    try {
+      return sessionStorage.getItem(PAUSED_HINT_SESSION_KEY) === '1'
+    } catch {
+      return false
+    }
+  }, [])
+  const maybeShowPausedHint = useCallback(
+    async (explicitPaused: boolean, unreachable: boolean) => {
+      const cfg = getSupabaseConfig()
+      if (!cfg || !navigator.onLine || hasShownPausedHint()) return
+      const last = explicitPaused ? null : await getMeta('lastSyncedAt').catch(() => null)
+      if (
+        shouldShowPausedHint({
+          hasConfig: Boolean(cfg),
+          isOnline: navigator.onLine,
+          alreadyShown: hasShownPausedHint(),
+          explicitPaused,
+          lastSyncedAt: last,
+          unreachable,
+        })
+      ) {
+        pausedHintShownRef.current = true
+        setPausedHintOpen(true)
+      }
+    },
+    [hasShownPausedHint],
+  )
+  const dismissPausedHint = useCallback(() => {
+    pausedHintShownRef.current = true
+    try {
+      sessionStorage.setItem(PAUSED_HINT_SESSION_KEY, '1')
+    } catch {
+      /* ignore storage errors */
+    }
+    setPausedHintOpen(false)
+  }, [])
   const [accountConflict, setAccountConflict] = useState<AccountSwitchConflict | null>(
     null,
   )
@@ -605,6 +652,10 @@ export function App() {
               ? '同步暂停，请检查 notes 表和 folder 列。'
               : '同步暂停，请检查登录状态。') + core.hint,
           )
+          void maybeShowPausedHint(
+            isPausedErrorText(core.hint),
+            isUnreachableSyncFailure({ state: core.state, code: core.code, message: core.hint }),
+          )
           return
         }
         const outcome = await coordinatorRef.current.fullSync({
@@ -684,6 +735,12 @@ export function App() {
         }
         setSyncError(displayMsg)
         setSyncState('error')
+        if (!isLocal) {
+          void maybeShowPausedHint(
+            isPausedErrorText(rawMsg),
+            isUnreachableSyncFailure({ message: rawMsg }),
+          )
+        }
         if (!opts?.silent) {
           pushToast(isLocal ? displayMsg : `同步失败：${displayMsg}`, 'error')
         }
@@ -693,6 +750,7 @@ export function App() {
       accountConflict,
       flushAllDirtyNotes,
       isOnline,
+      maybeShowPausedHint,
       notifyOtherTabs,
       pushToast,
       reloadNotesFromDb,
@@ -700,6 +758,12 @@ export function App() {
       userId,
     ],
   )
+
+  const retryFromPausedHint = useCallback(() => {
+    dismissPausedHint()
+    if (supabaseClient && userId) void triggerFullSync()
+    else setSyncModalOpen(true)
+  }, [dismissPausedHint, supabaseClient, triggerFullSync, userId])
 
   const handleAccountSessionDetected = useCallback(
     async (uid: string, email: string | null) => {
@@ -2417,6 +2481,14 @@ export function App() {
           onSyncNow={() => triggerFullSync()}
           onSignOut={handleSignOut}
           onResolveAccountConflict={handleResolveAccountConflict}
+          onPausedDetected={() => void maybeShowPausedHint(true, true)}
+        />
+
+        <CloudPausedDialog
+          isOpen={pausedHintOpen}
+          projectUrl={getSupabaseConfig()?.url || ''}
+          onRetrySync={retryFromPausedHint}
+          onDismiss={dismissPausedHint}
         />
 
         <ToastList toasts={toasts} onDismiss={dismissToast} />
@@ -2776,6 +2848,14 @@ export function App() {
         onSyncNow={() => triggerFullSync()}
         onSignOut={handleSignOut}
         onResolveAccountConflict={handleResolveAccountConflict}
+        onPausedDetected={() => void maybeShowPausedHint(true, true)}
+      />
+
+      <CloudPausedDialog
+        isOpen={pausedHintOpen}
+        projectUrl={getSupabaseConfig()?.url || ''}
+        onRetrySync={retryFromPausedHint}
+        onDismiss={dismissPausedHint}
       />
 
       <ShareModal

@@ -2,6 +2,7 @@ import { promoteInlineImage } from '../lib/tiptap/mediaViews'
 import { alignColumn, jumpEnd } from '../components/BlockTools'
 import { OutlinePanel } from '../components/OutlinePanel'
 import { exitBlock } from '../lib/tiptap/extensions'
+import { tiptapToMarkdown } from '../lib/tiptap/markdownCodec'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { EditorView } from '@codemirror/view'
 
@@ -1014,6 +1015,152 @@ it.each(['MsoNormal', 'MsoPowerPoint', 'wps-text'])(
     })
   },
 )
+
+function dispatchClipboardPaste(
+  dom: HTMLElement,
+  { plain = '', html = '' }: { plain?: string; html?: string },
+) {
+  const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      files: [],
+      getData: (type: string) =>
+        type === 'text/plain' ? plain : type === 'text/html' ? html : '',
+    },
+  })
+  dom.dispatchEvent(event)
+}
+
+it('renders pasted inline and block math from both text/plain and text/html clipboards', async () => {
+  await mount('')
+  const e = node().editor
+  const cases: Array<{ plain: string; html?: string; expectedType: string; expectedMd: string }> = [
+    { plain: '$123$', expectedType: 'inlineMath', expectedMd: '$123$' },
+    { plain: '$E=mc^2$', expectedType: 'inlineMath', expectedMd: '$E=mc^2$' },
+    { plain: '$a+b$', expectedType: 'inlineMath', expectedMd: '$a+b$' },
+    {
+      plain: '$$a^2+b^2=c^2$$',
+      expectedType: 'blockMath',
+      expectedMd: '$$\na^2+b^2=c^2\n$$',
+    },
+    {
+      plain: '$123$',
+      html: '<span>$123$</span>',
+      expectedType: 'inlineMath',
+      expectedMd: '$123$',
+    },
+    {
+      plain: '$E=mc^2$',
+      html: '<p>$E=mc^2$</p>',
+      expectedType: 'inlineMath',
+      expectedMd: '$E=mc^2$',
+    },
+    {
+      plain: '$a_1 + b_2$ and $x * y * z$',
+      html: '<p>$a_1 + b_2$ and $x * y * z$</p>',
+      expectedType: 'inlineMath',
+      expectedMd: '$a_1 + b_2$ and $x * y * z$',
+    },
+    {
+      plain: '已知 $a=1$ 且 $b=2$',
+      html: '<p>已知 $a=1$ 且 $b=2$</p>',
+      expectedType: 'inlineMath',
+      expectedMd: '已知 $a=1$ 且 $b=2$',
+    },
+    {
+      plain: '$$a^2+b^2=c^2$$',
+      html: '<p>$$a^2+b^2=c^2$$</p>',
+      expectedType: 'blockMath',
+      expectedMd: '$$\na^2+b^2=c^2\n$$',
+    },
+  ]
+
+  for (const c of cases) {
+    act(() => {
+      e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
+      e.commands.focus(1)
+      dispatchClipboardPaste(e.view.dom, { plain: c.plain, html: c.html })
+    })
+    const json = e.getJSON()
+    expect(JSON.stringify(json), `case ${c.plain} (${c.html ? 'html' : 'plain'})`).toContain(
+      `"type":"${c.expectedType}"`,
+    )
+    expect(JSON.stringify(json), `case ${c.plain} no italic`).not.toContain('"type":"italic"')
+    expect(tiptapToMarkdown(json), `roundtrip ${c.plain}`).toBe(c.expectedMd)
+  }
+})
+
+it('protects currency, inline code, code blocks, escapes, and Ctrl+Shift+V literal paste from math conversion', async () => {
+  await mount('')
+  const e = node().editor
+
+  // Currency stays literal (plain & HTML)
+  for (const payload of [
+    { plain: 'It costs $5 and $10.' },
+    { plain: 'It costs $5 and $10.', html: '<p>It costs $5 and $10.</p>' },
+    { plain: '价格 $100 或 $200', html: '<p>价格 $100 或 $200</p>' },
+    { plain: '\\$123\\$', html: '<p>\\$123\\$</p>' },
+  ]) {
+    act(() => {
+      e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
+      e.commands.focus(1)
+      dispatchClipboardPaste(e.view.dom, payload)
+    })
+    expect(JSON.stringify(e.getJSON()), JSON.stringify(payload)).not.toContain('Math')
+  }
+
+  // Mixed currency + math keeps $5 literal and renders $a$
+  act(() => {
+    e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
+    e.commands.focus(1)
+    dispatchClipboardPaste(e.view.dom, {
+      plain: 'It costs $5. Formula: $a$.',
+      html: '<p>It costs $5. Formula: $a$.</p>',
+    })
+  })
+  const mixedJson = e.getJSON()
+  expect(mixedJson.content![0].content!.filter((n) => n.type === 'inlineMath')).toHaveLength(1)
+  expect(tiptapToMarkdown(mixedJson)).toContain('\\$5')
+  expect(tiptapToMarkdown(mixedJson)).toContain('$a$')
+
+  // Inline <code> protects $a$ while allowing sibling $b$ to render
+  act(() => {
+    e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
+    e.commands.focus(1)
+    dispatchClipboardPaste(e.view.dom, {
+      plain: '$a$ and $b$',
+      html: '<p><code>$a$</code> and $b$</p>',
+    })
+  })
+  const inlineCodeJson = JSON.stringify(e.getJSON())
+  expect(inlineCodeJson).toContain('"type":"code"')
+  expect(inlineCodeJson).toContain('"tex":"b"')
+  expect(inlineCodeJson).not.toContain('"tex":"a"')
+
+  // Inside codeBlock stays literal
+  act(() => {
+    e.commands.setContent({
+      type: 'doc',
+      content: [{ type: 'codeBlock', attrs: { language: 'md' } }],
+    })
+    e.commands.focus(1)
+    dispatchClipboardPaste(e.view.dom, { plain: '$123$', html: '<span>$123$</span>' })
+  })
+  expect(JSON.stringify(e.getJSON())).not.toContain('Math')
+  expect(e.state.doc.textContent).toBe('$123$')
+
+  // Ctrl+Shift+V literal paste stays literal
+  act(() => {
+    e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
+    e.commands.focus(1)
+    e.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true }),
+    )
+    dispatchClipboardPaste(e.view.dom, { plain: '$123$', html: '<span>$123$</span>' })
+  })
+  expect(JSON.stringify(e.getJSON())).not.toContain('Math')
+  expect(e.state.doc.textContent).toBe('$123$')
+})
 it.each([true, false])('trims slash heading with prefix %s', async (prefix) => {
   await mount('Peterson’s Solution')
   const e = node().editor

@@ -1,5 +1,45 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { SupabaseConfig } from '../types/note'
+import { validateSupabaseUrl } from './supabaseEnv'
+export const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
+export function supabaseRestoreUrl(projectUrl: string) {
+  const { ref } = validateSupabaseUrl(projectUrl)
+  return ref
+    ? `https://supabase.com/dashboard/project/${ref}`
+    : 'https://supabase.com/dashboard/projects'
+}
+export function isPausedErrorText(text: string) {
+  return /\b(?:paused|inactive)\b|Restore/i.test(text)
+}
+export function isUnreachableSyncFailure(input: {
+  state?: string
+  code?: string
+  message?: string
+}) {
+  const text = input.message || ''
+  if (isPausedErrorText(text)) return true
+  if (input.code === 'OFFLINE' || input.code === '401' || input.code === '403') return false
+  if (input.state === '通过' || input.state === '待登录' || input.state === '无权限') return false
+  if (/\b(?:invalid login|expired|unauthorized|jwt|401|403|rls|permission)\b/i.test(text))
+    return false
+  return true
+}
+export function shouldShowPausedHint(params: {
+  hasConfig: boolean
+  isOnline: boolean
+  alreadyShown: boolean
+  explicitPaused: boolean
+  lastSyncedAt: string | null
+  unreachable: boolean
+  now?: number
+}) {
+  if (!params.hasConfig || !params.isOnline || params.alreadyShown) return false
+  if (params.explicitPaused) return true
+  if (!params.unreachable || !params.lastSyncedAt) return false
+  const ts = Date.parse(params.lastSyncedAt)
+  if (!Number.isFinite(ts)) return false
+  return (params.now ?? Date.now()) - ts >= SEVEN_DAYS_MS
+}
 export const checks = [
   '连通性与 Key',
   'get_shared_note 函数',

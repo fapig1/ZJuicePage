@@ -314,7 +314,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
             return true
           }
           const plain = sanitizeText(data?.getData('text/plain') ?? '')
-          if (!plain || e.isActive('codeBlock')) return false
+          if (!plain || e.isActive('codeBlock') || e.isActive('code')) return false
           function pasteText(text: string) {
             const lines = text.split('\n')
             if (lines.length === 1) {

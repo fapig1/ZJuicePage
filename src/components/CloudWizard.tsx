@@ -9,7 +9,13 @@ import {
   validateSupabaseUrl,
   validateSupabasePublicKey,
 } from '../lib/supabase'
-import { auditSql, checks, probe, type Health } from '../lib/supabaseHealth'
+import {
+  auditSql,
+  checks,
+  isPausedErrorText,
+  probe,
+  type Health,
+} from '../lib/supabaseHealth'
 import type { SupabaseConfig } from '../types/note'
 import './onboarding.css'
 
@@ -66,6 +72,7 @@ export function CloudWizard({
   editing,
   setEditing,
   onStepChange,
+  onPausedDetected,
 }: {
   config: SupabaseConfig | null
   locked: boolean
@@ -75,6 +82,7 @@ export function CloudWizard({
   editing: boolean
   setEditing: (v: boolean) => void
   onStepChange?: (step: number) => void
+  onPausedDetected?: () => void
 }) {
   const [invite, setInvite] = useState('')
   const decoded = decodeCloudInvite(invite)
@@ -129,7 +137,10 @@ export function CloudWizard({
     const client = draft ? null : getSupabaseClient()
     const test = async (i: number) => {
       const value = await probe(i, { url: parsed.url, anonKey: token }, client, ctl.signal)
-      if (request.current.seq === seq) setResults((prev) => ({ ...prev, [i]: value }))
+      if (request.current.seq === seq) {
+        setResults((prev) => ({ ...prev, [i]: value }))
+        if (value.state !== '通过' && isPausedErrorText(value.hint)) onPausedDetected?.()
+      }
       return value.state === '通过'
     }
     try {
