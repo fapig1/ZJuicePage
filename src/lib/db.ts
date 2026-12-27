@@ -579,7 +579,7 @@ export async function manageSamples(action: 'first' | 'clear' | 'restore') {
       await meta.put({ key: registry, value: JSON.stringify(ids) })
     }
     await meta.put({ key: 'seeded', value: 'true' })
-    const all = changed ? await store.getAll() : notes
+    const all = (changed ? await store.getAll() : notes).map(normalizeNoteRecord)
     await tx.done
     return { all, changed, kept }
   })

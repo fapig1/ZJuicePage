@@ -47,15 +47,51 @@ export function CloudSyncModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [infoMsg, setInfoMsg] = useState<string | null>(null)
   const [confirmSignOutPending, setConfirmSignOutPending] = useState(false)
+  const [syncNonce, setSyncNonce] = useState(0)
+  const awaitingSyncRef = useRef(false)
 
   useEffect(() => {
     setPassword('')
-    if (!isOpen) return
+    if (!isOpen) {
+      awaitingSyncRef.current = false
+      return
+    }
     setEditing(false)
     setErrorMsg(null)
     setInfoMsg(null)
     setConfirmSignOutPending(false)
   }, [isOpen])
+
+  useEffect(() => {
+    if (!isOpen || !awaitingSyncRef.current || syncSummary.state === 'syncing') return
+    awaitingSyncRef.current = false
+    if (syncSummary.state === 'synced') {
+      setErrorMsg(null)
+      setInfoMsg('双向同步已完成')
+    } else if (syncSummary.state === 'offline') {
+      setInfoMsg(null)
+      setErrorMsg('当前处于离线状态，暂无法同步')
+    } else if (syncSummary.state === 'expired') {
+      setInfoMsg(null)
+      setErrorMsg(syncSummary.errorMessage || '登录已过期，请重新登录')
+    } else if (syncSummary.state === 'error') {
+      setInfoMsg(null)
+      setErrorMsg(syncSummary.errorMessage || '同步未完成，请稍后重试')
+    }
+  }, [isOpen, syncNonce, syncSummary.errorMessage, syncSummary.state])
+
+  const handleManualSync = async () => {
+    setErrorMsg(null)
+    setInfoMsg(null)
+    awaitingSyncRef.current = true
+    try {
+      await onSyncNow()
+      setSyncNonce((n) => n + 1)
+    } catch (err) {
+      awaitingSyncRef.current = false
+      setErrorMsg(err instanceof Error ? err.message : '双向同步失败，请稍后重试')
+    }
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -259,7 +295,7 @@ export function CloudSyncModal({
                     <button
                       type="button"
                       disabled={syncSummary.state === 'syncing'}
-                      onClick={() => void onSyncNow()}
+                      onClick={() => void handleManualSync()}
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw

@@ -77,6 +77,13 @@ export function shouldIgnoreRealtimeEvent(
   return remoteVersion <= localNote.serverVersion
 }
 
+export function claimSeedOwnership(prev: Note, next: Note, uid: string | null): Note {
+  if (uid && prev.isSeed && !next.isSeed && next.ownerId === null) {
+    return { ...next, ownerId: uid }
+  }
+  return next
+}
+
 export function evaluateAccountSwitch(
   lastOwnerId: string | null,
   newUserId: string,
@@ -115,9 +122,12 @@ export function evaluateAccountSwitch(
   const anonymousNotesToAdopt = localNotes.filter(
     (n) => n.ownerId === null && !n.isSeed,
   )
-  const untouchedSeedIdsToDrop = localNotes
-    .filter((n) => n.ownerId === null && Boolean(n.isSeed))
-    .map((n) => n.id)
+  const untouchedSeedIdsToDrop =
+    lastOwnerId !== newUserId
+      ? localNotes
+          .filter((n) => n.ownerId === null && Boolean(n.isSeed))
+          .map((n) => n.id)
+      : []
 
   return {
     conflict: null,

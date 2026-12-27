@@ -319,6 +319,12 @@ it('Supabase 7 天休眠判断零误报且直达项目 Restore 页', () => {
   expect(isUnreachableSyncFailure({ state: '待登录', code: '401', message: 'unauthorized' })).toBe(
     false,
   )
+  expect(isUnreachableSyncFailure({ state: '缺失', code: '404', message: 'missing table' })).toBe(
+    false,
+  )
+  expect(isUnreachableSyncFailure({ state: '无法确认', code: '429', message: 'rate limit' })).toBe(
+    false,
+  )
   expect(
     shouldShowPausedHint({
       hasConfig: true,
@@ -437,5 +443,55 @@ it('登录前探针返回 paused/inactive 时触发 onPausedDetected', async () 
     await vi.advanceTimersByTimeAsync(600)
   })
   expect(onPausedDetected).toHaveBeenCalledTimes(1)
+  await act(() => root.unmount())
+})
+
+it('CloudSyncModal 内点击立即双向同步直接展示完成与报错反馈', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  saveSupabaseConfig(cfg)
+  const syncNow = vi.fn(async () => {})
+  const el = document.createElement('div')
+  const root = createRoot(el)
+  const render = (state: 'synced' | 'error', errorMessage?: string) =>
+    act(() =>
+      root.render(
+        <CloudSyncModal
+          isOpen
+          syncSummary={{
+            mode: 'cloud',
+            state,
+            userId: 'user',
+            userEmail: 'u@example.com',
+            pendingCount: 0,
+            lastSyncedAt: null,
+            errorMessage,
+          }}
+          accountConflict={null}
+          onClose={vi.fn()}
+          onConfigChanged={vi.fn()}
+          onAuthSuccess={vi.fn()}
+          onSyncNow={syncNow}
+          onSignOut={vi.fn()}
+          onResolveAccountConflict={vi.fn()}
+        />,
+      ),
+    )
+
+  await render('synced')
+  await act(async () => {
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('立即双向同步'))!
+      .click()
+  })
+  expect(syncNow).toHaveBeenCalledTimes(1)
+  expect(el.textContent).toContain('双向同步已完成')
+
+  await render('error', '网络不可达')
+  await act(async () => {
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('立即双向同步'))!
+      .click()
+  })
+  expect(el.textContent).toContain('网络不可达')
   await act(() => root.unmount())
 })

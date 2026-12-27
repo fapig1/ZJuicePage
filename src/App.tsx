@@ -100,6 +100,7 @@ import {
 } from './lib/supabase'
 import {
   SyncCoordinator,
+  claimSeedOwnership,
   evaluateAccountSwitch,
   mergeReloadedNotesWithDirty,
   purgeAccountLocalCache,
@@ -759,12 +760,6 @@ export function App() {
     ],
   )
 
-  const retryFromPausedHint = useCallback(() => {
-    dismissPausedHint()
-    if (supabaseClient && userId) void triggerFullSync()
-    else setSyncModalOpen(true)
-  }, [dismissPausedHint, supabaseClient, triggerFullSync, userId])
-
   const handleAccountSessionDetected = useCallback(
     async (uid: string, email: string | null) => {
       await flushAllDirtyNotes()
@@ -810,6 +805,30 @@ export function App() {
     [flushAllDirtyNotes, pushToast, reloadNotesFromDb],
   )
 
+  const retryFromPausedHint = useCallback(async () => {
+    dismissPausedHint()
+    if (supabaseClient && userId) {
+      void triggerFullSync()
+      return
+    }
+    if (supabaseClient) {
+      try {
+        const { data, error } = await supabaseClient.auth.getSession()
+        if (!error && data?.session?.user) {
+          await handleAccountSessionDetected(
+            data.session.user.id,
+            data.session.user.email ?? null,
+          )
+          setSyncState(navigator.onLine ? 'syncing' : 'offline')
+          return
+        }
+      } catch {
+        // Fall through to open CloudSyncModal so the user can sign in or probe manually.
+      }
+    }
+    setSyncModalOpen(true)
+  }, [dismissPausedHint, handleAccountSessionDetected, supabaseClient, triggerFullSync, userId])
+
   // Initial cold-start boot
   useEffect(() => {
     let mounted = true
@@ -832,9 +851,16 @@ export function App() {
         const client = getSupabaseClient()
         if (client) {
           try {
-            const { data } = await client.auth.getSession()
-            const session = data.session
-            if (mounted && session?.user) {
+            const { data, error } = await client.auth.getSession()
+            const session = data?.session
+            if (error) {
+              const lastOwner = await getMeta('lastOwnerId')
+              if (!mounted) return
+              setSyncState(lastOwner ? 'expired' : navigator.onLine ? 'local' : 'offline')
+              if (lastOwner && navigator.onLine) {
+                void maybeShowPausedHint(isPausedErrorText(error.message || ''), true)
+              }
+            } else if (mounted && session?.user) {
               await handleAccountSessionDetected(
                 session.user.id,
                 session.user.email ?? null,
@@ -843,10 +869,18 @@ export function App() {
             } else if (mounted) {
               const lastOwner = await getMeta('lastOwnerId')
               setSyncState(lastOwner ? 'expired' : 'local')
+              if (lastOwner && navigator.onLine) {
+                void maybeShowPausedHint(false, true)
+              }
             }
-          } catch {
+          } catch (err) {
+            const lastOwner = await getMeta('lastOwnerId').catch(() => null)
             if (mounted) {
-              setSyncState(navigator.onLine ? 'local' : 'offline')
+              setSyncState(lastOwner ? 'expired' : navigator.onLine ? 'local' : 'offline')
+              if (lastOwner && navigator.onLine) {
+                const msg = err instanceof Error ? err.message : String(err ?? '')
+                void maybeShowPausedHint(isPausedErrorText(msg), true)
+              }
             }
           }
         }
@@ -1004,7 +1038,7 @@ export function App() {
         notesRef.current.find((n) => n.id === noteId)
       if (!baseNote) return
 
-      const snapshot = updater(baseNote)
+      const snapshot = claimSeedOwnership(baseNote, updater(baseNote), userIdRef.current)
       if (snapshot === baseNote) return
 
       dirtyNotesRef.current.set(noteId, snapshot)
@@ -1258,14 +1292,20 @@ export function App() {
     void batch(async () => {
       const before = notesRef.current.filter((n) => rewrite(n.folder) !== n.folder)
       if (accountConflictRef.current) throw new Error()
-      const updated = before.map((n) => ({
-        ...n,
-        folder: rewrite(n.folder),
-        isSeed: false,
-        updatedAt: new Date().toISOString(),
-        localRevision: n.localRevision + 1,
-        syncStatus: 'pending' as const,
-      }))
+      const updated = before.map((n) =>
+        claimSeedOwnership(
+          n,
+          {
+            ...n,
+            folder: rewrite(n.folder),
+            isSeed: false,
+            updatedAt: new Date().toISOString(),
+            localRevision: n.localRevision + 1,
+            syncStatus: 'pending' as const,
+          },
+          userIdRef.current,
+        ),
+      )
       before.forEach(n=>void takeSnapshot(n,'before-batch'))
       await putNotes(updated, before)
       if (userId !== userIdRef.current) return
@@ -1318,14 +1358,20 @@ export function App() {
       if (accountConflictRef.current) throw new Error()
       const ids = new Set(items.map((n) => n.id))
       const before = notesRef.current.filter((n) => ids.has(n.id))
-      const updated = before.map((n) => ({
-        ...n,
-        ...patch(n),
-        isSeed: false,
-        updatedAt: new Date().toISOString(),
-        localRevision: n.localRevision + 1,
-        syncStatus: 'pending' as const,
-      }))
+      const updated = before.map((n) =>
+        claimSeedOwnership(
+          n,
+          {
+            ...n,
+            ...patch(n),
+            isSeed: false,
+            updatedAt: new Date().toISOString(),
+            localRevision: n.localRevision + 1,
+            syncStatus: 'pending' as const,
+          },
+          userIdRef.current,
+        ),
+      )
       before.forEach(n=>void takeSnapshot(n,'before-batch'))
       await putNotes(updated, before)
       if (userId !== userIdRef.current) return
@@ -1542,14 +1588,21 @@ export function App() {
       const original = currentSource(part.id)
       const { content, entry } = extractEntry(original, part, title, keep)
       const now = new Date().toISOString()
-      const source: Note | undefined = content === original.content ? undefined : {
-        ...original,
-        content,
-        isSeed: false,
-        updatedAt: now,
-        localRevision: original.localRevision + 1,
-        syncStatus: 'pending',
-      }
+      const source: Note | undefined =
+        content === original.content
+          ? undefined
+          : claimSeedOwnership(
+              original,
+              {
+                ...original,
+                content,
+                isSeed: false,
+                updatedAt: now,
+                localRevision: original.localRevision + 1,
+                syncStatus: 'pending',
+              },
+              userIdRef.current,
+            )
       const created: Note = {
         id: generateId(),
         title,
@@ -2487,7 +2540,7 @@ export function App() {
         <CloudPausedDialog
           isOpen={pausedHintOpen}
           projectUrl={getSupabaseConfig()?.url || ''}
-          onRetrySync={retryFromPausedHint}
+          onRetrySync={() => void retryFromPausedHint()}
           onDismiss={dismissPausedHint}
         />
 
@@ -2854,7 +2907,7 @@ export function App() {
       <CloudPausedDialog
         isOpen={pausedHintOpen}
         projectUrl={getSupabaseConfig()?.url || ''}
-        onRetrySync={retryFromPausedHint}
+        onRetrySync={() => void retryFromPausedHint()}
         onDismiss={dismissPausedHint}
       />
 

@@ -442,7 +442,7 @@ const Protocol = Extension.create({
           if (!text.includes('$')) return null
           const fullBlock = matchBlockMathAt(text, 0, { allowBlockquote: false })
           if (fullBlock && fullBlock.to === text.length) return null
-          const matches = findInlineMathMatches(text)
+          const matches = findInlineMathMatches(text).filter((m) => !m.displayMode)
           if (!matches.length) return null
           return matches.map((m) => ({
             index: m.from,
@@ -458,11 +458,11 @@ const Protocol = Extension.create({
           )
             return
           const tex = String(match.data?.tex ?? '')
-          if (!tex.trim()) return
+          if (!tex.trim() || tex.includes('\ufffc')) return
           const inTable =
             $from.depth > 1 &&
             ['tableCell', 'tableHeader'].includes($from.node($from.depth - 1).type.name)
-          if (inTable && /(?:^|[^\\])(?:\\\\)*\|/.test(tex)) return
+          if (inTable && tex.includes('|')) return
           const marks = state.doc.nodeAt(range.from)?.marks?.filter((m) => m.type.name !== 'code')
           state.tr.replaceWith(
             range.from,

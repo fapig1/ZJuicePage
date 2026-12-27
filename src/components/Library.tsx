@@ -733,7 +733,22 @@ export function Library({help,restore:restoreSamples,cloud,
             )
           })}
         </div>
-        {!items.length && <div className="lib-empty">{dict&&!entries.length?<EmptyDictionary restore={restoreSamples}/>:<>这里还没有匹配的笔记 · <button onClick={()=>create(path)}>新建笔记</button> / <button onClick={restoreSamples}>恢复互动示例</button></>}</div>}
+        {!items.length && (
+          <div className="lib-empty">
+            {dict && !entries.length && !query.trim() ? (
+              <EmptyDictionary restore={restoreSamples} />
+            ) : trash ? (
+              '回收站为空'
+            ) : query.trim() ? (
+              '没有匹配的笔记'
+            ) : (
+              <>
+                这里还没有笔记 · <button onClick={() => create(path)}>新建笔记</button> /{' '}
+                <button onClick={restoreSamples}>恢复互动示例</button>
+              </>
+            )}
+          </div>
+        )}
         {multi && selected.length > 0 && (
           <div className="lib-batch">
             <strong>已选 {selected.length}</strong>

@@ -88,3 +88,71 @@ it('快捷键切换至六张功能卡并打开云同步，空词典在有内容�
   await act(() => root.unmount())
   vi.unstubAllGlobals()
 })
+
+it('manageSamples 返回规范化记录，且文库精准区分回收站/搜索无结果/空目录空态', async () => {
+  const legacy = {
+    ...sampleNote(0),
+    title: '旧版记录',
+    isSeed: false,
+    folder: undefined as unknown as string,
+    tags: ['  Tag ', 'tag', ''] as string[],
+  }
+  await putNote(legacy)
+  const db = await getDb()
+  await db.put('notes', legacy)
+  const res = await manageSamples('first')
+  const normalized = res.all.find((n) => n.id === legacy.id)!
+  expect(normalized.folder).toBe('')
+  expect(normalized.tags).toEqual(['Tag', 'tag'])
+
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const el = document.createElement('div')
+  const root = createRoot(el)
+  const renderLib = (notes: ReturnType<typeof sampleNote>[], initial: string | null = null) =>
+    act(() =>
+      root.render(
+        <Library
+          initial={initial}
+          notes={notes}
+          folders={[]}
+          meta={loadLibrary()}
+          save={vi.fn()}
+          open={vi.fn()}
+          create={vi.fn()}
+          forgetFolder={vi.fn()}
+          newFolder={vi.fn()}
+          rename={vi.fn()}
+          edit={vi.fn()}
+          exportBook={vi.fn()}
+        />,
+      ),
+    )
+
+  // Empty all notes keeps create/restore actions
+  await renderLib([])
+  expect(el.querySelector('.lib-empty')?.textContent).toContain('恢复互动示例')
+  expect(el.querySelector('.lib-empty')?.textContent).toContain('新建笔记')
+
+  // Search with no match hides create/restore actions
+  await renderLib([sampleNote(0)])
+  const searchInput = el.querySelector<HTMLInputElement>('input[placeholder="筛选标题、摘要或标签"]')!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      searchInput,
+      '绝对不存在的关键词xyz',
+    )
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(el.querySelector('.lib-empty')?.textContent).toBe('没有匹配的笔记')
+
+  // Trash empty hides create/restore actions
+  await act(() =>
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.getAttribute('aria-label') === '回收站')!
+      .click(),
+  )
+  expect(el.querySelector('.lib-empty')?.textContent).toBe('回收站为空')
+
+  await act(() => root.unmount())
+  vi.unstubAllGlobals()
+})

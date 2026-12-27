@@ -18,8 +18,20 @@ export function isUnreachableSyncFailure(input: {
 }) {
   const text = input.message || ''
   if (isPausedErrorText(text)) return true
-  if (input.code === 'OFFLINE' || input.code === '401' || input.code === '403') return false
-  if (input.state === '通过' || input.state === '待登录' || input.state === '无权限') return false
+  if (
+    input.code === 'OFFLINE' ||
+    input.code === '401' ||
+    input.code === '403' ||
+    input.code === '429'
+  )
+    return false
+  if (
+    input.state === '通过' ||
+    input.state === '待登录' ||
+    input.state === '无权限' ||
+    input.state === '缺失'
+  )
+    return false
   if (/\b(?:invalid login|expired|unauthorized|jwt|401|403|rls|permission)\b/i.test(text))
     return false
   return true

@@ -1149,6 +1149,58 @@ it('protects currency, inline code, code blocks, escapes, and Ctrl+Shift+V liter
   expect(JSON.stringify(e.getJSON())).not.toContain('Math')
   expect(e.state.doc.textContent).toBe('$123$')
 
+  // Escaped pipe inside table cell math ($a\|b$) stays literal so round-trip save succeeds
+  act(() => {
+    e.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'tableRow',
+              content: [{ type: 'tableHeader', attrs: { align: null }, content: [{ type: 'paragraph' }] }],
+            },
+            {
+              type: 'tableRow',
+              content: [{ type: 'tableCell', attrs: { align: null }, content: [{ type: 'paragraph' }] }],
+            },
+          ],
+        },
+      ],
+    })
+    e.commands.focus(e.state.doc.content.size - 3)
+    dispatchClipboardPaste(e.view.dom, { plain: '$a\\|b$', html: '<span>$a\\|b$</span>' })
+  })
+  expect(JSON.stringify(e.getJSON())).not.toContain('inlineMath')
+  expect(() => tiptapToMarkdown(e.getJSON())).not.toThrow()
+
+  // HardBreak (<br>) inside $x<br>y$ end must NOT swallow U+FFFC into inlineMath
+  act(() => {
+    e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
+    e.commands.focus(1)
+    dispatchClipboardPaste(e.view.dom, {
+      plain: '$x\ny$ end',
+      html: '<p>$x<br>y$ end</p>',
+    })
+  })
+  const brJson = JSON.stringify(e.getJSON())
+  expect(brJson).not.toContain('inlineMath')
+  expect(brJson).not.toContain('\\ufffc')
+  expect(brJson).toContain('"type":"hardBreak"')
+
+  // Mid-line $$a^2$$ tail must NOT be silently rewritten into inline $a^2$
+  act(() => {
+    e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
+    e.commands.focus(1)
+    dispatchClipboardPaste(e.view.dom, {
+      plain: '$$a^2$$ tail',
+      html: '<p>$$a^2$$ tail</p>',
+    })
+  })
+  expect(JSON.stringify(e.getJSON())).not.toContain('Math')
+  expect(e.state.doc.textContent).toBe('$$a^2$$ tail')
+
   // Ctrl+Shift+V literal paste stays literal
   act(() => {
     e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
@@ -1157,6 +1209,9 @@ it('protects currency, inline code, code blocks, escapes, and Ctrl+Shift+V liter
       new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true }),
     )
     dispatchClipboardPaste(e.view.dom, { plain: '$123$', html: '<span>$123$</span>' })
+    e.view.dom.dispatchEvent(
+      new KeyboardEvent('keyup', { key: 'Shift', keyCode: 16, bubbles: true }),
+    )
   })
   expect(JSON.stringify(e.getJSON())).not.toContain('Math')
   expect(e.state.doc.textContent).toBe('$123$')

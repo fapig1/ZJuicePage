@@ -38,7 +38,7 @@ Auth 建议保留 Confirm email 并配置可达的回跳地址。仅封闭自用
 2. **初始化**。用 URL 解析器校验 HTTPS，标准主机严格匹配 `<ref>.supabase.co` 并校验 ref，拒绝用户信息和相似后缀。自定义域名保留手动输入 ref 或普通 Dashboard 导航。生成 `https://supabase.com/dashboard/project/<ref>/sql/new`，复制完整脚本，剪贴板失败则显示可全选文本。提示核对项目名、运行并等待成功，已有安装可直接检查。脚本会重建同名策略并调整桶公开性，非专用项目先备份并审阅。
 3. **连接**。预填 URL，打开 `https://supabase.com/dashboard/project/<ref>/settings/api`，失效时从 Connect 或 Project Settings → API Keys 获取 Publishable Key 或旧 anon。仅接受公开密钥，拒绝 sb_secret、service_role、数据库连接串和管理令牌。旧 JWT 解码只做误填提示。修改 URL 清空旧 Key 和检查结果，重新确认目标。
 
-状态流为 `local → project → schema → credentials → probing → awaitingAuth → verifying → ready → syncing`。任一步返回时保留内存草稿，关闭取消请求并使迟到响应失效。超时或明确错误进入对应步骤的可重试状态。先用禁用持久化、自动刷新及 URL 会话检测的临时客户端探测。用户确认连接后调用 saveSupabaseConfig、resetSupabaseClient 和 onConfigChanged，复用正式客户端完成邮箱认证。等待验证时可离开，返回后重新 getUser。为 onAuthSuccess 增加同步前门禁，检查完成且解决 evaluateAccountSwitch 冲突后才允许 SyncCoordinator 写入。更换项目另按项目与 UID 隔离缓存和待删除队列，旧账有未同步数据时先同步或备份，不自动丢弃。
+状态流为 `local → project → schema → credentials → probing → awaitingAuth → verifying → ready → syncing`。任一步返回时保留内存草稿，关闭取消请求并使迟到响应失效。超时或明确错误进入对应步骤的可重试状态。先用禁用持久化、自动刷新及 URL 会话检测的临时客户端探测。用户确认连接后调用 saveSupabaseConfig、resetSupabaseClient 和 onConfigChanged，复用正式客户端完成邮箱认证。等待验证时可离开，返回后重新 getUser。为 onAuthSuccess 增加同步前门禁，检查完成且解决 evaluateAccountSwitch 冲突后才允许 SyncCoordinator 写入。当前缓存与待删除队列按 UID 隔离；更换云端项目前通过显式确认与备份提醒保护未同步改动，不自动丢弃。
 
 ### Cloud Health Check
 
@@ -92,7 +92,7 @@ sequenceDiagram
 
 ## 5. 方案 C · 开发者部署
 
-README 中英文区放置同一 [Deploy Button](https://vercel.com/docs/deploy-button)，指向公开仓库，按钮旁说明需 Vercel 账号、安装 Supabase Integration、关联目标环境、执行脚本并重新部署。按钮本身不保证数据库已初始化。
+本阶段已交付方案 C 构建期安全环境变量兜底。Vercel Deploy Button 将在 Phase 5 开源 README 中英文区放置，指向公开仓库；按钮旁说明需 Vercel 账号、安装 Supabase Integration、关联目标环境、执行脚本并重新部署。按钮本身不保证数据库已初始化。
 
 ```md
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ffapig1%2FZJuicePage)
