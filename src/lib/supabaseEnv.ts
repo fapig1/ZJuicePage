@@ -67,7 +67,11 @@ export function resolveSupabaseEnv(env: Record<string, string | undefined>) {
   } else {
     const primary = read('SUPABASE_URL')
     const secondary = read('NEXT_PUBLIC_SUPABASE_URL')
-    if (primary && secondary && validateSupabaseUrl(primary).url !== validateSupabaseUrl(secondary).url)
+    if (
+      primary &&
+      secondary &&
+      validateSupabaseUrl(primary).url !== validateSupabaseUrl(secondary).url
+    )
       throw Error('SUPABASE_URL 与 NEXT_PUBLIC_SUPABASE_URL 必须指向同一个项目')
     url = primary || secondary
     anonKey =
@@ -75,10 +79,56 @@ export function resolveSupabaseEnv(env: Record<string, string | undefined>) {
       read('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ||
       read('SUPABASE_ANON_KEY')
     if (!url && !anonKey) return null
-    if (!url || !anonKey) throw Error('请成对配置 Supabase 项目地址和公开密钥，或同时移除以使用本地模式')
+    if (!url || !anonKey)
+      throw Error('请成对配置 Supabase 项目地址和公开密钥，或同时移除以使用本地模式')
   }
   const result = validateSupabaseUrl(url)
   const error = result.error || validateSupabasePublicKey(anonKey, result.ref)
   if (error) throw Error(error)
   return { url: result.url, anonKey }
+}
+const invitePrefix = 'foliotip-cloud:v1:'
+export function encodeCloudInvite(config: { url: string; anonKey: string }) {
+  const safe = publicConfig(config.url, config.anonKey)
+  if (!safe) throw Error('只能分享有效的公开项目地址和公开密钥')
+  const bytes = new TextEncoder().encode(JSON.stringify({ u: safe.url, k: safe.anonKey }))
+  return (
+    invitePrefix +
+    btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+  )
+}
+export function decodeCloudInvite(input: string): {
+  url: string
+  anonKey: string
+  ref?: string
+  error: string
+} {
+  const fail = (error: string) => ({ url: '', anonKey: '', error })
+  const raw = input
+    .trim()
+    .replace(/^["'“‘]|["'”’]$/g, '')
+    .trim()
+    .replace(/[\r\n]/g, '')
+  if (!raw.startsWith(invitePrefix)) return fail('请粘贴以 foliotip-cloud:v1: 开头的完整邀请码')
+  try {
+    const payload = raw.slice(invitePrefix.length)
+    if (!/^[\w-]+$/.test(payload)) throw Error()
+    const binary = atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
+    if (btoa(binary).replace(/=+$/, '') !== payload.replace(/-/g, '+').replace(/_/g, '/'))
+      throw Error()
+    const { u, k } = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(
+        Uint8Array.from(binary, (c) => c.charCodeAt(0)),
+      ),
+    )
+    if (typeof u !== 'string' || typeof k !== 'string') throw Error()
+    const parsed = validateSupabaseUrl(u)
+    const error = parsed.error || validateSupabasePublicKey(k, parsed.ref)
+    return error ? fail(error) : { ...parsed, anonKey: k.trim() }
+  } catch {
+    return fail('邀请码格式损坏或被截断，请让朋友重新复制完整内容')
+  }
 }

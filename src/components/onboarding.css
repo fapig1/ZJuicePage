@@ -121,3 +121,30 @@ footer.guide-actions button:last-child {
   font-size: 14px;
   pointer-events: none;
 }
+.cloud-guide .visual-guide summary {
+  color: var(--accent);
+  font-weight: 600;
+  padding: 5px 0;
+}
+.visual-guide svg {
+  display: block;
+  margin: 6px 0;
+  width: 100%;
+  height: auto;
+}
+.visual-guide p {
+  font-size: 12px;
+}
+.cloud-guide .invite-panel {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
+}
+.invite-panel summary {
+  font-weight: 650;
+  color: var(--accent);
+}
+.invite-panel p {
+  margin: 8px 0;
+}

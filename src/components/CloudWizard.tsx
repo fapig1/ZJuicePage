@@ -1,3 +1,5 @@
+import { SupabaseVisualGuides } from './SupabaseVisualGuides'
+import { encodeCloudInvite, decodeCloudInvite } from '../lib/supabaseEnv'
 import { useEffect, useRef, useState } from 'react'
 import {
   SCHEMA_SQL,
@@ -15,11 +17,20 @@ export function repairLink(i: number, result: Pick<Health, 'hint' | 'state'>): [
   if (result.hint.includes('Restore')) return ['', '项目概览']
   if (i === 0) return ['settings/api', 'API Keys']
   if (i === 2) return ['auth/users', 'Users']
-  if ((i === 5 || i === 6) && result.state !== '缺失') return ['storage/buckets', 'Storage → Buckets']
+  if ((i === 5 || i === 6) && result.state !== '缺失')
+    return ['storage/buckets', 'Storage → Buckets']
   return ['sql/new', 'SQL Editor']
 }
 
-function CopySql({ sql, label }: { sql: string; label: string }) {
+function CopyPublicText({
+  sql,
+  label,
+  invite = false,
+}: {
+  sql: string
+  label: string
+  invite?: boolean
+}) {
   const [status, set] = useState('')
   return (
     <>
@@ -27,7 +38,7 @@ function CopySql({ sql, label }: { sql: string; label: string }) {
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(sql)
-            set('已复制')
+            set(invite ? '已复制邀请码' : '已复制')
           } catch {
             set('手动复制')
           }
@@ -38,7 +49,7 @@ function CopySql({ sql, label }: { sql: string; label: string }) {
       {status === '手动复制' && (
         <textarea
           readOnly
-          aria-label="手动复制 SQL"
+          aria-label={invite ? '手动复制邀请码' : '手动复制 SQL'}
           value={sql}
           onFocus={(e) => e.target.select()}
         />
@@ -63,6 +74,8 @@ export function CloudWizard({
   editing: boolean
   setEditing: (v: boolean) => void
 }) {
+  const [invite, setInvite] = useState('')
+  const decoded = decodeCloudInvite(invite)
   const [step, go] = useState(0)
   const [url, setUrl] = useState('')
   const [key, setKey] = useState('')
@@ -156,6 +169,7 @@ export function CloudWizard({
       reset()
       if (clear) clearSupabaseConfig()
       else saveSupabaseConfig({ url: target, anonKey: token })
+      setInvite('')
       setEditing(false)
       go(0)
       setUrl('')
@@ -183,15 +197,40 @@ export function CloudWizard({
           </nav>
           {step === 0 ? (
             <>
+              <details className="invite-panel">
+                <summary>我有朋友给的配置邀请码 → 粘贴直连（无需打开 Supabase）</summary>
+                <input
+                  placeholder="粘贴 foliotip-cloud:v1:... 邀请码"
+                  value={invite}
+                  onChange={(e) => setInvite(e.target.value)}
+                  autoComplete="off"
+                />
+                {invite && <p role="status">{decoded.error || '将连接到 ' + decoded.url}</p>}
+                <p>仅使用可信朋友的邀请码。项目管理员可管理云端数据，请核对域名并使用独立密码。</p>
+                <button
+                  className="primary"
+                  disabled={!!decoded.error}
+                  onClick={() => {
+                    reset()
+                    setUrl(decoded.url)
+                    setKey(decoded.anonKey)
+                    setInvite('')
+                    go(2)
+                  }}
+                >
+                  填入并检测连通
+                </button>
+              </details>
               <h3>用自己的 Supabase，随时接续写作</h3>
               <p>用 GitHub 登录，选择免费组织和就近区域。妥善保存数据库密码，等待项目就绪。</p>
               <p>数据库密码只留在自己手中。叶笺仅需项目地址和公开密钥。</p>
               {link('new/_', '新建 Supabase 项目')}
+              <SupabaseVisualGuides step={0} />
               <footer>
                 <button className="primary" onClick={() => go(1)}>
-                  下一步 · 初始化
+                  我已有项目，去跑 SQL
                 </button>
-                <button onClick={() => go(1)}>我已有项目，跳过此步</button>
+                <button onClick={() => go(2)}>已建好表，直接填 Key</button>
               </footer>
             </>
           ) : (
@@ -217,13 +256,14 @@ export function CloudWizard({
               {parsed.url && !parsed.ref && <p>自定义域名请从 Dashboard 选择对应项目。</p>}
               {step === 1 ? (
                 <>
+                  <SupabaseVisualGuides step={1} />
                   <h3>建立数据表与图片桶</h3>
                   <p>
                     核对项目后，将 supabase/schema.sql 粘贴到 SQL Editor 并点击
                     Run。脚本将重建同名策略并调整桶公开属性，非专用项目请先备份。
                   </p>
                   <footer>
-                    <CopySql sql={SCHEMA_SQL} label="一键复制初始化 SQL" />
+                    <CopyPublicText sql={SCHEMA_SQL} label="一键复制初始化 SQL" />
                     {parsed.url && link('sql/new', '打开 SQL Editor')}
                   </footer>
                   <button className="primary" disabled={!parsed.url} onClick={() => go(2)}>
@@ -236,6 +276,7 @@ export function CloudWizard({
                     从 Connect 或 Project Settings → {link('settings/api', 'API Keys')}{' '}
                     获取公开密钥。
                   </p>
+                  <SupabaseVisualGuides step={2} />
                   <label>
                     Publishable Key / anon JWT
                     <input
@@ -259,6 +300,7 @@ export function CloudWizard({
             <button
               onClick={() => {
                 reset()
+                setInvite('')
                 setEditing(false)
                 go(0)
                 setKey('')
@@ -274,6 +316,11 @@ export function CloudWizard({
           <h3>
             {user ? '已登录' : '已配置 · 待登录'} · {target}
           </h3>
+          <CopyPublicText invite sql={encodeCloudInvite(config)} label="复制共享配置邀请码" />
+          <p>
+            仅含公开项目地址和 Publishable
+            Key，不含你的账号、密码或笔记；发给同学粘贴后即可各自注册登录，数据按账号严格隔离。
+          </p>
           {locked ? (
             <p>由部署环境注入，如需更换请在 Vercel/构建环境中修改并重新部署。</p>
           ) : (
@@ -339,7 +386,7 @@ export function CloudWizard({
           <p>列表可能被策略过滤，空列表不能证明桶可写。自检不会上传文件或写入笔记。</p>
           <details>
             <summary>SQL 人工核对清单</summary>
-            <CopySql sql={auditSql} label="复制只读核对 SQL" />
+            <CopyPublicText sql={auditSql} label="复制只读核对 SQL" />
             <pre>{auditSql}</pre>
           </details>
         </>

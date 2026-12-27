@@ -1,6 +1,6 @@
 import { CloudWizard } from './CloudWizard'
 import { AlertTriangle, Cloud, KeyRound, Loader2, LogOut, RefreshCw, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import {
   getSupabaseClient,
   getSupabaseConfig,
@@ -32,6 +32,7 @@ export function CloudSyncModal({
   onSignOut,
   onResolveAccountConflict,
 }: CloudSyncModalProps) {
+  const account = useRef<HTMLDivElement>(null)
   const envConfigured = hasEnvSupabaseConfig()
   const existingConfig = getSupabaseConfig()
 
@@ -188,26 +189,11 @@ export function CloudSyncModal({
             </div>
           )}
 
-          <CloudWizard
-            config={existingConfig}
-            locked={envConfigured}
-            pending={syncSummary.pendingCount}
-            user={syncSummary.userId}
-            changed={async () => {
-              setPassword('')
-              setEmail('')
-              setInfoMsg(null)
-              setErrorMsg(null)
-              await onConfigChanged()
-            }}
-            editing={editing}
-            setEditing={setEditing}
-          />
           {/* Section 2: Auth / Account Status */}
           {isConfigured && !editing && (
-            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+            <div ref={account} className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
               <span className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                2. 账号与同步状态
+                {isSignedIn ? '账号与同步状态' : '登录 / 注册自己的叶笺邮箱账号'}
               </span>
 
               {isSignedIn ? (
@@ -274,9 +260,10 @@ export function CloudSyncModal({
               ) : (
                 <div className="space-y-3">
                   <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    这里是你在自己 Supabase 项目中的「FolioTip · 叶笺 笔记本独立账号」（不是
-                    Supabase.com 后台的 GitHub
-                    开发者登录）。首次使用请先点「注册新账号」创建一个邮箱 + 密码。
+                    <strong>
+                      此处是叶笺自己的笔记邮箱账号（不是 Supabase 后台的 GitHub 账号）。
+                    </strong>
+                    多人共用同一个云端时各自注册自己的邮箱即可，彼此笔记严格隔离。
                   </p>
                   <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
                     <button
@@ -344,6 +331,22 @@ export function CloudSyncModal({
               )}
             </div>
           )}
+          <CloudWizard
+            config={existingConfig}
+            locked={envConfigured}
+            pending={syncSummary.pendingCount}
+            user={syncSummary.userId}
+            changed={async () => {
+              setPassword('')
+              setEmail('')
+              setInfoMsg(null)
+              setErrorMsg(null)
+              await onConfigChanged()
+              requestAnimationFrame(() => account.current?.scrollIntoView?.({ block: 'start' }))
+            }}
+            editing={editing}
+            setEditing={setEditing}
+          />
         </div>
       </div>
     </div>

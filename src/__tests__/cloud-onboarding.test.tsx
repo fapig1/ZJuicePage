@@ -6,6 +6,8 @@ import { repairLink } from '../components/CloudWizard'
 import { CloudSyncModal } from '../components/CloudSyncModal'
 import { getSupabaseConfig, saveSupabaseConfig, hasEnvSupabaseConfig } from '../lib/supabase'
 import {
+  encodeCloudInvite,
+  decodeCloudInvite,
   resolveSupabaseEnv,
   validateSupabasePublicKey,
   validateSupabaseUrl,
@@ -57,12 +59,19 @@ it('只选同来源公开配置，空格与无配置可回退', () => {
 it('集成变量允许跨前缀配对，规范化项目地址并按优先级选择公钥', () => {
   const env = { SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: anonKey }
   expect(resolveSupabaseEnv(env)).toEqual(cfg)
-  expect(resolveSupabaseEnv({
-    ...env, NEXT_PUBLIC_SUPABASE_URL: ' https://LEAF.supabase.co/ ', SUPABASE_ANON_KEY: 'invalid',
-  })).toEqual(cfg)
-  expect(resolveSupabaseEnv({ ...env, SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_first' })?.anonKey)
-    .toBe('sb_publishable_first')
-  expect(resolveSupabaseEnv({ NEXT_PUBLIC_SUPABASE_URL: url, SUPABASE_ANON_KEY: anonKey })).toEqual(cfg)
+  expect(
+    resolveSupabaseEnv({
+      ...env,
+      NEXT_PUBLIC_SUPABASE_URL: ' https://LEAF.supabase.co/ ',
+      SUPABASE_ANON_KEY: 'invalid',
+    }),
+  ).toEqual(cfg)
+  expect(
+    resolveSupabaseEnv({ ...env, SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_first' })?.anonKey,
+  ).toBe('sb_publishable_first')
+  expect(resolveSupabaseEnv({ NEXT_PUBLIC_SUPABASE_URL: url, SUPABASE_ANON_KEY: anonKey })).toEqual(
+    cfg,
+  )
 })
 it('暂停优先跳转项目概览，桶缺失与权限错误分流', () => {
   expect(repairLink(0, failure(503, 'paused'))[0]).toBe('')
@@ -193,13 +202,24 @@ it('取消更换保持原配置，半填不锁定，环境配置可自检', asyn
         .click(),
     )
   await click('更换云端项目')
-  await click('我已有项目，跳过此步')
+  expect(el.querySelector('details.visual-guide')?.hasAttribute('open')).toBe(false)
+  await click('我已有项目，去跑 SQL')
+  expect(el.querySelector('.visual-guide svg')?.textContent).toContain('SQL Editor')
   const fill = (i: number, v: string) =>
     act(() => {
       const input = el.querySelectorAll('.cloud-guide input')[i]
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, v)
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
+  await click('上一步')
+  expect(el.querySelector('.visual-guide svg')?.textContent).toContain('New project')
+  await fill(0, encodeCloudInvite(cfg))
+  expect(el.textContent).toContain('将连接到 ' + url)
+  await click('填入并检测连通')
+  expect(el.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe(anonKey)
+  expect(el.querySelector('details.visual-guide')?.hasAttribute('open')).toBe(true)
+  expect(el.querySelector('.visual-guide svg')?.textContent).toContain('Publishable key')
+  await click('上一步')
   await fill(0, url)
   await click('已执行或已初始化，下一步')
   await fill(1, 'sb_secret_x')
@@ -210,7 +230,38 @@ it('取消更换保持原配置，半填不锁定，环境配置可自检', asyn
   expect(getSupabaseConfig()).toEqual(cfg)
   vi.stubEnv('VITE_SUPABASE_ANON_KEY', anonKey)
   await render(true)
+  expect(el.textContent).toContain('复制共享配置邀请码')
   expect(el.textContent).toContain('Vercel')
   expect(el.textContent).toContain('运行只读自检')
   await act(() => root.unmount())
+})
+
+it('邀请码仅携带规范化公开地址和公钥，支持带引号粘贴', () => {
+  const input = { url: url + '/', anonKey: ' ' + anonKey + ' ', password: 'never', email: 'never' }
+  const code = encodeCloudInvite(input)
+  expect(code).toMatch(/^foliotip-cloud:v1:[A-Za-z0-9_-]+$/)
+  expect(code).toEqual(encodeCloudInvite(cfg))
+  expect(decodeCloudInvite(' “' + code + '” ')).toEqual({ ...cfg, ref: 'leaf', error: '' })
+  expect(decodeCloudInvite(code.slice(0, -2)).error).toBeTruthy()
+  expect(decodeCloudInvite('wrong').error).toBeTruthy()
+})
+it('拒绝私密凭证、会话和项目不一致的伪造邀请码', () => {
+  for (const k of [
+    'sb_secret_x',
+    'sbp_token',
+    'postgres://db',
+    jwt('service_role'),
+    jwt('authenticated'),
+    jwt('anon', 'wrong'),
+  ]) {
+    expect(() => encodeCloudInvite({ url, anonKey: k })).toThrow()
+    const code =
+      'foliotip-cloud:v1:' +
+      btoa(JSON.stringify({ u: url, k }))
+        .replace(/=+$/, '')
+        .replaceAll('/', '_')
+        .replaceAll('+', '-')
+    expect(decodeCloudInvite(code).error).toBeTruthy()
+    expect(decodeCloudInvite(code).anonKey).toBe('')
+  }
 })
