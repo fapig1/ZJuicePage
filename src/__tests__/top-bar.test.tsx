@@ -54,6 +54,8 @@ describe('TopBar mobile header and action menu', () => {
     root = createRoot(container)
 
     const callbacks = {
+      shortcuts: vi.fn(),
+      onLibrary: vi.fn(),
       onCreateNote: vi.fn(),
       onToggleSidebar: vi.fn(),
       onToggleOutline: vi.fn(),
@@ -83,6 +85,14 @@ describe('TopBar mobile header and action menu', () => {
       )
     })
 
+    const help = container.querySelectorAll<HTMLButtonElement>('button[aria-label="快捷键与上手指南"]')
+    expect(help).toHaveLength(2)
+    for (const button of help) {
+      expect(button.classList.contains('lib-help')).toBe(true)
+      act(() => button.click())
+    }
+    expect(callbacks.shortcuts).toHaveBeenCalledTimes(2)
+
     const mobileHeader = container.querySelector('header.grid') as HTMLElement | null
     expect(mobileHeader).not.toBeNull()
 
@@ -105,7 +115,7 @@ describe('TopBar mobile header and action menu', () => {
     const modeLabels = Array.from(mobileHeader?.querySelectorAll('button') || [])
       .map((b) => b.textContent?.trim())
       .filter((t): t is string => Boolean(t))
-    expect(modeLabels).toEqual(['实时编辑', '纯净阅读'])
+    expect(modeLabels).toEqual(['文库', '实时编辑', '纯净阅读'])
 
     act(() => {
       sidebarBtn?.click()
