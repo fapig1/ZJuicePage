@@ -98,7 +98,8 @@ footer.guide-actions button:last-child {
   .probe small {
     font-size: 9px;
   }
-  .cloud-guide input {
+  .cloud-guide input,
+  .cloud-guide textarea.invite-input {
     font-size: 16px;
   }
 }
@@ -147,4 +148,32 @@ footer.guide-actions button:last-child {
 }
 .invite-panel p {
   margin: 8px 0;
+}
+.cloud-guide textarea.invite-input {
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+  resize: none;
+  line-height: 1.45;
+}
+.cloud-guide .invite-banner {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+dialog.cloud-sync-dialog {
+  width: min(32rem, calc(100% - 1.5rem));
+}
+dialog.cloud-sync-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+}
+@media (min-width: 640px) {
+  dialog.cloud-sync-dialog {
+    width: min(32rem, calc(100% - 2rem));
+  }
 }

@@ -69,7 +69,7 @@ export function StatusBar({
           type="button"
           title="打开云同步设置"
           onClick={onOpenCloudSync}
-          className="inline-flex items-center cursor-pointer hover:text-[var(--accent)]"
+          className="inline-flex items-center min-h-7 -my-1 px-2 -mr-2 rounded-md cursor-pointer hover:text-[var(--accent)] hover:bg-[var(--bg-hover)]"
         >
           {!isOnline ? (
             <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">

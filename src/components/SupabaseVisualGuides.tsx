@@ -49,10 +49,16 @@ function Box({
     </g>
   )
 }
-export function SupabaseVisualGuides({ step }: { step: 0 | 1 | 2 }) {
+export function SupabaseVisualGuides({
+  step,
+  defaultOpen = step === 2,
+}: {
+  step: 0 | 1 | 2
+  defaultOpen?: boolean
+}) {
   const title = titles[step]
   return (
-    <details key={step} open={step === 2} className="visual-guide">
+    <details key={`${step}-${defaultOpen}`} open={defaultOpen} className="visual-guide">
       <summary>{title}</summary>
       <svg
         role="img"

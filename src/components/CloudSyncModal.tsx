@@ -33,6 +33,7 @@ export function CloudSyncModal({
   onResolveAccountConflict,
 }: CloudSyncModalProps) {
   const account = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const envConfigured = hasEnvSupabaseConfig()
   const existingConfig = getSupabaseConfig()
 
@@ -52,6 +53,20 @@ export function CloudSyncModal({
     setErrorMsg(null)
     setInfoMsg(null)
     setConfirmSignOutPending(false)
+  }, [isOpen])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (isOpen) {
+      if (!dialog.open) {
+        if (typeof dialog.showModal === 'function') dialog.showModal()
+        else dialog.setAttribute('open', '')
+      }
+    } else if (dialog.open) {
+      if (typeof dialog.close === 'function') dialog.close()
+      else dialog.removeAttribute('open')
+    }
   }, [isOpen])
 
   if (!isOpen) return null
@@ -125,25 +140,32 @@ export function CloudSyncModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-[2px]">
-      <div className="w-full max-w-lg max-view-88 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in">
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Cloud className="w-4 h-4 text-[var(--accent)]" />
-            <h2 className="text-base font-semibold">跨设备云同步设置</h2>
-          </div>
-          <button
-            type="button"
-            aria-label="关闭云同步设置"
-            onClick={onClose}
-            className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <dialog
+      ref={dialogRef}
+      aria-label="跨设备云同步设置"
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      className="cloud-sync-dialog max-view-88 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in p-0 m-auto"
+    >
+      {/* Header */}
+      <div className="sticky top-0 z-10 bg-[var(--bg-surface)] rounded-t-2xl px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Cloud className="w-4 h-4 text-[var(--accent)]" />
+          <h2 className="text-base font-semibold">跨设备云同步设置</h2>
         </div>
+        <button
+          type="button"
+          aria-label="关闭云同步设置"
+          onClick={onClose}
+          className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
-        <div className="p-4 sm:p-5 space-y-5 text-sm">
+      <div className="p-4 sm:p-5 space-y-5 text-sm">
           {/* Account Switch Conflict Warning */}
           {accountConflict && (
             <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5 text-xs">
@@ -272,7 +294,7 @@ export function CloudSyncModal({
                         setAuthTab('signin')
                         setErrorMsg(null)
                       }}
-                      className={`px-3 py-1 rounded-md cursor-pointer ${
+                      className={`px-3.5 py-1.5 min-h-8 inline-flex items-center justify-center rounded-md cursor-pointer ${
                         authTab === 'signin'
                           ? 'bg-[var(--bg-surface)] font-medium shadow-xs'
                           : 'text-[var(--text-secondary)]'
@@ -286,7 +308,7 @@ export function CloudSyncModal({
                         setAuthTab('signup')
                         setErrorMsg(null)
                       }}
-                      className={`px-3 py-1 rounded-md cursor-pointer ${
+                      className={`px-3.5 py-1.5 min-h-8 inline-flex items-center justify-center rounded-md cursor-pointer ${
                         authTab === 'signup'
                           ? 'bg-[var(--bg-surface)] font-medium shadow-xs'
                           : 'text-[var(--text-secondary)]'
@@ -346,9 +368,11 @@ export function CloudSyncModal({
             }}
             editing={editing}
             setEditing={setEditing}
+            onStepChange={() => {
+              if (dialogRef.current) dialogRef.current.scrollTop = 0
+            }}
           />
-        </div>
       </div>
-    </div>
+    </dialog>
   )
 }

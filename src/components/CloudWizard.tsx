@@ -65,6 +65,7 @@ export function CloudWizard({
   changed,
   editing,
   setEditing,
+  onStepChange,
 }: {
   config: SupabaseConfig | null
   locked: boolean
@@ -73,10 +74,12 @@ export function CloudWizard({
   changed: () => Promise<void>
   editing: boolean
   setEditing: (v: boolean) => void
+  onStepChange?: (step: number) => void
 }) {
   const [invite, setInvite] = useState('')
   const decoded = decodeCloudInvite(invite)
   const [step, go] = useState(0)
+  const [fromInvite, setFromInvite] = useState(false)
   const [url, setUrl] = useState('')
   const [key, setKey] = useState('')
   const [results, setResults] = useState<Record<number, Health>>({})
@@ -89,6 +92,11 @@ export function CloudWizard({
   const parsed = validateSupabaseUrl(target)
   const issue = parsed.error || validateSupabasePublicKey(token, parsed.ref)
   const dashboard = 'https://supabase.com/dashboard'
+  function navigateStep(next: number, viaInvite = false) {
+    setFromInvite(viaInvite)
+    go(next)
+    onStepChange?.(next)
+  }
   const link = (path: string, label: string) => (
     <a
       target="_blank"
@@ -170,6 +178,7 @@ export function CloudWizard({
       if (clear) clearSupabaseConfig()
       else saveSupabaseConfig({ url: target, anonKey: token })
       setInvite('')
+      setFromInvite(false)
       setEditing(false)
       go(0)
       setUrl('')
@@ -189,7 +198,7 @@ export function CloudWizard({
                 key={label}
                 aria-current={step === i ? 'step' : undefined}
                 disabled={i === 2 && !!parsed.error}
-                onClick={() => go(i)}
+                onClick={() => navigateStep(i, i === 2 && fromInvite)}
               >
                 {i + 1} · {label}
               </button>
@@ -199,7 +208,9 @@ export function CloudWizard({
             <>
               <details className="invite-panel">
                 <summary>我有朋友给的配置邀请码 → 粘贴直连（无需打开 Supabase）</summary>
-                <input
+                <textarea
+                  rows={2}
+                  className="invite-input"
                   placeholder="粘贴 foliotip-cloud:v1:... 邀请码"
                   value={invite}
                   onChange={(e) => setInvite(e.target.value)}
@@ -211,11 +222,14 @@ export function CloudWizard({
                   className="primary"
                   disabled={!!decoded.error}
                   onClick={() => {
+                    if (document.activeElement instanceof HTMLElement) {
+                      document.activeElement.blur()
+                    }
                     reset()
                     setUrl(decoded.url)
                     setKey(decoded.anonKey)
                     setInvite('')
-                    go(2)
+                    navigateStep(2, true)
                   }}
                 >
                   填入并检测连通
@@ -227,14 +241,19 @@ export function CloudWizard({
               {link('new/_', '新建 Supabase 项目')}
               <SupabaseVisualGuides step={0} />
               <footer>
-                <button className="primary" onClick={() => go(1)}>
+                <button className="primary" onClick={() => navigateStep(1)}>
                   我已有项目，去跑 SQL
                 </button>
-                <button onClick={() => go(2)}>已建好表，直接填 Key</button>
+                <button onClick={() => navigateStep(2)}>已建好表，直接填 Key</button>
               </footer>
             </>
           ) : (
             <>
+              {step === 2 && fromInvite && (
+                <p className="invite-banner" role="status">
+                  已载入朋友分享的配置，自检通过后点「确认保存连接」即可登录或注册
+                </p>
+              )}
               <label>
                 Project URL · 可粘贴 Dashboard 项目地址
                 <input
@@ -266,17 +285,23 @@ export function CloudWizard({
                     <CopyPublicText sql={SCHEMA_SQL} label="一键复制初始化 SQL" />
                     {parsed.url && link('sql/new', '打开 SQL Editor')}
                   </footer>
-                  <button className="primary" disabled={!parsed.url} onClick={() => go(2)}>
+                  <button
+                    className="primary"
+                    disabled={!parsed.url}
+                    onClick={() => navigateStep(2)}
+                  >
                     已执行或已初始化，下一步
                   </button>
                 </>
               ) : (
                 <>
-                  <p>
-                    从 Connect 或 Project Settings → {link('settings/api', 'API Keys')}{' '}
-                    获取公开密钥。
-                  </p>
-                  <SupabaseVisualGuides step={2} />
+                  {!fromInvite && (
+                    <p>
+                      从 Connect 或 Project Settings → {link('settings/api', 'API Keys')}{' '}
+                      获取公开密钥。
+                    </p>
+                  )}
+                  <SupabaseVisualGuides step={2} defaultOpen={!fromInvite} />
                   <label>
                     Publishable Key / anon JWT
                     <input
@@ -293,7 +318,7 @@ export function CloudWizard({
                   {key && issue && <p role="alert">{issue}</p>}
                 </>
               )}
-              <button onClick={() => go(step - 1)}>上一步</button>
+              <button onClick={() => navigateStep(step - 1)}>上一步</button>
             </>
           )}
           {config && (
@@ -301,6 +326,7 @@ export function CloudWizard({
               onClick={() => {
                 reset()
                 setInvite('')
+                setFromInvite(false)
                 setEditing(false)
                 go(0)
                 setKey('')

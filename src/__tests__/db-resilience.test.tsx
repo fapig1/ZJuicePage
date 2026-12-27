@@ -443,7 +443,9 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
         )
       })
 
-      container.querySelector<HTMLButtonElement>('footer button[title="打开云同步设置"]')!.click()
+      const cloudBtn = container.querySelector<HTMLButtonElement>('footer button[title="打开云同步设置"]')!
+      expect(cloudBtn.className).toContain('min-h-7')
+      cloudBtn.click()
       expect(openCloud).toHaveBeenCalledOnce()
       expect(container.textContent).toContain('本地保存失败')
       expect(container.textContent).not.toContain('正在保存…')
