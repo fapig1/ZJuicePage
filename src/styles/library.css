@@ -42,10 +42,26 @@
 }
 .library button:not(.lib-mask):hover,
 .note-tabs button:hover,
-.lib-home:hover,
-.lib-crumbs button:hover,
 .library select:hover {
   background: var(--bg-hover);
+}
+.lib-home,
+.lib-help,
+.lib-crumbs button,
+.nav-steps button:enabled,
+.library footer.guide-actions button {
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background-color 140ms, border-color 140ms, box-shadow 140ms, transform 140ms;
+}
+.lib-home:hover,
+.lib-help:hover,
+.lib-crumbs button:hover,
+.nav-steps button:enabled:hover,
+.library footer.guide-actions button:enabled:hover {
+  background: var(--bg-hover);
+  box-shadow: var(--shadow-card);
+  transform: translateY(-1px);
 }
 .library button:disabled {
   cursor: default;
