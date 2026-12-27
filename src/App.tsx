@@ -48,6 +48,7 @@ import { OutlinePanel } from './components/OutlinePanel'
 import { ResizeHandle, clampNumber } from './components/ResizeHandle'
 import { ScratchpadWidget } from './components/ScratchpadWidget'
 import { SharedNoteView } from './components/SharedNoteView'
+import { CollectionShare } from './components/CollectionShare'
 import { ShareModal } from './components/ShareModal'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
@@ -306,6 +307,7 @@ export function App() {
 
   const [setupOpen, setSetupOpen] = useState(false)
   const [syncModalOpen, setSyncModalOpen] = useState(false)
+  const [collectionFolder,shareVolume]=useState<string>()
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [activeShareTarget, setActiveShareTarget] = useState<ShareTarget | null>(() =>
     typeof window !== 'undefined' ? parseShareFromLocation(window.location.search) : null,
@@ -2099,6 +2101,9 @@ export function App() {
     (isDictionaryNote(activeNote, meta)
       ? '词典/' + getDictionarySubject(activeNote.folder, meta)
       : activeNote.folder)
+  function canShare(path:string){
+    return !isDictionaryFolder(path,meta)&&hasVolume(notes.filter(n=>!isDictionaryNote(n,meta)),meta,path,1)
+  }
   function eligible(path: string) {
     return hasVolume(notes, meta, path, 2)
   }
@@ -2539,7 +2544,17 @@ export function App() {
   if (activeShareTarget) {
     return (
       <>
-        <SharedNoteView
+        <SharedNoteView meta={meta} onCollection={(imported,color)=>{
+          const folder=imported[0].folder.split('/')[0]
+          notesRef.current=sortNotes([...imported,...notesRef.current])
+          setNotes(prev=>sortNotes([...imported,...prev]))
+          if(color)setLibraryMeta(prev=>({...prev,folderColors:{...prev.folderColors,[folder]:color}}))
+          notifyOtherTabs(imported[0].id)
+          scheduleCloudPush()
+          handleExitShareView()
+          showLibrary(folder)
+          pushToast('整卷已保存至 '+folder,'success')
+        }}
           target={activeShareTarget}
           supabase={supabaseClient}
           isCloudConfigured={Boolean(getSupabaseConfig())}
@@ -2625,13 +2640,14 @@ export function App() {
         />
       )}
       {help&&<ShortcutHelpModal cloud={openCloud} samples={updateSamples} hasSamples={notes.some(n=>!n.isDeleted&&registered.includes(n.id))} close={()=>setHelp(false)}/>}
-      {volume&&chapters.length?<Suspense fallback={<div>打开合卷…</div>}><GluedReader key={volume.folder} notes={chapters} start={volume} history={historyButtons}
+      {collectionFolder&&<CollectionShare key={collectionFolder+userId} folder={collectionFolder} notes={notes} meta={meta} client={supabaseClient} userId={userId} close={()=>shareVolume(undefined)} cloud={openCloud}/>}
+      {volume&&chapters.length?<Suspense fallback={<div>打开合卷…</div>}><GluedReader actions={canShare(volume.folder)&&<button onClick={()=>shareVolume(volume.folder)}>分享合卷</button>} key={volume.folder} notes={chapters} start={volume} history={historyButtons}
         save={d=>{if(nav.current?.kind==='glued')Object.assign(nav.current,d)}} client={supabaseClient} online={isOnline}
         home={()=>showLibrary(volume.folder)} edit={noteId=>openDestination({kind:'note',noteId})}
         exit={()=>activeNoteId?openDestination({kind:'note',noteId:activeNoteId}):showLibrary()}/>
         {entry&&<aside className="glued-entry"><button onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
         <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
-        <Library cloud={openCloud} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+        <Library canShare={canShare} shareVolume={shareVolume} cloud={openCloud} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
           forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}

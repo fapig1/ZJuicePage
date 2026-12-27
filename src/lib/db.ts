@@ -302,6 +302,31 @@ export async function putNotes(notes: Note[], expected: Note[] = []): Promise<vo
   })
 }
 
+export async function insertCollection(
+  build: (existing: Note[]) => Note[],
+  images: LocalImageRecord[],
+) {
+  return withDbRetry('保存整卷', async (db) => {
+    const tx = db.transaction(['notes', 'local_images'], 'readwrite')
+    try {
+      const store = tx.objectStore('notes')
+      const notes = build(await store.getAll())
+      for (const n of notes) await store.add(n)
+      for (const image of images) await tx.objectStore('local_images').add(image)
+      await tx.done
+      return notes
+    } catch (error) {
+      try {
+        tx.abort()
+      } catch {
+        /* Already aborted by IndexedDB. */
+      }
+      await tx.done.catch(() => {})
+      throw error
+    }
+  })
+}
+
 export async function hardDeleteNote(id: string): Promise<void> {
   await withDbRetry('删除本地笔记', async (db) => {
     await db.delete('notes', id)
