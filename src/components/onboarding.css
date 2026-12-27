@@ -1,0 +1,123 @@
+.cloud-guide {
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.cloud-guide > * + * {
+  margin-top: 12px;
+}
+.cloud-guide nav,
+.cloud-guide footer,
+.probe,
+.guide-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cloud-guide nav button {
+  flex: 1;
+  padding: 9px 1px;
+}
+.cloud-guide button,
+.guide-actions button {
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  cursor: pointer;
+  padding: 7px 11px;
+  background: var(--bg-app);
+}
+.cloud-guide button:hover,
+.guide-actions button:hover {
+  border-color: var(--accent);
+}
+.cloud-guide button:disabled,
+.guide-actions button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.cloud-guide [aria-current],
+.cloud-guide .primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.cloud-guide a,
+.probe b,
+.guide-actions button:last-child {
+  color: var(--accent);
+  font-weight: 600;
+}
+.cloud-guide p,
+.probe small,
+.guide-copy {
+  color: var(--text-secondary);
+}
+.cloud-guide h3 {
+  font-weight: 650;
+  font-size: 14px;
+  margin: 12px 0 5px;
+}
+.cloud-guide input,
+.cloud-guide textarea,
+.cloud-guide pre {
+  display: block;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+  border-radius: 8px;
+  margin-top: 4px;
+  overflow: auto;
+}
+.cloud-guide [role='alert'] {
+  color: #d36449;
+}
+.cloud-guide section {
+  margin-top: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 4px 0;
+}
+.probe {
+  font-size: 12px;
+  gap: 5px;
+}
+.probe span {
+  flex: 1;
+}
+.probe button {
+  padding: 4px 7px;
+}
+.cloud-guide summary {
+  cursor: pointer;
+}
+@media (max-width: 480px) {
+  .cloud-guide nav {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .probe small {
+    font-size: 9px;
+  }
+  .cloud-guide input {
+    font-size: 16px;
+  }
+}
+
+.shortcut-help .guide-actions {
+  font-size: 13px;
+}
+.shortcut-help nav button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.shortcut-help .guide-copy {
+  line-height: 1.8;
+}
+.folio-host .writing-empty::before {
+  content: '开始写作，输入 / 插入标题、提示块或公式，划词添加词解，按 ? 查看上手指南与快捷键';
+  float: left;
+  height: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  pointer-events: none;
+}

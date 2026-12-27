@@ -128,6 +128,12 @@ function createMemoryStore() {
         if (handle.failNextOpError) throw handle.failNextOpError
         if (handle.closed) throw makeClosingError()
         return {
+          objectStore: (name: string) => ({
+            getAll: () => handle.getAll(name),
+            get: (key: string) => handle.get(name, key),
+            put: (value: Record<string, unknown>) => handle.put(name, value),
+            add: (value: Record<string, unknown>) => handle.put(name, value),
+          }),
           store: {
             get: async (key: string) => stores[storeName].get(key),
             put: async (value: Record<string, unknown>) => {

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from 'react'
+import { PenLine, MessageCircle, BookOpen, Columns2, Library, Cloud } from 'lucide-react'
+import { useState, useLayoutEffect, useRef } from 'react'
 const groups = [
   [
     '块级写作与排版',
@@ -23,10 +24,37 @@ const groups = [
     '退出合卷|Esc',
   ],
 ]
-export function ShortcutHelpModal({ close }: { close: () => void }) {
+const cards = [
+  [PenLine, '实时写作与纯净阅读', '输入即渲染，用 / 插入块。切到纯净阅读，划词即可批注。'],
+  [
+    MessageCircle,
+    '词解、留言与折叠答案',
+    '划词添加词解，点行尾小球读留言。答案默认折叠，想好再看。',
+  ],
+  [
+    BookOpen,
+    '学科词典与单源同步',
+    '将词解建入「词典/学科」，改一次词条，各篇讲义的空词解同步更新。',
+  ],
+  [Columns2, '右侧按需双栏对照', '拖动笔记、标签或段落的六点抓手到右边缘，边读讲义边查词条。'],
+  [Library, '目录合卷连读与全键盘', '打开目录合卷通读。Alt+↑/↓ 挪块，Alt+←/→ 在历史中往返。'],
+  [Cloud, '本地时光机与自带云端', '自动快照留存旧稿，整库 ZIP 随时备份。三步接入自己的 Supabase。'],
+] as const
+export function ShortcutHelpModal({
+  close,
+  cloud,
+  samples,
+  hasSamples,
+}: {
+  close: () => void
+  cloud: () => void
+  samples: (clear: boolean) => void
+  hasSamples: boolean
+}) {
+  const [guide, set] = useState(false)
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
-    ref.current?.showModal()
+    ref.current?.showModal?.()
   }, [])
   return (
     <dialog
@@ -40,24 +68,61 @@ export function ShortcutHelpModal({ close }: { close: () => void }) {
       <button className="float-right" onClick={close} aria-label="关闭">
         ✕
       </button>
-      <h2>快捷键速查</h2>
-      <div>
-        {groups.map(([title, ...items]) => (
-          <section key={title}>
-            <h3>{title}</h3>
-            {items.map((item) => {
-              const [label, key] = item.split('|')
-              return (
-                <p key={label}>
-                  {label}
-                  <kbd>{key}</kbd>
-                </p>
-              )
-            })}
-          </section>
-        ))}
-      </div>
-      <small>Mac 上使用 ⌘ 代替 Ctrl，⌥ 代替 Alt。浏览器占用数字键时可加按 Alt。</small>
+      <nav className="guide-actions">
+        <button aria-pressed={!guide} onClick={() => set(false)}>
+          快捷键速查
+        </button>
+        <button aria-pressed={guide} onClick={() => set(true)}>
+          功能上手与示例
+        </button>
+      </nav>
+      {guide ? (
+        <>
+          <div>
+            {cards.map(([Icon, title, body]) => (
+              <section key={title}>
+                <Icon size={19} color="var(--accent)" />
+                <h3>{title}</h3>
+                <span className="guide-copy">{body}</span>
+              </section>
+            ))}
+          </div>
+          <footer className="guide-actions">
+            <button onClick={() => samples(false)}>重建互动示例</button>
+            <button disabled={!hasSamples} onClick={() => samples(true)}>
+              清空示例笔记
+            </button>
+            <button
+              onClick={() => {
+                close()
+                cloud()
+              }}
+            >
+              配置云同步 →
+            </button>
+          </footer>
+        </>
+      ) : (
+        <>
+          <div>
+            {groups.map(([title, ...items]) => (
+              <section key={title}>
+                <h3>{title}</h3>
+                {items.map((item) => {
+                  const [label, key] = item.split('|')
+                  return (
+                    <p key={label}>
+                      {label}
+                      <kbd>{key}</kbd>
+                    </p>
+                  )
+                })}
+              </section>
+            ))}
+          </div>
+          <small>Mac 上使用 ⌘ 代替 Ctrl，⌥ 代替 Alt。浏览器占用数字键时可加按 Alt。</small>
+        </>
+      )}
     </dialog>
   )
 }

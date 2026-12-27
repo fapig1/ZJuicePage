@@ -1,0 +1,77 @@
+/// <reference lib="dom" />
+export function validateSupabaseUrl(input: string) {
+  const raw = input.trim()
+  try {
+    const u = new URL(raw)
+    if (
+      !/^https:\/\//i.test(raw) ||
+      u.username ||
+      u.password ||
+      raw.includes('@') ||
+      u.pathname !== '/' ||
+      u.search ||
+      u.hash ||
+      raw.includes('\\')
+    )
+      throw Error()
+    const ref = /^([a-z0-9]{1,63})\.supabase\.co$/.exec(u.hostname)?.[1]
+    if (ref && u.port) throw Error()
+    if (!ref && /(^|\.)supabase\.co/i.test(u.hostname)) throw Error()
+    return { url: u.origin, ref, error: '' }
+  } catch {
+    return {
+      url: '',
+      ref: undefined,
+      error: '请填写 HTTPS 项目根地址，不能包含账号、密码或伪造的 Supabase 后缀',
+    }
+  }
+}
+
+export function validateSupabasePublicKey(input: string, ref?: string) {
+  const k = input.trim()
+  if (/^sb_publishable_[\w-]+$/.test(k)) return ''
+  if (k.startsWith('sb_secret_')) return '请勿使用 sb_secret 私密密钥，请改用 Publishable Key'
+  if (k.startsWith('sbp_')) return '不能使用管理令牌，请复制项目公开密钥'
+  if (/^postgres(ql)?:\/\//i.test(k)) return '不能使用数据库连接串，请复制项目公开密钥'
+  try {
+    const [head, body] = k.split('.')
+    const decode = (s: string) => JSON.parse(atob(s.replace(/-/g, '+').replace(/_/g, '/')))
+    const payload = decode(body)
+    if (payload.role === 'service_role') return '禁止使用 service_role 管理密钥，请改用 anon'
+    if (
+      /^[\w-]+\.[\w-]+\.[\w-]+$/.test(k) &&
+      decode(head).alg === 'HS256' &&
+      payload.role === 'anon'
+    ) {
+      if (ref && payload.ref && payload.ref !== ref)
+        return '项目 ref 不一致，请从同一个项目复制 URL 和密钥'
+      return ''
+    }
+  } catch {
+    /* malformed JWT */
+  }
+  return '仅接受 sb_publishable_ 公开密钥或旧版 anon JWT'
+}
+export function publicConfig(input: string, key: string) {
+  const { url, ref, error } = validateSupabaseUrl(input)
+  if (error || validateSupabasePublicKey(key, ref)) return null
+  return { url, anonKey: key.trim() }
+}
+export function resolveSupabaseEnv(env: Record<string, string | undefined>) {
+  const read = (name: string) => env[name]?.trim() || ''
+  const source = ['VITE_', '', 'NEXT_PUBLIC_'].find((p) => read(p + 'SUPABASE_URL'))
+  const key = [
+    'VITE_SUPABASE_ANON_KEY',
+    'SUPABASE_PUBLISHABLE_KEY',
+    'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+    'SUPABASE_ANON_KEY',
+  ].find((k) => read(k))
+  if (source === undefined && !key) return null
+  if (source === undefined || !key || !key.startsWith(source + 'SUPABASE_'))
+    throw Error('请使用同一前缀成对配置 Supabase URL 和公开 Key，或同时移除以使用本地模式')
+  const url = read(source + 'SUPABASE_URL')
+  const result = validateSupabaseUrl(url)
+  const error = result.error || validateSupabasePublicKey(read(key), result.ref)
+  if (error) throw Error(error)
+  return { url: result.url, anonKey: read(key) }
+}

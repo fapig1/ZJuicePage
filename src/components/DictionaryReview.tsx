@@ -97,3 +97,15 @@ export function DictionaryReferences({
     </details>
   )
 }
+
+export function EmptyDictionary({ restore }: { restore?: () => void }) {
+  return (
+    <section className="mx-auto max-w-sm rounded-xl border border-[var(--border-subtle)] p-5 text-left space-y-3">
+      <p>① 在任意笔记中划词，添加「词解」。</p>
+      <p>② 点击浮窗「建入词典 ↗」，自动按学科收纳，在右侧分栏对照复习。</p>
+      <button className="text-[var(--accent)]" onClick={restore}>
+        加载互动示例体验词典
+      </button>
+    </section>
+  )
+}

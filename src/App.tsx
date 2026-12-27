@@ -29,6 +29,7 @@ import { collectBadges, type BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {probe} from './lib/supabaseHealth'
 import { CloudSyncModal } from './components/CloudSyncModal'
 import type { EditorBridge, DocumentIndex } from './lib/tiptap/documentIndex'
 import type { ImageDimensions } from './types/note'
@@ -64,7 +65,7 @@ import {
   resetDbConnection,
   saveCustomFolders,
   saveRecoveryDrafts,
-  seedInitialNotesIfNeeded,
+  manageSamples,sampleIds,seedInitialNotesIfNeeded,
   setMeta,
 } from './lib/db'
 import { hydrateDictionaryGlosses, directoryBook, exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
@@ -213,7 +214,29 @@ export function App() {
   const [vault, setVault] = useState<'backup'|'history'>()
   const [meta, setLibraryMeta] = useState(loadLibrary)
   const [volume,setVolume]=useState<Volume>()
-  const [help,setHelp]=useState(false)
+  const [help, setHelp] = useState(false)
+  const [registered, setRegistered] = useState<string[]>([])
+  useEffect(() => {
+    if (help)
+      void sampleIds()
+        .then(setRegistered)
+        .catch(() => setRegistered([]))
+  }, [help])
+  async function updateSamples(clear = false) {
+    try {
+      await flushAllDirtyNotes()
+      const { changed, kept } = await manageSamples(clear ? 'clear' : 'restore')
+      await reloadNotesFromDb()
+      notifyOtherTabs()
+      setHelp(false)
+      pushToast(
+        (clear ? '已清空 ' + changed + ' 篇未改动示例' : '已补齐 ' + changed + ' 篇示例') +
+          (kept ? '，保留了 ' + kept + ' 篇你编辑过或同名的笔记' : ''),
+      )
+    } catch {
+      pushToast('示例操作未完成，请检查本地保存状态', 'error')
+    }
+  }
   const [,refreshNav]=useState(0)
   const [sideEntry,showEntry]=useState<string>()
   const [tabs, setTabs] = useState<string[]>([])
@@ -560,6 +583,30 @@ export function App() {
 
       try {
         await flushAllDirtyNotes()
+        const config = getSupabaseConfig()
+        if (!config) {
+          setSyncState('local')
+          return
+        }
+        const signal = new AbortController().signal
+        const session = await probe(2, config, client, signal)
+        const core = session.state === '通过' ? await probe(3, config, client, signal) : session
+        if (client !== getSupabaseClient() || userIdRef.current !== userId) return
+        if (core.state !== '通过') {
+          setSyncState(
+            !navigator.onLine
+              ? 'offline'
+              : core.code === '401' || core.state === '待登录'
+                ? 'expired'
+                : 'error',
+          )
+          setSyncError(
+            (session.state === '通过'
+              ? '同步暂停，请检查 notes 表和 folder 列。'
+              : '同步暂停，请检查登录状态。') + core.hint,
+          )
+          return
+        }
         const outcome = await coordinatorRef.current.fullSync({
           supabase: client,
           userId,
@@ -603,7 +650,7 @@ export function App() {
         notifyOtherTabs()
         const syncedTime = await getMeta('lastSyncedAt')
         setLastSyncedAt(syncedTime)
-        setSyncState('synced')
+        setSyncState(outcome.blockedImageNoteIds.length?'error':'synced')
 
         if (outcome.conflictCopiesCount > 0) {
           pushToast(
@@ -728,7 +775,7 @@ export function App() {
                 session.user.id,
                 session.user.email ?? null,
               )
-              setSyncState(navigator.onLine ? 'synced' : 'offline')
+              setSyncState(navigator.onLine ? 'syncing' : 'offline')
             } else if (mounted) {
               const lastOwner = await getMeta('lastOwnerId')
               setSyncState(lastOwner ? 'expired' : 'local')
@@ -2269,7 +2316,7 @@ export function App() {
   }, [notes, filter, selectedFolder, selectedTag, searchQuery, tree,meta])
 
   const pendingCount = useMemo(
-    () => notes.filter((n) => n.syncStatus === 'pending').length,
+    () => notes.filter((n) => !n.isSeed && n.syncStatus === 'pending').length,
     [notes],
   )
 
@@ -2436,14 +2483,14 @@ export function App() {
           save={saveSplit}
         />
       )}
-      {help&&<ShortcutHelpModal close={()=>setHelp(false)}/>}
+      {help&&<ShortcutHelpModal cloud={()=>setSyncModalOpen(true)} samples={updateSamples} hasSamples={notes.some(n=>!n.isDeleted&&registered.includes(n.id))} close={()=>setHelp(false)}/>}
       {volume&&chapters.length?<Suspense fallback={<div>打开合卷…</div>}><GluedReader key={volume.folder} notes={chapters} start={volume} history={historyButtons}
         save={d=>{if(nav.current?.kind==='glued')Object.assign(nav.current,d)}} client={supabaseClient} online={isOnline}
         home={()=>showLibrary(volume.folder)} edit={noteId=>openDestination({kind:'note',noteId})}
         exit={()=>activeNoteId?openDestination({kind:'note',noteId:activeNoteId}):showLibrary()}/>
         {entry&&<aside className="glued-entry"><button onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
         <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
-        <Library eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+        <Library cloud={()=>setSyncModalOpen(true)} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
           forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}

@@ -505,13 +505,13 @@ export function TopBar({
           )}
         </div>
       </header>
-      {onLibrary && note && <div className="md:hidden"><Crumbs path={note.folder} go={onLibrary} /></div>}
+      {onLibrary && <div className="md:hidden flex items-center justify-between">{note&&<Crumbs path={note.folder} go={onLibrary} />}{shortcuts&&<button className="h-8 w-8 shrink-0 cursor-pointer" aria-label="快捷键与上手指南" onClick={shortcuts}>?</button>}</div>}
 
       {/* Desktop Header (>= md) */}
       <header className="hidden md:flex h-12 px-3 lg:px-4 border-b border-[var(--border-subtle)] items-center justify-between gap-2 select-none">
         {/* Left controls: Sidebar + Pin + Folder */}
         <div className="flex items-center gap-1 min-w-0">
-          {onLibrary && <Home go={() => onLibrary()} />}{historyButtons}
+          {onLibrary && <Home go={() => onLibrary()} />}{historyButtons}{shortcuts&&<button className="h-8 w-8 shrink-0 cursor-pointer" aria-label="快捷键与上手指南" onClick={shortcuts}>?</button>}
           <button
               type="button"
               onClick={onToggleSidebar}

@@ -1,6 +1,6 @@
 # FolioTip · 叶笺 — Supabase 极简注册与自动化云同步配置设计方案
 
-基线为 main `4666f63`（PR #12–#15 已合入）。第 2 节记录现状，其余章节为拟议改造。首版交付 A 和 C，B 需单独完成授权审查。
+Phase 4B 已交付方案 A 三步向导与方案 C 安全部署兜底。方案 B 仍需单独完成授权审查。
 
 **品牌与兼容边界**。新品牌为 **FolioTip · 叶笺**（英文简写 FolioTip，中文名「叶笺」）。仓库与部署链接继续使用 `fapig1/ZJuicePage`。历史兼容标识符包括数据库计数开关 `inkflow.allow_fork_increment`、浏览器配置键 `inkflow_supabase_config`、IndexedDB 库名 `inkflow-db` 及图片协议 `local-img://`、`sb-img://`。更名不改写这些标识符，也不迁移现有用户数据。
 
@@ -12,7 +12,7 @@
 
 ## 2. 当前后端契约
 
-唯一目标脚本为 `supabase/schema.sql`。目前 `src/lib/supabase.ts` 另存字符串 `SCHEMA_SQL` 供 `src/components/CloudSyncModal.tsx` 复制。实施时改为构建期原文引入或添加一致性测试，代理固定同一发布版本和摘要。脚本可重复应用于兼容结构，无法自动修复任意同名异构表。
+唯一目标脚本为 `supabase/schema.sql`。目前 `src/lib/supabase.ts` 通过 Vite 原文导入 `SCHEMA_SQL` 供 `src/components/CloudSyncModal.tsx` 复制。测试逐字符核对脚本。脚本可重复应用于兼容结构，无法自动修复任意同名异构表。
 
 | 对象 | 字段与行为 |
 | --- | --- |
@@ -98,20 +98,20 @@ README 中英文区放置同一 [Deploy Button](https://vercel.com/docs/deploy-b
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ffapig1%2FZJuicePage)
 ```
 
-当前 `vite.config.ts` 仅 loadEnv(mode, '.', 'VITE_')。拟在构建进程另读集成变量，trim 后按下表取第一个非空值，使用 define 和 JSON.stringify 只注入两个指定 import.meta.env 字段。保留 VITE_BASE_PATH、PWA scope 和现有缓存规则。
+当前 `vite.config.ts` 在构建进程读取集成变量，trim 后按下表取第一个非空值，使用 define 和 JSON.stringify 只注入两个指定 import.meta.env 字段。保留 VITE_BASE_PATH、PWA scope 和现有缓存规则。
 
 | 目标 | 优先级从左至右 |
 | --- | --- |
 | VITE_SUPABASE_URL | VITE_SUPABASE_URL → SUPABASE_URL → NEXT_PUBLIC_SUPABASE_URL |
 | VITE_SUPABASE_ANON_KEY | VITE_SUPABASE_ANON_KEY → SUPABASE_PUBLISHABLE_KEY → NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY → SUPABASE_ANON_KEY |
 
-显式 VITE 只填一项或多来源项目不一致时提示修正，禁止拼接不同项目。无配置仍可构建本地版。禁止全量注入 env、数据库密码、service_role、secret 或 OAuth secret。验证产物无测试机密，预览与生产分库。现有 getSupabaseConfig 优先完整有效的环境配置，再读 localStorage，hasEnvSupabaseConfig 仅判断非空，需统一验证以免锁死向导。环境锁定时指引去 Vercel 修改并重建。
+显式 VITE 只填一项或多来源项目不一致时提示修正，禁止拼接不同项目。无配置仍可构建本地版。禁止全量注入 env、数据库密码、service_role、secret 或 OAuth secret。验证产物无测试机密，预览与生产分库。现有 getSupabaseConfig 优先完整有效的环境配置，再读 localStorage，hasEnvSupabaseConfig 使用相同校验。环境锁定时指引去 Vercel 修改并重建。
 
 ## 6. 运维、容灾与里程碑
 
 免费项目不活跃约 7 天可能暂停，时间依据见[官方计划](https://supabase.com/pricing)。浏览器离线或 DNS、超时先显示网络不可达，401 区分错误 Key 与用户会话过期，403 核对权限，429 延迟重试。仅凭 5xx 或 Failed to fetch 显示“暂时无法连接，请检查网络和项目状态”。明确暂停响应或 Dashboard 确认后引导进入项目点击 Restore，等待健康后重新自检和双向同步。沿用 SyncConnectionState 的 offline、expired、error，并附具体原因，不伪报 synced。
 
-`src/lib/db.ts` 的 inkflow-db 保存 notes、local_images、image_cache、pending_hard_deletes 和 meta。先持久化本地修改，恢复草稿后再按 serverVersion 和 localRevision 合并。150 MB 图片缓存可淘汰，离线无法保证所有远端原图可用。拟增加整库 ZIP，按目录写原始 Markdown、图片、元数据、清单和缺失报告，联网补齐私图，断网允许部分备份。明确原始备份含答案和私人批注，排除令牌与配置，恢复先校验再导入副本。浏览器清站点数据前提示下载备份。
+`src/lib/db.ts` 的 inkflow-db 保存 notes、local_images、image_cache、pending_hard_deletes 和 meta。先持久化本地修改，恢复草稿后再按 serverVersion 和 localRevision 合并。150 MB 图片缓存可淘汰，离线无法保证所有远端原图可用。已支持整库 ZIP，按目录写原始 Markdown、图片、元数据、清单和缺失报告，联网补齐私图，断网允许部分备份。明确原始备份含答案和私人批注，排除令牌与配置，恢复先校验再导入副本。浏览器清站点数据前提示下载备份。
 
-- **Phase 4A** 交付 A 与 C。在空项目、旧库缺 folder、未登录、只读权限、暂停、离线与环境锁定场景验证。确认取消不写库，双账号隔离，Vercel 重建后公钥生效。
-- **Phase 4B** 小范围开放 B。在隔离组织验证拒授、配额满、创建超时、SQL 中断、授权过期和回退 A。检查日志与网络响应无高权凭证，未通过则保持 A 为默认入口。
+- **Phase 4B** 已交付 A 与 C。在空项目、旧库缺 folder、未登录、只读权限、暂停、离线与环境锁定场景验证。确认取消不写库，双账号隔离，Vercel 重建后公钥生效。
+- **后续评审** 决定是否小范围开放 B。在隔离组织验证拒授、配额满、创建超时、SQL 中断、授权过期和回退 A。检查日志与网络响应无高权凭证，未通过则保持 A 为默认入口。

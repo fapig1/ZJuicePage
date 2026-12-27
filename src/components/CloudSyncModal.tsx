@@ -1,24 +1,10 @@
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Cloud,
-  Copy,
-  KeyRound,
-  Loader2,
-  LogOut,
-  RefreshCw,
-  X,
-} from 'lucide-react'
+import { CloudWizard } from './CloudWizard'
+import { AlertTriangle, Cloud, KeyRound, Loader2, LogOut, RefreshCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import {
-  SCHEMA_SQL,
-  clearSupabaseConfig,
   getSupabaseClient,
   getSupabaseConfig,
   hasEnvSupabaseConfig,
-  saveSupabaseConfig,
   translateAuthError,
 } from '../lib/supabase'
 import type { AccountSwitchConflict, SyncStatusSummary } from '../types/note'
@@ -49,11 +35,7 @@ export function CloudSyncModal({
   const envConfigured = hasEnvSupabaseConfig()
   const existingConfig = getSupabaseConfig()
 
-  const [url, setUrl] = useState(existingConfig?.url || '')
-  const [anonKey, setAnonKey] = useState(existingConfig?.anonKey || '')
-  const [showGuide, setShowGuide] = useState(!existingConfig)
-  const [copiedSql, setCopiedSql] = useState(false)
-
+  const [editing, setEditing] = useState(false)
   const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -63,10 +45,9 @@ export function CloudSyncModal({
   const [confirmSignOutPending, setConfirmSignOutPending] = useState(false)
 
   useEffect(() => {
+    setPassword('')
     if (!isOpen) return
-    const cfg = getSupabaseConfig()
-    setUrl(cfg?.url || '')
-    setAnonKey(cfg?.anonKey || '')
+    setEditing(false)
     setErrorMsg(null)
     setInfoMsg(null)
     setConfirmSignOutPending(false)
@@ -74,45 +55,8 @@ export function CloudSyncModal({
 
   if (!isOpen) return null
 
-  const isConfigured = Boolean(getSupabaseConfig())
+  const isConfigured = Boolean(existingConfig)
   const isSignedIn = Boolean(syncSummary.userId)
-
-  const handleCopySql = async () => {
-    try {
-      await navigator.clipboard.writeText(SCHEMA_SQL)
-      setCopiedSql(true)
-      setTimeout(() => setCopiedSql(false), 2000)
-    } catch {
-      setErrorMsg('自动复制失败，请手动查看项目根目录 supabase/schema.sql')
-    }
-  }
-
-  const handleSaveConfig = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setErrorMsg(null)
-    setInfoMsg(null)
-    try {
-      saveSupabaseConfig({ url, anonKey })
-      const normalized = getSupabaseConfig()
-      if (normalized) {
-        setUrl(normalized.url)
-      }
-      await onConfigChanged()
-      setInfoMsg('Supabase 连接配置已保存，请登录或注册账号开启同步')
-      setShowGuide(false)
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '配置保存失败')
-    }
-  }
-
-  const handleClearConfig = async () => {
-    setErrorMsg(null)
-    clearSupabaseConfig()
-    setUrl('')
-    setAnonKey('')
-    await onConfigChanged()
-    setInfoMsg('已清除自定义 Supabase 配置，切回本地模式')
-  }
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -190,6 +134,7 @@ export function CloudSyncModal({
           </div>
           <button
             type="button"
+            aria-label="关闭云同步设置"
             onClick={onClose}
             className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
@@ -204,8 +149,8 @@ export function CloudSyncModal({
               <div className="flex items-start gap-2 text-amber-600 dark:text-amber-400 font-medium">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  检测到切换了不同账号！原账号本地还有{' '}
-                  {accountConflict.pendingNotesCount} 篇未同步笔记
+                  检测到切换了不同账号！原账号本地还有 {accountConflict.pendingNotesCount}{' '}
+                  篇未同步笔记
                   {accountConflict.pendingDeletesCount > 0
                     ? `及 ${accountConflict.pendingDeletesCount} 条待清理删除`
                     : ''}
@@ -243,107 +188,23 @@ export function CloudSyncModal({
             </div>
           )}
 
-          {/* Section 1: Supabase Connection */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                1. 云端连接（Supabase）
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowGuide((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs text-[var(--accent)] hover:underline cursor-pointer"
-              >
-                <span>5 分钟免费配置指南</span>
-                {showGuide ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
-
-            {showGuide && (
-              <div className="p-3.5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs space-y-2 text-[var(--text-secondary)]">
-                <p>1. 前往 Supabase.com 创建免费项目。</p>
-                <p>2. 打开控制台 SQL Editor，点击下方按钮复制建表 SQL 并执行 Run（包含防篡改版本触发器、RLS 与私有图床策略）。</p>
-                <p>3. 建议在 Authentication → Providers → Email 中关闭 Confirm email 以便快速注册。</p>
-                <p>4. 在 Project Settings → API 复制 Project URL 与 anon public key 填入下方。</p>
-                <button
-                  type="button"
-                  onClick={() => void handleCopySql()}
-                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                >
-                  {copiedSql ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>已复制建表 SQL</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>一键复制建表 SQL</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-
-            {envConfigured ? (
-              <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
-                已检测到环境变量配置（<code className="font-mono-code">VITE_SUPABASE_URL</code>），可直接登录账号同步。
-              </div>
-            ) : (
-              <form onSubmit={(e) => void handleSaveConfig(e)} className="space-y-2.5">
-                <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Project URL
-                  </label>
-                  <input
-                    type="url"
-                    required
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://xxxxxxxx.supabase.co"
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Anon Public Key
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={anonKey}
-                    onChange={(e) => setAnonKey(e.target.value)}
-                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="submit"
-                    className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
-                  >
-                    保存连接配置
-                  </button>
-                  {isConfigured && (
-                    <button
-                      type="button"
-                      onClick={() => void handleClearConfig()}
-                      className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      重置为本地模式
-                    </button>
-                  )}
-                </div>
-              </form>
-            )}
-          </div>
-
+          <CloudWizard
+            config={existingConfig}
+            locked={envConfigured}
+            pending={syncSummary.pendingCount}
+            user={syncSummary.userId}
+            changed={async () => {
+              setPassword('')
+              setEmail('')
+              setInfoMsg(null)
+              setErrorMsg(null)
+              await onConfigChanged()
+            }}
+            editing={editing}
+            setEditing={setEditing}
+          />
           {/* Section 2: Auth / Account Status */}
-          {isConfigured && (
+          {isConfigured && !editing && (
             <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
               <span className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 2. 账号与同步状态
@@ -359,7 +220,9 @@ export function CloudSyncModal({
                     <span className="text-xs px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
                       {syncSummary.pendingCount > 0
                         ? `${syncSummary.pendingCount} 条待同步`
-                        : '已全部同步'}
+                        : syncSummary.state === 'synced'
+                          ? '已全部同步'
+                          : '等待同步'}
                     </span>
                   </div>
 
@@ -377,7 +240,8 @@ export function CloudSyncModal({
 
                   {confirmSignOutPending && (
                     <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-600 dark:text-amber-400">
-                      还有 {syncSummary.pendingCount} 条笔记尚未同步上云，退出后将清理云端缓存，确认仍要退出？
+                      还有 {syncSummary.pendingCount}{' '}
+                      条笔记尚未同步上云，退出后将清理云端缓存，确认仍要退出？
                     </div>
                   )}
 
@@ -410,7 +274,9 @@ export function CloudSyncModal({
               ) : (
                 <div className="space-y-3">
                   <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    这里是你在自己 Supabase 项目中的「FolioTip · 叶笺 笔记本独立账号」（不是 Supabase.com 后台的 GitHub 开发者登录）。首次使用请先点「注册新账号」创建一个邮箱 + 密码。
+                    这里是你在自己 Supabase 项目中的「FolioTip · 叶笺 笔记本独立账号」（不是
+                    Supabase.com 后台的 GitHub
+                    开发者登录）。首次使用请先点「注册新账号」创建一个邮箱 + 密码。
                   </p>
                   <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
                     <button

@@ -1,0 +1,196 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { CloudSyncModal } from '../components/CloudSyncModal'
+import { getSupabaseConfig, saveSupabaseConfig, hasEnvSupabaseConfig } from '../lib/supabase'
+import {
+  resolveSupabaseEnv,
+  validateSupabasePublicKey,
+  validateSupabaseUrl,
+} from '../lib/supabaseEnv'
+import { probe, checks, failure, timed } from '../lib/supabaseHealth'
+const url = 'https://leaf.supabase.co',
+  anonKey = 'sb_publishable_test',
+  cfg = { url, anonKey }
+const jwt = (role: string, ref = 'leaf') =>
+  btoa(JSON.stringify({ alg: 'HS256' })).replace(/=+$/, '') +
+  '.' +
+  btoa(JSON.stringify({ role, ref })).replace(/=+$/, '') +
+  '.sig'
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+it('只选同来源公开配置，空格与无配置可回退', () => {
+  expect(resolveSupabaseEnv({ SUPABASE_SERVICE_ROLE_KEY: 'secret' })).toBeNull()
+  const env = {
+    SUPABASE_URL: ' ' + url,
+    SUPABASE_PUBLISHABLE_KEY: anonKey + ' ',
+    SUPABASE_ANON_KEY: 'sb_secret_x',
+  }
+  expect(resolveSupabaseEnv({ ...env, VITE_SUPABASE_URL: ' ' })).toEqual(cfg)
+  expect(
+    resolveSupabaseEnv({ ...env, VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: jwt('anon') })
+      ?.anonKey,
+  ).toBe(jwt('anon'))
+  expect(
+    resolveSupabaseEnv({
+      NEXT_PUBLIC_SUPABASE_URL: url,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: anonKey,
+    }),
+  ).toEqual(cfg)
+  for (const invalid of [
+    { ...env, VITE_SUPABASE_URL: url },
+    { ...env, VITE_SUPABASE_ANON_KEY: anonKey },
+    { SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: anonKey },
+    ...['sb_secret_x', jwt('service_role'), jwt('anon', 'other')].map(
+      (SUPABASE_PUBLISHABLE_KEY) => ({ ...env, SUPABASE_PUBLISHABLE_KEY }),
+    ),
+  ])
+    expect(() => resolveSupabaseEnv(invalid)).toThrow()
+})
+it('项目地址与密钥防误填', () => {
+  expect(validateSupabaseUrl(url).ref).toBe('leaf')
+  expect(validateSupabaseUrl('https://notes.example.org').error).toBe('')
+  for (const bad of [
+    'https://a:b@leaf.supabase.co',
+    url + '.evil.com',
+    'http://leaf.supabase.co',
+    'https://bad_ref.supabase.co',
+  ])
+    expect(validateSupabaseUrl(bad).error).toBeTruthy()
+  for (const bad of [
+    'postgres://a',
+    'postgresql://b',
+    'sbp_token',
+    'sb_secret_private',
+    jwt('service_role'),
+    'fake',
+  ])
+    expect(validateSupabasePublicKey(bad)).toBeTruthy()
+  for (const key of [anonKey, jwt('anon')]) expect(validateSupabasePublicKey(key)).toBe('')
+})
+it.each([
+  [401, 'Key'],
+  [403, '授权'],
+  [429, '限流'],
+  [500, '暂不可达'],
+  [0, '网络'],
+] as const)('区分 %i', (n, text) => expect(failure(n).hint).toContain(text))
+it('诊断暂停、缺列、缺表和缺函数', () => {
+  expect(failure(503, 'Project paused').hint).toContain('Restore')
+  for (const code of ['42703', '42P01', 'PGRST202'])
+    expect(failure(400, '', code).state).toBe('缺失')
+})
+it('七项只读探测与分享降级', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async (input: RequestInfo) =>
+        new Response(JSON.stringify(String(input).includes('settings') ? { external: {} } : []), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    ),
+  )
+  const user = { id: 'user' }
+  const list = vi.fn(async () => ({ error: null }))
+  const select = vi.fn()
+  let missing = ''
+  const client = {
+    auth: {
+      getSession: async () => ({ data: { session: { user } } }),
+      getUser: async () => ({ data: { user } }),
+    },
+    storage: { from: () => ({ list }) },
+    from: (name: string) => ({
+      select: (fields: string, opts: unknown) => {
+        select(fields, opts)
+        return {
+          limit: () => ({
+            abortSignal: () => ({
+              status: missing === name ? 404 : 200,
+              error: missing === name ? { code: '42P01' } : null,
+            }),
+          }),
+        }
+      },
+    }),
+  } as unknown as SupabaseClient
+  const run = (i: number) => probe(i, cfg, client, new AbortController().signal)
+  for (const i of checks.keys()) expect((await run(i)).state, checks[i]).toBe('通过')
+  expect(select).toHaveBeenCalledWith(expect.stringContaining('folder'), { head: true })
+  expect(list).toHaveBeenCalledWith('user', { limit: 1 })
+  missing = 'notes'
+  expect((await run(3)).state).toBe('缺失')
+  missing = 'shared_notes'
+  expect((await run(4)).state).toBe('缺失')
+  expect((await run(3)).state).toBe('通过')
+  vi.stubGlobal('navigator', { onLine: false })
+  expect((await run(0)).code).toBe('OFFLINE')
+})
+it('八秒超时与取消使迟到请求失效', async () => {
+  vi.useFakeTimers()
+  const ctl = new AbortController()
+  const slow = () => timed(() => new Promise(() => {}), ctl.signal)
+  const first = slow()
+  await vi.advanceTimersByTimeAsync(8000)
+  expect((await first).code).toBe('TIMEOUT')
+  const second = slow()
+  ctl.abort()
+  await expect(second).rejects.toThrow()
+})
+it('取消更换保持原配置，半填不锁定，环境配置可自检', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  saveSupabaseConfig(cfg)
+  vi.stubEnv('VITE_SUPABASE_URL', url)
+  expect(hasEnvSupabaseConfig()).toBe(false)
+  const el = document.createElement('div'),
+    root = createRoot(el)
+  const render = (isOpen: boolean) =>
+    act(() =>
+      root.render(
+        <CloudSyncModal
+          isOpen={isOpen}
+          syncSummary={{ mode: 'local', state: 'local', pendingCount: 0, lastSyncedAt: null }}
+          accountConflict={null}
+          onClose={vi.fn()}
+          onConfigChanged={vi.fn()}
+          onAuthSuccess={vi.fn()}
+          onSyncNow={vi.fn()}
+          onSignOut={vi.fn()}
+          onResolveAccountConflict={vi.fn()}
+        />,
+      ),
+    )
+  await render(true)
+  const click = (t: string) =>
+    act(() =>
+      Array.from(el.querySelectorAll('button'))
+        .find((b) => b.textContent === t)!
+        .click(),
+    )
+  await click('更换云端项目')
+  await click('我已有项目，跳过此步')
+  const fill = (i: number, v: string) =>
+    act(() => {
+      const input = el.querySelectorAll('.cloud-guide input')[i]
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, v)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  await fill(0, url)
+  await click('已执行或已初始化，下一步')
+  await fill(1, 'sb_secret_x')
+  expect(el.textContent).toContain('私密密钥')
+  await fill(0, 'https://new.supabase.co')
+  expect(el.querySelector<HTMLInputElement>('input[type=password]')!.value).toBe('')
+  await render(false)
+  expect(getSupabaseConfig()).toEqual(cfg)
+  vi.stubEnv('VITE_SUPABASE_ANON_KEY', anonKey)
+  await render(true)
+  expect(el.textContent).toContain('Vercel')
+  expect(el.textContent).toContain('运行只读自检')
+  await act(() => root.unmount())
+})

@@ -7,7 +7,7 @@ import type {
   PendingHardDelete,
 } from '../types/note'
 import { normalizeTags } from './markdown'
-import { generateId } from './utils'
+import { samples,sampleNote } from './onboardingSamples'
 
 const DB_NAME = 'inkflow-db'
 const DB_VERSION = 1
@@ -526,103 +526,65 @@ export async function flushRecoveryDraftsToDb(): Promise<number> {
   return restored
 }
 
-export async function seedInitialNotesIfNeeded(): Promise<Note[]> {
-  const seeded = await getMeta('seeded')
-  const existing = await getAllNotes()
-  if (seeded || existing.length > 0) {
-    return existing
-  }
 
-  const now = new Date()
-  const t1 = now.toISOString()
-  const t2 = new Date(now.getTime() - 60_000).toISOString()
-
-  const welcomeContent = `在这里，你可以享受如纸张般干净的沉浸式写作体验。
-
-> 灵感不会等人，断网也能随时落笔。所有内容默认实时保存在你的本地浏览器 IndexedDB 中。
-
-### 核心功能一览
-
-- [x] 支持 **GFM Markdown** 语法（标题、引用、表格、删除线、代码块）
-- [x] 在实时编辑中输入 /rw 插入任务清单
-- [ ] 在右上角切换「实时编辑 / 纯净阅读」或开启专注模式
-- [ ] 直接 \`Ctrl/Cmd + V\` 粘贴截图或拖拽图片到编辑区
-
-### 标签与快捷键
-
-在标题下方点击「+ 添加标签」即可为笔记添加或移除标签，保持正文干净整洁。
-
-| 快捷键 | 功能 |
-| :--- | :--- |
-| \`Ctrl/Cmd + B\` | 加粗选中文字 |
-| \`Ctrl/Cmd + I\` | 斜体选中文字 |
-| \`Ctrl/Cmd + Shift + K\` | 插入链接 |
-| \`Ctrl/Cmd + \\\\\` | 展开 / 收起侧边栏 |
-| \`Ctrl/Cmd + Shift + E\` | 切换 实时编辑 / 纯净阅读 |
-| \`Ctrl/Cmd + Shift + F\` | 切换专注模式 |
-
-\`\`\`ts
-// 代码块同样拥有清晰柔和的排版
-export function greet(name: string) {
-  return \`Hello, \${name}!\`
+const registry = 'foliotip_onboarding_samples_v1'
+export async function sampleIds(): Promise<string[]> {
+  return JSON.parse((await getMeta(registry)) || '[]')
 }
-\`\`\`
-`
-
-  const syncGuideContent = `FolioTip · 叶笺 支持通过免费的 **Supabase** 服务在电脑与手机间实时同步笔记，并采用**私有图床**严格保护个人图片隐私。
-
-### 3 步快速开启云同步
-
-1. 打开左下角「**云同步设置**」按钮，展开 5 分钟配置指南并复制一键建表 SQL。
-2. 前往 [Supabase](https://supabase.com) 新建免费项目，在 **SQL Editor** 中粘贴执行。
-3. 将项目的 \`Project URL\` 与 \`anon public key\` 填入弹窗（或写入项目 \`.env.local\`），注册/登录邮箱账号即可。
-
-### 离线与防丢稿保障
-
-- **离线可写**：断网时照常新建、编辑、粘贴图片，联网后自动双向合并并补传本地图片。
-- **并发冲突保护**：如果两台设备离线同时修改同一篇笔记，系统会自动生成「(冲突副本)」，绝不覆盖丢失文字。
-`
-
-  const seedNotes: Note[] = [
-    {
-      id: generateId(),
-      title: '欢迎使用 FolioTip · 叶笺',
-      content: welcomeContent,
-      folder: '指南',
-      tags: ['入门', '指南'],
-      isPinned: true,
-      isDeleted: false,
-      createdAt: t1,
-      updatedAt: t1,
-      localRevision: 1,
-      serverVersion: null,
-      serverUpdatedAt: null,
-      ownerId: null,
-      isSeed: true,
-      syncStatus: 'pending',
-      lastSyncedAt: null,
-    },
-    {
-      id: generateId(),
-      title: '跨设备云同步配置指南',
-      content: syncGuideContent,
-      folder: '指南',
-      tags: ['指南', '云同步'],
-      isPinned: false,
-      isDeleted: false,
-      createdAt: t2,
-      updatedAt: t2,
-      localRevision: 1,
-      serverVersion: null,
-      serverUpdatedAt: null,
-      ownerId: null,
-      isSeed: true,
-      syncStatus: 'pending',
-      lastSyncedAt: null,
-    },
-  ]
-
-  await putNotes(seedNotes)
-  await setMeta('seeded', 'true')
-  return seedNotes
+export async function manageSamples(action: 'first' | 'clear' | 'restore') {
+  return withDbRetry('更新互动示例', async (db) => {
+    const tx = db.transaction(['notes', 'meta'], 'readwrite')
+    const store = tx.objectStore('notes'),
+      meta = tx.objectStore('meta')
+    const notes = await store.getAll()
+    const ids: string[] = JSON.parse((await meta.get(registry))?.value || '[]')
+    let changed = 0,
+      kept = 0
+    if (action !== 'first' || (!notes.length && !(await meta.get('seeded')) && !ids.length)) {
+      for (const [index, [title, folder, content]] of samples.entries()) {
+        const existing = notes.find((n) => n.id === ids[index])
+        if (existing && !existing.isDeleted) {
+          if (
+            !existing.isSeed ||
+            existing.ownerId ||
+            existing.title !== title ||
+            existing.content !== content ||
+            existing.folder !== folder
+          ) {
+            kept++
+            continue
+          }
+          if (action === 'clear') {
+            await store.delete(existing.id)
+            ids[index] = ''
+            changed++
+          }
+        } else if (action !== 'clear') {
+          if (
+            notes.some(
+              (n) =>
+                !n.isDeleted &&
+                (n.title === title || (index === 2 && n.title === '跨设备云同步配置指南')),
+            )
+          ) {
+            kept++
+            continue
+          }
+          const note = sampleNote(index)
+          await store.add(note)
+          ids[index] = note.id
+          changed++
+        }
+      }
+      await meta.put({ key: registry, value: JSON.stringify(ids) })
+    }
+    await meta.put({ key: 'seeded', value: 'true' })
+    const all = changed ? await store.getAll() : notes
+    await tx.done
+    return { all, changed, kept }
+  })
+}
+export async function seedInitialNotesIfNeeded() {
+  if (await getMeta('seeded')) return getAllNotes()
+  return (await manageSamples('first')).all
 }

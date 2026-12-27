@@ -388,8 +388,9 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           return true
         },
       },
-      onUpdate({ transaction }) {
+      onUpdate({ transaction, editor }) {
         if (disposed) return
+        editor.view.dom.classList.toggle('writing-empty', editor.isEmpty)
         if (!dirty) {
           dirty = true
           latest.current.onDirty()
@@ -491,6 +492,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
       })
       stopJump = () => cancelAnimationFrame(frame)
     }
+    e.view.dom.classList.toggle('writing-empty', e.isEmpty)
     setEditor(e)
     return () => {
       if (dirty) flush()

@@ -1,20 +1,37 @@
+import { resolveSupabaseEnv } from './src/lib/supabaseEnv'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, '.', 'VITE_')
+  const env = loadEnv(mode, '.', '')
+  const cloud = resolveSupabaseEnv(env)
   const rawBase = (env.VITE_BASE_PATH || '/').trim()
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`
 
   return {
     base,
+    envPrefix: [],
+    define: {
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(cloud?.url || ''),
+      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(cloud?.anonKey || ''),
+    },
     // Keep Tailwind's base declarations without its optional modern color overrides.
-    css: { postcss: { plugins: [{
-      postcssPlugin: 'legacy-colors',
-      AtRule: { supports(rule) { if (/color-mix\(/.test(rule.params)) rule.remove() } },
-    }] } },
+    css: {
+      postcss: {
+        plugins: [
+          {
+            postcssPlugin: 'legacy-colors',
+            AtRule: {
+              supports(rule) {
+                if (/color-mix\(/.test(rule.params)) rule.remove()
+              },
+            },
+          },
+        ],
+      },
+    },
     build: {
       cssTarget: ['chrome65', 'safari12'],
       rollupOptions: {
@@ -43,7 +60,10 @@ export default defineConfig(({ mode }) => {
             if (file.type !== 'asset' || !file.fileName.endsWith('.css')) continue
             const css = String(file.source)
             for (const rule of css.split('}')) {
-              if (/color-mix\(/i.test(rule) || /\d+dvh/.test(rule) && !/100vh.*100dvh/s.test(rule)) {
+              if (
+                /color-mix\(/i.test(rule) ||
+                (/\d+dvh/.test(rule) && !/100vh.*100dvh/s.test(rule))
+              ) {
                 this.error('Unsupported mobile CSS in ' + file.fileName + ': ' + rule.slice(-160))
               }
             }
@@ -59,7 +79,8 @@ export default defineConfig(({ mode }) => {
           scope: base,
           name: 'FolioTip · 叶笺',
           short_name: 'FolioTip',
-          description: 'FolioTip · 叶笺是一款离线优先的 Markdown 写作与精读笔记应用，支持云同步与私有图床。',
+          description:
+            'FolioTip · 叶笺是一款离线优先的 Markdown 写作与精读笔记应用，支持云同步与私有图床。',
           theme_color: '#FAF9F6',
           background_color: '#FAF9F6',
           display: 'standalone',

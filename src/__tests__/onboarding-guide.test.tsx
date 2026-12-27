@@ -1,0 +1,84 @@
+import 'fake-indexeddb/auto'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { it, expect, vi, beforeEach } from 'vitest'
+import { manageSamples, seedInitialNotesIfNeeded, getDb, putNote } from '../lib/db'
+import { sampleNote } from '../lib/onboardingSamples'
+import { ShortcutHelpModal } from '../components/ShortcutHelpModal'
+import { Library } from '../components/Library'
+import { loadLibrary } from '../lib/libraryMeta'
+beforeEach(async () => {
+  const db = await getDb()
+  await db.clear('notes')
+  await db.clear('meta')
+})
+it('首次空库、并发启动、清空后不再灌入', async () => {
+  await Promise.all([seedInitialNotesIfNeeded(), seedInitialNotesIfNeeded()])
+  const all = await seedInitialNotesIfNeeded()
+  expect(all.map((n) => n.folder).sort()).toEqual(['指南', '指南', '指南', '词典/指南'])
+  expect((await manageSamples('clear')).changed).toBe(4)
+  expect(await seedInitialNotesIfNeeded()).toHaveLength(0)
+})
+it('已有笔记不灌入，清空重建保护同内容自建稿和改动稿', async () => {
+  const custom = { ...sampleNote(1), title: '自写', isSeed: false }
+  await putNote(custom)
+  expect(await seedInitialNotesIfNeeded()).toEqual([custom])
+  const { all } = await manageSamples('restore')
+  const edit = { ...all.find((n) => n.isPinned)!, content: '我的内容' }
+  await putNote(edit)
+  const copy = { ...sampleNote(1), isSeed: false }
+  await putNote(copy)
+  expect(await manageSamples('clear')).toMatchObject({ changed: 3, kept: 1 })
+  const restored = await manageSamples('restore')
+  expect(restored.changed).toBe(2)
+  expect(restored.all).toEqual(expect.arrayContaining([custom, copy, edit]))
+})
+it('快捷键切换至六张功能卡并打开云同步，空词典在有内容后隐藏', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const el = document.createElement('div'),
+    root = createRoot(el),
+    close = vi.fn(),
+    cloud = vi.fn()
+  await act(() =>
+    root.render(
+      <ShortcutHelpModal close={close} cloud={cloud} samples={vi.fn()} hasSamples={false} />,
+    ),
+  )
+  expect(el.textContent).toContain('块级写作与排版')
+  const click = (t: string) =>
+    act(() =>
+      Array.from(el.querySelectorAll('button'))
+        .find((b) => b.textContent === t)!
+        .click(),
+    )
+  await click('功能上手与示例')
+  expect(el.querySelectorAll('section')).toHaveLength(6)
+  await click('配置云同步 →')
+  expect(close).toHaveBeenCalled()
+  expect(cloud).toHaveBeenCalled()
+  const render = (filled: boolean) =>
+    act(() =>
+      root.render(
+        <Library
+          initial="词典"
+          notes={filled ? [sampleNote(3)] : []}
+          folders={[]}
+          meta={loadLibrary()}
+          save={vi.fn()}
+          open={vi.fn()}
+          create={vi.fn()}
+          forgetFolder={vi.fn()}
+          newFolder={vi.fn()}
+          rename={vi.fn()}
+          edit={vi.fn()}
+          exportBook={vi.fn()}
+        />,
+      ),
+    )
+  await render(false)
+  expect(el.textContent).toContain('建入词典')
+  await render(true)
+  expect(el.textContent).not.toContain('加载互动示例体验词典')
+  await act(() => root.unmount())
+  vi.unstubAllGlobals()
+})
