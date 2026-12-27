@@ -3,7 +3,9 @@ import { generateId } from './utils'
 import type { Note } from '../types/note'
 
 function mark(mode: Badge['mode'], body: string, text = '') {
-  return markPrefix(undefined, { mode, body, shape: 'dot', id: 'guide-' + mode }) + text + '</mark>'
+  const color = mode === 'answer' ? 'blue' : mode === 'note' ? 'orange' : undefined
+  const shape = mode === 'answer' ? 'question' : mode === 'note' ? 'star' : 'dot'
+  return markPrefix(color, { mode, body, shape, id: 'guide-' + mode }) + text + '</mark>'
 }
 export const samples = [
   [

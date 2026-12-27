@@ -43,7 +43,7 @@
 }
 .cloud-guide a,
 .probe b,
-.guide-actions button:last-child {
+footer.guide-actions button:last-child {
   color: var(--accent);
   font-weight: 600;
 }

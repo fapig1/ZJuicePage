@@ -11,6 +11,14 @@ import { auditSql, checks, probe, type Health } from '../lib/supabaseHealth'
 import type { SupabaseConfig } from '../types/note'
 import './onboarding.css'
 
+export function repairLink(i: number, result: Pick<Health, 'hint' | 'state'>): [string, string] {
+  if (result.hint.includes('Restore')) return ['', '项目概览']
+  if (i === 0) return ['settings/api', 'API Keys']
+  if (i === 2) return ['auth/users', 'Users']
+  if ((i === 5 || i === 6) && result.state !== '缺失') return ['storage/buckets', 'Storage → Buckets']
+  return ['sql/new', 'SQL Editor']
+}
+
 function CopySql({ sql, label }: { sql: string; label: string }) {
   const [status, set] = useState('')
   return (
@@ -76,7 +84,7 @@ export function CloudWizard({
         path === 'new/_'
           ? dashboard + '/' + path
           : parsed.ref
-            ? dashboard + '/project/' + parsed.ref + '/' + path
+            ? dashboard + '/project/' + parsed.ref + (path ? '/' + path : '')
             : dashboard
       }
     >
@@ -322,11 +330,7 @@ export function CloudWizard({
                   <p>
                     {r.code} · {i === 4 ? '云分享不可用 · ' : ''}
                     {r.hint} {i === 1 ? '核对 anon 授权。' : ''}
-                    {i === 0
-                      ? link('settings/api', 'API Keys')
-                      : i === 2
-                        ? link('auth/users', 'Users')
-                        : link('sql/new', 'SQL Editor')}
+                    {link(...repairLink(i, r))}
                   </p>
                 )}
               </section>

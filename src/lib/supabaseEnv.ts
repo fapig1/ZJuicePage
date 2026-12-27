@@ -59,19 +59,26 @@ export function publicConfig(input: string, key: string) {
 }
 export function resolveSupabaseEnv(env: Record<string, string | undefined>) {
   const read = (name: string) => env[name]?.trim() || ''
-  const source = ['VITE_', '', 'NEXT_PUBLIC_'].find((p) => read(p + 'SUPABASE_URL'))
-  const key = [
-    'VITE_SUPABASE_ANON_KEY',
-    'SUPABASE_PUBLISHABLE_KEY',
-    'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-    'SUPABASE_ANON_KEY',
-  ].find((k) => read(k))
-  if (source === undefined && !key) return null
-  if (source === undefined || !key || !key.startsWith(source + 'SUPABASE_'))
-    throw Error('请使用同一前缀成对配置 Supabase URL 和公开 Key，或同时移除以使用本地模式')
-  const url = read(source + 'SUPABASE_URL')
+  let url = read('VITE_SUPABASE_URL')
+  let anonKey = read('VITE_SUPABASE_ANON_KEY')
+  if (url || anonKey) {
+    if (!url || !anonKey)
+      throw Error('VITE_SUPABASE_URL 和 VITE_SUPABASE_ANON_KEY 必须同时填写或同时移除')
+  } else {
+    const primary = read('SUPABASE_URL')
+    const secondary = read('NEXT_PUBLIC_SUPABASE_URL')
+    if (primary && secondary && validateSupabaseUrl(primary).url !== validateSupabaseUrl(secondary).url)
+      throw Error('SUPABASE_URL 与 NEXT_PUBLIC_SUPABASE_URL 必须指向同一个项目')
+    url = primary || secondary
+    anonKey =
+      read('SUPABASE_PUBLISHABLE_KEY') ||
+      read('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ||
+      read('SUPABASE_ANON_KEY')
+    if (!url && !anonKey) return null
+    if (!url || !anonKey) throw Error('请成对配置 Supabase 项目地址和公开密钥，或同时移除以使用本地模式')
+  }
   const result = validateSupabaseUrl(url)
-  const error = result.error || validateSupabasePublicKey(read(key), result.ref)
+  const error = result.error || validateSupabasePublicKey(anonKey, result.ref)
   if (error) throw Error(error)
-  return { url: result.url, anonKey: read(key) }
+  return { url: result.url, anonKey }
 }

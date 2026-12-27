@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { repairLink } from '../components/CloudWizard'
 import { CloudSyncModal } from '../components/CloudSyncModal'
 import { getSupabaseConfig, saveSupabaseConfig, hasEnvSupabaseConfig } from '../lib/supabase'
 import {
@@ -45,12 +46,31 @@ it('只选同来源公开配置，空格与无配置可回退', () => {
   for (const invalid of [
     { ...env, VITE_SUPABASE_URL: url },
     { ...env, VITE_SUPABASE_ANON_KEY: anonKey },
-    { SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: anonKey },
+    { VITE_SUPABASE_URL: url, SUPABASE_ANON_KEY: anonKey },
+    { ...env, NEXT_PUBLIC_SUPABASE_URL: 'https://other.supabase.co' },
     ...['sb_secret_x', jwt('service_role'), jwt('anon', 'other')].map(
       (SUPABASE_PUBLISHABLE_KEY) => ({ ...env, SUPABASE_PUBLISHABLE_KEY }),
     ),
   ])
     expect(() => resolveSupabaseEnv(invalid)).toThrow()
+})
+it('集成变量允许跨前缀配对，规范化项目地址并按优先级选择公钥', () => {
+  const env = { SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: anonKey }
+  expect(resolveSupabaseEnv(env)).toEqual(cfg)
+  expect(resolveSupabaseEnv({
+    ...env, NEXT_PUBLIC_SUPABASE_URL: ' https://LEAF.supabase.co/ ', SUPABASE_ANON_KEY: 'invalid',
+  })).toEqual(cfg)
+  expect(resolveSupabaseEnv({ ...env, SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_first' })?.anonKey)
+    .toBe('sb_publishable_first')
+  expect(resolveSupabaseEnv({ NEXT_PUBLIC_SUPABASE_URL: url, SUPABASE_ANON_KEY: anonKey })).toEqual(cfg)
+})
+it('暂停优先跳转项目概览，桶缺失与权限错误分流', () => {
+  expect(repairLink(0, failure(503, 'paused'))[0]).toBe('')
+  for (const i of [5, 6]) {
+    expect(repairLink(i, failure(404))[0]).toBe('sql/new')
+    expect(repairLink(i, failure(403))[0]).toBe('storage/buckets')
+    expect(repairLink(i, failure(503, 'paused'))[0]).toBe('')
+  }
 })
 it('项目地址与密钥防误填', () => {
   expect(validateSupabaseUrl(url).ref).toBe('leaf')

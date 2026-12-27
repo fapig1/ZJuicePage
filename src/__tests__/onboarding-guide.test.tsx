@@ -12,6 +12,12 @@ beforeEach(async () => {
   await db.clear('notes')
   await db.clear('meta')
 })
+it('欢迎页用蓝色问号与橘色星形区分折叠答案和便笺，词解保留空摘要', () => {
+  const { content } = sampleNote(0)
+  expect(content).toContain('data-color="blue" data-shape="question" data-mode="answer"')
+  expect(content).toContain('data-color="orange" data-shape="star" data-mode="note"')
+  expect(content).toContain('data-mode="gloss" data-id="guide-gloss" data-body="">双向实时词典')
+})
 it('首次空库、并发启动、清空后不再灌入', async () => {
   await Promise.all([seedInitialNotesIfNeeded(), seedInitialNotesIfNeeded()])
   const all = await seedInitialNotesIfNeeded()
