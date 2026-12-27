@@ -51,5 +51,20 @@
     "vite": "^6.2.0",
     "vite-plugin-pwa": "^0.21.2",
     "vitest": "^3.0.7"
+  },
+  "description": "Local-first Markdown writing and deep reading PWA with optional Supabase sync",
+  "license": "MIT",
+  "keywords": [
+    "markdown",
+    "local-first",
+    "pwa",
+    "tiptap",
+    "supabase",
+    "annotation"
+  ],
+  "homepage": "https://fapig1.github.io/ZJuicePage/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fapig1/ZJuicePage.git"
   }
 }
