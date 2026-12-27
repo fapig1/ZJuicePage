@@ -1,29 +1,16 @@
+import { CloudWizard } from './CloudWizard'
+import { AlertTriangle, Cloud, KeyRound, Loader2, LogOut, RefreshCw, X } from 'lucide-react'
+import { useRef, useEffect, useState } from 'react'
 import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Cloud,
-  Copy,
-  KeyRound,
-  Loader2,
-  LogOut,
-  RefreshCw,
-  X,
-} from 'lucide-react'
-import { useEffect, useState } from 'react'
-import {
-  SCHEMA_SQL,
-  clearSupabaseConfig,
   getSupabaseClient,
   getSupabaseConfig,
   hasEnvSupabaseConfig,
-  saveSupabaseConfig,
   translateAuthError,
 } from '../lib/supabase'
 import type { AccountSwitchConflict, SyncStatusSummary } from '../types/note'
 
-interface CloudSyncModalProps {
+export interface CloudSyncModalProps {
+  onSetup?: () => void
   isOpen: boolean
   syncSummary: SyncStatusSummary
   accountConflict: AccountSwitchConflict | null
@@ -33,9 +20,12 @@ interface CloudSyncModalProps {
   onSyncNow: () => Promise<void>
   onSignOut: (forceDiscardPending?: boolean) => Promise<void>
   onResolveAccountConflict: (action: 'discard_old' | 'cancel_switch') => Promise<void>
+  onPausedDetected?: () => void
 }
 
-export function CloudSyncModal({
+export function CloudAccountPanel({
+  inline,
+  onSetup,
   isOpen,
   syncSummary,
   accountConflict,
@@ -45,14 +35,12 @@ export function CloudSyncModal({
   onSyncNow,
   onSignOut,
   onResolveAccountConflict,
-}: CloudSyncModalProps) {
+  onPausedDetected,
+}: CloudSyncModalProps & { inline?: boolean }) {
+  const account = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const envConfigured = hasEnvSupabaseConfig()
   const existingConfig = getSupabaseConfig()
-
-  const [url, setUrl] = useState(existingConfig?.url || '')
-  const [anonKey, setAnonKey] = useState(existingConfig?.anonKey || '')
-  const [showGuide, setShowGuide] = useState(!existingConfig)
-  const [copiedSql, setCopiedSql] = useState(false)
 
   const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
@@ -61,58 +49,70 @@ export function CloudSyncModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [infoMsg, setInfoMsg] = useState<string | null>(null)
   const [confirmSignOutPending, setConfirmSignOutPending] = useState(false)
+  const [syncNonce, setSyncNonce] = useState(0)
+  const awaitingSyncRef = useRef(false)
 
   useEffect(() => {
-    if (!isOpen) return
-    const cfg = getSupabaseConfig()
-    setUrl(cfg?.url || '')
-    setAnonKey(cfg?.anonKey || '')
+    setPassword('')
+    if (!isOpen) {
+      awaitingSyncRef.current = false
+      return
+    }
+
     setErrorMsg(null)
     setInfoMsg(null)
     setConfirmSignOutPending(false)
   }, [isOpen])
 
-  if (!isOpen) return null
-
-  const isConfigured = Boolean(getSupabaseConfig())
-  const isSignedIn = Boolean(syncSummary.userId)
-
-  const handleCopySql = async () => {
-    try {
-      await navigator.clipboard.writeText(SCHEMA_SQL)
-      setCopiedSql(true)
-      setTimeout(() => setCopiedSql(false), 2000)
-    } catch {
-      setErrorMsg('自动复制失败，请手动查看项目根目录 supabase/schema.sql')
+  useEffect(() => {
+    if (!isOpen || !awaitingSyncRef.current || syncSummary.state === 'syncing') return
+    awaitingSyncRef.current = false
+    if (syncSummary.state === 'synced') {
+      setErrorMsg(null)
+      setInfoMsg('双向同步已完成')
+    } else if (syncSummary.state === 'offline') {
+      setInfoMsg(null)
+      setErrorMsg('当前处于离线状态，暂无法同步')
+    } else if (syncSummary.state === 'expired') {
+      setInfoMsg(null)
+      setErrorMsg(syncSummary.errorMessage || '登录已过期，请重新登录')
+    } else if (syncSummary.state === 'error') {
+      setInfoMsg(null)
+      setErrorMsg(syncSummary.errorMessage || '同步未完成，请稍后重试')
     }
-  }
+  }, [isOpen, syncNonce, syncSummary.errorMessage, syncSummary.state])
 
-  const handleSaveConfig = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleManualSync = async () => {
     setErrorMsg(null)
     setInfoMsg(null)
+    awaitingSyncRef.current = true
     try {
-      saveSupabaseConfig({ url, anonKey })
-      const normalized = getSupabaseConfig()
-      if (normalized) {
-        setUrl(normalized.url)
-      }
-      await onConfigChanged()
-      setInfoMsg('Supabase 连接配置已保存，请登录或注册账号开启同步')
-      setShowGuide(false)
+      await onSyncNow()
+      setSyncNonce((n) => n + 1)
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '配置保存失败')
+      awaitingSyncRef.current = false
+      setErrorMsg(err instanceof Error ? err.message : '双向同步失败，请稍后重试')
     }
   }
 
-  const handleClearConfig = async () => {
-    setErrorMsg(null)
-    clearSupabaseConfig()
-    setUrl('')
-    setAnonKey('')
-    await onConfigChanged()
-    setInfoMsg('已清除自定义 Supabase 配置，切回本地模式')
-  }
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (isOpen) {
+      if (!dialog.open) {
+        if (typeof dialog.showModal === 'function') dialog.showModal()
+        else dialog.setAttribute('open', '')
+      }
+    } else if (dialog.open) {
+      if (typeof dialog.close === 'function') dialog.close()
+      else dialog.removeAttribute('open')
+    }
+  }, [isOpen])
+
+  if (!isOpen) return null
+
+  const isConfigured = Boolean(existingConfig)
+  const isSignedIn = Boolean(syncSummary.userId)
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -179,307 +179,246 @@ export function CloudSyncModal({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-[2px]">
-      <div className="w-full max-w-lg max-view-88 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in">
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Cloud className="w-4 h-4 text-[var(--accent)]" />
-            <h2 className="text-base font-semibold">跨设备云同步设置</h2>
+  const body = (
+    <div className="p-4 sm:p-5 space-y-5 text-sm">
+      {/* Account Switch Conflict Warning */}
+      {accountConflict && (
+        <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5 text-xs">
+          <div className="flex items-start gap-2 text-amber-600 dark:text-amber-400 font-medium">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              检测到切换了不同账号！原账号本地还有 {accountConflict.pendingNotesCount} 篇未同步笔记
+              {accountConflict.pendingDeletesCount > 0
+                ? `及 ${accountConflict.pendingDeletesCount} 条待清理删除`
+                : ''}
+              ，已暂停自动清空与合并。
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => void onResolveAccountConflict('cancel_switch')}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              退出新号以保护原稿
+            </button>
+            <button
+              type="button"
+              onClick={() => void onResolveAccountConflict('discard_old')}
+              className="px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+            >
+              放弃旧号未同步缓存并继续
+            </button>
+          </div>
         </div>
+      )}
 
-        <div className="p-4 sm:p-5 space-y-5 text-sm">
-          {/* Account Switch Conflict Warning */}
-          {accountConflict && (
-            <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5 text-xs">
-              <div className="flex items-start gap-2 text-amber-600 dark:text-amber-400 font-medium">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  检测到切换了不同账号！原账号本地还有{' '}
-                  {accountConflict.pendingNotesCount} 篇未同步笔记
-                  {accountConflict.pendingDeletesCount > 0
-                    ? `及 ${accountConflict.pendingDeletesCount} 条待清理删除`
-                    : ''}
-                  ，已暂停自动清空与合并。
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs">
+          {errorMsg}
+        </div>
+      )}
+
+      {infoMsg && (
+        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs">
+          {infoMsg}
+        </div>
+      )}
+
+      {/* Section 2: Auth / Account Status */}
+      {isConfigured && (
+        <div ref={account} className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+          <span className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {isSignedIn ? '账号与同步状态' : '登录 / 注册自己的叶笺邮箱账号'}
+          </span>
+
+          {isSignedIn ? (
+            <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs text-[var(--text-muted)]">当前登录账号</p>
+                  <p className="font-medium text-sm">{syncSummary.userEmail || '已登录用户'}</p>
+                </div>
+                <span className="text-xs px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+                  {syncSummary.pendingCount > 0
+                    ? `${syncSummary.pendingCount} 条待同步`
+                    : syncSummary.state === 'synced'
+                      ? '已全部同步'
+                      : '等待同步'}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2 justify-end">
-                <button
-                  type="button"
-                  onClick={() => void onResolveAccountConflict('cancel_switch')}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                >
-                  退出新号以保护原稿
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onResolveAccountConflict('discard_old')}
-                  className="px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
-                >
-                  放弃旧号未同步缓存并继续
-                </button>
-              </div>
-            </div>
-          )}
 
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs">
-              {errorMsg}
-            </div>
-          )}
+              {syncSummary.lastSyncedAt && (
+                <p className="text-xs text-[var(--text-muted)]">
+                  最近同步：{new Date(syncSummary.lastSyncedAt).toLocaleString('zh-CN')}
+                </p>
+              )}
 
-          {infoMsg && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs">
-              {infoMsg}
-            </div>
-          )}
-
-          {/* Section 1: Supabase Connection */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                1. 云端连接（Supabase）
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowGuide((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs text-[var(--accent)] hover:underline cursor-pointer"
-              >
-                <span>5 分钟免费配置指南</span>
-                {showGuide ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
-
-            {showGuide && (
-              <div className="p-3.5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs space-y-2 text-[var(--text-secondary)]">
-                <p>1. 前往 Supabase.com 创建免费项目。</p>
-                <p>2. 打开控制台 SQL Editor，点击下方按钮复制建表 SQL 并执行 Run（包含防篡改版本触发器、RLS 与私有图床策略）。</p>
-                <p>3. 建议在 Authentication → Providers → Email 中关闭 Confirm email 以便快速注册。</p>
-                <p>4. 在 Project Settings → API 复制 Project URL 与 anon public key 填入下方。</p>
-                <button
-                  type="button"
-                  onClick={() => void handleCopySql()}
-                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                >
-                  {copiedSql ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>已复制建表 SQL</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>一键复制建表 SQL</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-
-            {envConfigured ? (
-              <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
-                已检测到环境变量配置（<code className="font-mono-code">VITE_SUPABASE_URL</code>），可直接登录账号同步。
-              </div>
-            ) : (
-              <form onSubmit={(e) => void handleSaveConfig(e)} className="space-y-2.5">
-                <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Project URL
-                  </label>
-                  <input
-                    type="url"
-                    required
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://xxxxxxxx.supabase.co"
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1">
-                    Anon Public Key
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={anonKey}
-                    onChange={(e) => setAnonKey(e.target.value)}
-                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="submit"
-                    className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
-                  >
-                    保存连接配置
-                  </button>
-                  {isConfigured && (
-                    <button
-                      type="button"
-                      onClick={() => void handleClearConfig()}
-                      className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      重置为本地模式
-                    </button>
-                  )}
-                </div>
-              </form>
-            )}
-          </div>
-
-          {/* Section 2: Auth / Account Status */}
-          {isConfigured && (
-            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
-              <span className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                2. 账号与同步状态
-              </span>
-
-              {isSignedIn ? (
-                <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs text-[var(--text-muted)]">当前登录账号</p>
-                      <p className="font-medium text-sm">{syncSummary.userEmail || '已登录用户'}</p>
-                    </div>
-                    <span className="text-xs px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-                      {syncSummary.pendingCount > 0
-                        ? `${syncSummary.pendingCount} 条待同步`
-                        : '已全部同步'}
-                    </span>
-                  </div>
-
-                  {syncSummary.lastSyncedAt && (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      最近同步：{new Date(syncSummary.lastSyncedAt).toLocaleString('zh-CN')}
-                    </p>
-                  )}
-
-                  {syncSummary.errorMessage && (
-                    <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-600 dark:text-rose-400 leading-relaxed">
-                      最近同步报错：{syncSummary.errorMessage}
-                    </div>
-                  )}
-
-                  {confirmSignOutPending && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-600 dark:text-amber-400">
-                      还有 {syncSummary.pendingCount} 条笔记尚未同步上云，退出后将清理云端缓存，确认仍要退出？
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={syncSummary.state === 'syncing'}
-                      onClick={() => void onSyncNow()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${
-                          syncSummary.state === 'syncing' ? 'animate-spin' : ''
-                        }`}
-                      />
-                      立即双向同步
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleAttemptSignOut()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:text-rose-500 hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      {confirmSignOutPending ? '确认放弃待同步并退出' : '退出登录'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    这里是你在自己 Supabase 项目中的「FolioTip · 叶笺 笔记本独立账号」（不是 Supabase.com 后台的 GitHub 开发者登录）。首次使用请先点「注册新账号」创建一个邮箱 + 密码。
-                  </p>
-                  <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthTab('signin')
-                        setErrorMsg(null)
-                      }}
-                      className={`px-3 py-1 rounded-md cursor-pointer ${
-                        authTab === 'signin'
-                          ? 'bg-[var(--bg-surface)] font-medium shadow-xs'
-                          : 'text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      登录账号
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthTab('signup')
-                        setErrorMsg(null)
-                      }}
-                      className={`px-3 py-1 rounded-md cursor-pointer ${
-                        authTab === 'signup'
-                          ? 'bg-[var(--bg-surface)] font-medium shadow-xs'
-                          : 'text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      注册新账号
-                    </button>
-                  </div>
-
-                  <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-2.5">
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="邮箱地址"
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
-                    />
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="密码（至少 6 位）"
-                      className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
-                    >
-                      {busy ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <KeyRound className="w-3.5 h-3.5" />
-                      )}
-                      <span>{authTab === 'signin' ? '登录并同步' : '注册账号'}</span>
-                    </button>
-                  </form>
+              {syncSummary.errorMessage && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-600 dark:text-rose-400 leading-relaxed">
+                  最近同步报错：{syncSummary.errorMessage}
                 </div>
               )}
+
+              {confirmSignOutPending && (
+                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-600 dark:text-amber-400">
+                  还有 {syncSummary.pendingCount}{' '}
+                  条笔记尚未同步上云，退出后将清理云端缓存，确认仍要退出？
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={syncSummary.state === 'syncing'}
+                  onClick={() => void handleManualSync()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      syncSummary.state === 'syncing' ? 'animate-spin' : ''
+                    }`}
+                  />
+                  立即双向同步
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleAttemptSignOut()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:text-rose-500 hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  {confirmSignOutPending ? '确认放弃待同步并退出' : '退出登录'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                <strong>此处是叶笺自己的笔记邮箱账号（不是 Supabase 后台的 GitHub 账号）。</strong>
+                多人共用同一个云端时各自注册自己的邮箱即可，彼此笔记严格隔离。
+              </p>
+              <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('signin')
+                    setErrorMsg(null)
+                  }}
+                  className={`px-3.5 py-1.5 min-h-8 inline-flex items-center justify-center rounded-md cursor-pointer ${
+                    authTab === 'signin'
+                      ? 'bg-[var(--bg-surface)] font-medium shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  登录账号
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('signup')
+                    setErrorMsg(null)
+                  }}
+                  className={`px-3.5 py-1.5 min-h-8 inline-flex items-center justify-center rounded-md cursor-pointer ${
+                    authTab === 'signup'
+                      ? 'bg-[var(--bg-surface)] font-medium shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  注册新账号
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-2.5">
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="邮箱地址"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="密码（至少 6 位）"
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-base sm:text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  {busy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <KeyRound className="w-3.5 h-3.5" />
+                  )}
+                  <span>{authTab === 'signin' ? '登录并同步' : '注册账号'}</span>
+                </button>
+              </form>
             </div>
           )}
         </div>
-      </div>
+      )}
+      {existingConfig && (
+        <CloudWizard
+          config={existingConfig}
+          locked={envConfigured}
+          pending={syncSummary.pendingCount}
+          user={syncSummary.userId}
+          changed={async () => {
+            setPassword('')
+            setEmail('')
+            setInfoMsg(null)
+            setErrorMsg(null)
+            await onConfigChanged()
+            if (!getSupabaseConfig()) onClose()
+            requestAnimationFrame(() => account.current?.scrollIntoView?.({ block: 'start' }))
+          }}
+          onSetup={onSetup}
+          inline={inline}
+          onPausedDetected={onPausedDetected}
+        />
+      )}
     </div>
   )
+  if (inline) return body
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-label="跨设备云同步设置"
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      className="cloud-sync-dialog max-view-88 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in p-0 m-auto"
+    >
+      {/* Header */}
+      <div className="sticky top-0 z-10 bg-[var(--bg-surface)] rounded-t-2xl px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Cloud className="w-4 h-4 text-[var(--accent)]" />
+          <h2 className="text-base font-semibold">跨设备云同步设置</h2>
+        </div>
+        <button
+          type="button"
+          aria-label="关闭云同步设置"
+          onClick={onClose}
+          className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {body}
+    </dialog>
+  )
+}
+
+export function CloudSyncModal(props: CloudSyncModalProps) {
+  return <CloudAccountPanel {...props} />
 }

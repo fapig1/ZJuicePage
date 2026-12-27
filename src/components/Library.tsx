@@ -59,9 +59,13 @@ import {
 import { Crumbs } from './NoteTabs'
 import '../styles/library.css'
 
+import {EmptyDictionary} from './DictionaryReview'
 const sections = ['全部笔记', '置顶', '未分组', '结课归档', '回收站', '词典']
 const icons = [LibraryBig, Pin, Folder, Archive, Trash2, BookOpen]
 interface Props {
+  help?:()=>void
+  restore?:()=>void
+  cloud?:()=>void
   backup?:()=>void
   theme?: ThemeMode
   switchTheme?: (theme: ThemeMode) => void
@@ -104,7 +108,7 @@ function Modal({ children, close }: { children: ReactNode; close: () => void }) 
     </dialog>
   )
 }
-export function Library({
+export function Library({help,restore:restoreSamples,cloud,
   backup,
   theme,
   switchTheme,
@@ -476,6 +480,7 @@ export function Library({
             ))}
           </div>
         )}
+        <footer className="guide-actions p-3"><button onClick={help} aria-label="快捷键与上手指南">?</button><button onClick={cloud}>云同步</button></footer>
       </aside>
       <main className={multi && selected.length ? 'lib-batching' : ''}>
         <header>
@@ -728,7 +733,22 @@ export function Library({
             )
           })}
         </div>
-        {!items.length && <div className="lib-empty">这里还没有匹配的笔记</div>}
+        {!items.length && (
+          <div className="lib-empty">
+            {dict && !entries.length && !query.trim() ? (
+              <EmptyDictionary restore={restoreSamples} />
+            ) : trash ? (
+              '回收站为空'
+            ) : query.trim() ? (
+              '没有匹配的笔记'
+            ) : (
+              <>
+                这里还没有笔记 · <button onClick={() => create(path)}>新建笔记</button> /{' '}
+                <button onClick={restoreSamples}>恢复互动示例</button>
+              </>
+            )}
+          </div>
+        )}
         {multi && selected.length > 0 && (
           <div className="lib-batch">
             <strong>已选 {selected.length}</strong>

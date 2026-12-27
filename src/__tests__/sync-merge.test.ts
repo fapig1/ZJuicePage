@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { findOrphanImagePaths } from '../lib/images'
 import {
   applyPushSuccessToLiveNote,
+  claimSeedOwnership,
   evaluateAccountSwitch,
   mergeNotes,
   mergeReloadedNotesWithDirty,
@@ -392,5 +393,53 @@ describe('sync merge, concurrency control, and account isolation', () => {
     const byId = new Map(merged.map((n) => [n.id, n]))
     expect(byId.get('note-1')?.content).toBe('刚刚打的字')
     expect(byId.get('note-2')?.content).toBe('已有内容')
+  })
+
+  it('preserves restored sample notes on same-account reload and drops them on first login or account switch', () => {
+    const restoredSeed = makeLocalNote({
+      id: 'seed-1',
+      ownerId: null,
+      isSeed: true,
+      serverVersion: null,
+      syncStatus: 'pending',
+    })
+
+    const sameReload = evaluateAccountSwitch('user-a', 'user-a', [restoredSeed], [])
+    expect(sameReload.untouchedSeedIdsToDrop).toEqual([])
+
+    const firstLogin = evaluateAccountSwitch(null, 'user-a', [restoredSeed], [])
+    expect(firstLogin.untouchedSeedIdsToDrop).toEqual(['seed-1'])
+
+    const switched = evaluateAccountSwitch('user-a', 'user-b', [restoredSeed], [])
+    expect(switched.untouchedSeedIdsToDrop).toEqual(['seed-1'])
+  })
+
+  it('claims ownership when editing a restored seed note while signed in so it syncs in the same session', () => {
+    const seed = makeLocalNote({
+      id: 'seed-edited',
+      ownerId: null,
+      isSeed: true,
+      serverVersion: null,
+      syncStatus: 'pending',
+    })
+    const edited = claimSeedOwnership(
+      seed,
+      { ...seed, content: '用户已修改', isSeed: false },
+      'user-a',
+    )
+    expect(edited.isSeed).toBe(false)
+    expect(edited.ownerId).toBe('user-a')
+
+    const localEdit = claimSeedOwnership(seed, { ...seed, content: '本地改', isSeed: false }, null)
+    expect(localEdit.ownerId).toBeNull()
+
+    const merged = mergeNotes({
+      localNotes: [edited],
+      remoteRows: [],
+      pendingHardDeleteIds: new Set(),
+      pullComplete: true,
+      userId: 'user-a',
+    })
+    expect(merged.toPushRemote.map((n) => n.id)).toEqual(['seed-edited'])
   })
 })

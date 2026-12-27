@@ -128,6 +128,12 @@ function createMemoryStore() {
         if (handle.failNextOpError) throw handle.failNextOpError
         if (handle.closed) throw makeClosingError()
         return {
+          objectStore: (name: string) => ({
+            getAll: () => handle.getAll(name),
+            get: (key: string) => handle.get(name, key),
+            put: (value: Record<string, unknown>) => handle.put(name, value),
+            add: (value: Record<string, unknown>) => handle.put(name, value),
+          }),
           store: {
             get: async (key: string) => stores[storeName].get(key),
             put: async (value: Record<string, unknown>) => {
@@ -412,6 +418,7 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       root = createRoot(container)
 
       const note = makeNote()
+      const openCloud = vi.fn()
       const errorSummary: SyncStatusSummary = {
         mode: 'cloud',
         state: 'error',
@@ -425,6 +432,7 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       act(() => {
         root?.render(
           createElement(StatusBar, {
+            onOpenCloudSync: openCloud,
             note,
             isOnline: true,
             isSavingLocally: false,
@@ -435,6 +443,10 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
         )
       })
 
+      const cloudBtn = container.querySelector<HTMLButtonElement>('footer button[title="打开云同步设置"]')!
+      expect(cloudBtn.className).toContain('min-h-7')
+      cloudBtn.click()
+      expect(openCloud).toHaveBeenCalledOnce()
       expect(container.textContent).toContain('本地保存失败')
       expect(container.textContent).not.toContain('正在保存…')
       expect(container.textContent).toContain('同步异常')

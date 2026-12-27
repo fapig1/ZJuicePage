@@ -418,6 +418,61 @@ function isFenceClosingLine(line: string, fence: { char: '`' | '~'; length: numb
 }
 
 /**
+ * Finds all valid inline math matches on a single textblock string, skipping escaped
+ * characters, inline backtick code spans, and aborted currency `$` suffixes.
+ */
+export function findInlineMathMatches(text: string): MathMatch[] {
+  const results: MathMatch[] = []
+  const abortedCurrencySuffixes = new Set<string>()
+  let i = 0
+  while (i < text.length) {
+    const ch = text.charCodeAt(i)
+    if (ch === 92 /* \ */) {
+      i += 2
+      continue
+    }
+    if (ch === 96 /* ` */) {
+      const closeEnd = findMatchingBacktickClose(text, i)
+      if (closeEnd !== null) {
+        i = closeEnd
+        continue
+      }
+      while (i < text.length && text.charCodeAt(i) === 96) {
+        i += 1
+      }
+      continue
+    }
+    if (ch === 36 /* $ */) {
+      if (abortedCurrencySuffixes.has(text.slice(i))) {
+        i += 1
+        continue
+      }
+      const scan = scanInlineMathAt(text, i)
+      if (scan.match) {
+        results.push(scan.match)
+        i = scan.match.to
+        continue
+      }
+      if (scan.currencyAt !== undefined) {
+        abortedCurrencySuffixes.add(text.slice(scan.currencyAt))
+      }
+      if (scan.skipTo !== undefined) {
+        i = scan.skipTo
+        continue
+      }
+      if (i + 1 < text.length && text.charCodeAt(i + 1) === 36) {
+        while (i < text.length && text.charCodeAt(i) === 36) {
+          i += 1
+        }
+        continue
+      }
+    }
+    i += 1
+  }
+  return results
+}
+
+/**
  * Finds the next valid standalone block math start index in `src`, skipping fenced code blocks.
  * Used by Marked's `mathBlock.start(src)`.
  */

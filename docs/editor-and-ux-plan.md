@@ -1,5 +1,9 @@
 # FolioTip · 叶笺 写作与笔记体验升级总设计方案（Tiptap 升级、界面减法与侧边栏双视图）
 
+## Phase 4B · 已交付
+
+首次空库提供三篇指南与一篇联动词条。文库和顶栏的「?」打开快捷键与功能卡，可安全补齐或清空未修改的示例，也可直达 Supabase 三步向导。空正文、词典和目录按需显示提示。零打扰启动绝不弹强制新手遮罩或导览，仅在已配置云端且超 7 天休眠不可达（或探针明确返回 `paused / inactive`）时每会话最多弹一次可忽略的唤醒提醒。示例 ID 在 IndexedDB 的 meta 中登记，清空时同时核对初始内容与编辑状态。
+
 基线为 main `4666f63`。当前应用使用 React 19、Vite 6、CodeMirror 6、marked、DOMPurify、KaTeX、idb 和 Supabase JS，尚未引入 Tiptap。下文区分既有数据协议与拟交付行为。路径中的组件均位于 `src/components/`，库位于 `src/lib/`。
 
 **品牌与兼容边界**。新品牌为 **FolioTip · 叶笺**（英文简写 FolioTip，中文名「叶笺」）。原内部代号 InkFlow 仍保留在部分历史标识符中。历史兼容标识符 `inkflow-db`、`inkflow_custom_folders`、`inkflow_recovery_drafts`、`local-img://` 和 `sb-img://` 必须继续读写，避免旧笔记、目录、草稿和图片失联。仓库基线仍为 `fapig1/ZJuicePage`，下文 inkflow.page 是设计参考站点。拟新增的图注注释采用新品牌前缀。

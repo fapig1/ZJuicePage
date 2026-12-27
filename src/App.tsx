@@ -1,3 +1,4 @@
+import { CloudSetupPage } from './components/CloudSetupPage'
 import {BackupModal} from './components/BackupModal'
 import {SnapshotModal} from './components/SnapshotModal'
 import {snapshot as takeSnapshot,restoredNote} from './lib/snapshots'
@@ -29,7 +30,14 @@ import { collectBadges, type BadgeMatch } from './lib/badges'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  isPausedErrorText,
+  isUnreachableSyncFailure,
+  probe,
+  shouldShowPausedHint,
+} from './lib/supabaseHealth'
 import { CloudSyncModal } from './components/CloudSyncModal'
+import { CloudPausedDialog } from './components/CloudPausedDialog'
 import type { EditorBridge, DocumentIndex } from './lib/tiptap/documentIndex'
 import type { ImageDimensions } from './types/note'
 const MarkdownEditor = lazy(() => import('./components/MarkdownEditor').then(m => ({default:m.MarkdownEditor})))
@@ -64,7 +72,7 @@ import {
   resetDbConnection,
   saveCustomFolders,
   saveRecoveryDrafts,
-  seedInitialNotesIfNeeded,
+  manageSamples,sampleIds,seedInitialNotesIfNeeded,
   setMeta,
 } from './lib/db'
 import { hydrateDictionaryGlosses, directoryBook, exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
@@ -93,6 +101,7 @@ import {
 } from './lib/supabase'
 import {
   SyncCoordinator,
+  claimSeedOwnership,
   evaluateAccountSwitch,
   mergeReloadedNotesWithDirty,
   purgeAccountLocalCache,
@@ -213,7 +222,29 @@ export function App() {
   const [vault, setVault] = useState<'backup'|'history'>()
   const [meta, setLibraryMeta] = useState(loadLibrary)
   const [volume,setVolume]=useState<Volume>()
-  const [help,setHelp]=useState(false)
+  const [help, setHelp] = useState(false)
+  const [registered, setRegistered] = useState<string[]>([])
+  useEffect(() => {
+    if (help)
+      void sampleIds()
+        .then(setRegistered)
+        .catch(() => setRegistered([]))
+  }, [help])
+  async function updateSamples(clear = false) {
+    try {
+      await flushAllDirtyNotes()
+      const { changed, kept } = await manageSamples(clear ? 'clear' : 'restore')
+      await reloadNotesFromDb()
+      notifyOtherTabs()
+      setHelp(false)
+      pushToast(
+        (clear ? '已清空 ' + changed + ' 篇未改动示例' : '已补齐 ' + changed + ' 篇示例') +
+          (kept ? '，保留了 ' + kept + ' 篇你编辑过或同名的笔记' : ''),
+      )
+    } catch {
+      pushToast('示例操作未完成，请检查本地保存状态', 'error')
+    }
+  }
   const [,refreshNav]=useState(0)
   const [sideEntry,showEntry]=useState<string>()
   const [tabs, setTabs] = useState<string[]>([])
@@ -273,6 +304,7 @@ export function App() {
   const scrollRatio = useRef(0)
   useEffect(() => { scrollRatio.current = 0 }, [activeNoteId])
 
+  const [setupOpen, setSetupOpen] = useState(false)
   const [syncModalOpen, setSyncModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [activeShareTarget, setActiveShareTarget] = useState<ShareTarget | null>(() =>
@@ -291,6 +323,47 @@ export function App() {
   const [syncState, setSyncState] = useState<SyncConnectionState>('local')
   const [syncError, setSyncError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
+  const [pausedHintOpen, setPausedHintOpen] = useState(false)
+  const pausedHintShownRef = useRef(false)
+  const PAUSED_HINT_SESSION_KEY = 'foliotip:paused-hint-dismissed'
+  const hasShownPausedHint = useCallback(() => {
+    if (pausedHintShownRef.current) return true
+    try {
+      return sessionStorage.getItem(PAUSED_HINT_SESSION_KEY) === '1'
+    } catch {
+      return false
+    }
+  }, [])
+  const maybeShowPausedHint = useCallback(
+    async (explicitPaused: boolean, unreachable: boolean) => {
+      const cfg = getSupabaseConfig()
+      if (!cfg || !navigator.onLine || hasShownPausedHint()) return
+      const last = explicitPaused ? null : await getMeta('lastSyncedAt').catch(() => null)
+      if (
+        shouldShowPausedHint({
+          hasConfig: Boolean(cfg),
+          isOnline: navigator.onLine,
+          alreadyShown: hasShownPausedHint(),
+          explicitPaused,
+          lastSyncedAt: last,
+          unreachable,
+        })
+      ) {
+        pausedHintShownRef.current = true
+        setPausedHintOpen(true)
+      }
+    },
+    [hasShownPausedHint],
+  )
+  const dismissPausedHint = useCallback(() => {
+    pausedHintShownRef.current = true
+    try {
+      sessionStorage.setItem(PAUSED_HINT_SESSION_KEY, '1')
+    } catch {
+      /* ignore storage errors */
+    }
+    setPausedHintOpen(false)
+  }, [])
   const [accountConflict, setAccountConflict] = useState<AccountSwitchConflict | null>(
     null,
   )
@@ -560,6 +633,34 @@ export function App() {
 
       try {
         await flushAllDirtyNotes()
+        const config = getSupabaseConfig()
+        if (!config) {
+          setSyncState('local')
+          return
+        }
+        const signal = new AbortController().signal
+        const session = await probe(2, config, client, signal)
+        const core = session.state === '通过' ? await probe(3, config, client, signal) : session
+        if (client !== getSupabaseClient() || userIdRef.current !== userId) return
+        if (core.state !== '通过') {
+          setSyncState(
+            !navigator.onLine
+              ? 'offline'
+              : core.code === '401' || core.state === '待登录'
+                ? 'expired'
+                : 'error',
+          )
+          setSyncError(
+            (session.state === '通过'
+              ? '同步暂停，请检查 notes 表和 folder 列。'
+              : '同步暂停，请检查登录状态。') + core.hint,
+          )
+          void maybeShowPausedHint(
+            isPausedErrorText(core.hint),
+            isUnreachableSyncFailure({ state: core.state, code: core.code, message: core.hint }),
+          )
+          return
+        }
         const outcome = await coordinatorRef.current.fullSync({
           supabase: client,
           userId,
@@ -603,7 +704,7 @@ export function App() {
         notifyOtherTabs()
         const syncedTime = await getMeta('lastSyncedAt')
         setLastSyncedAt(syncedTime)
-        setSyncState('synced')
+        setSyncState(outcome.blockedImageNoteIds.length?'error':'synced')
 
         if (outcome.conflictCopiesCount > 0) {
           pushToast(
@@ -637,6 +738,12 @@ export function App() {
         }
         setSyncError(displayMsg)
         setSyncState('error')
+        if (!isLocal) {
+          void maybeShowPausedHint(
+            isPausedErrorText(rawMsg),
+            isUnreachableSyncFailure({ message: rawMsg }),
+          )
+        }
         if (!opts?.silent) {
           pushToast(isLocal ? displayMsg : `同步失败：${displayMsg}`, 'error')
         }
@@ -646,6 +753,7 @@ export function App() {
       accountConflict,
       flushAllDirtyNotes,
       isOnline,
+      maybeShowPausedHint,
       notifyOtherTabs,
       pushToast,
       reloadNotesFromDb,
@@ -699,6 +807,30 @@ export function App() {
     [flushAllDirtyNotes, pushToast, reloadNotesFromDb],
   )
 
+  const retryFromPausedHint = useCallback(async () => {
+    dismissPausedHint()
+    if (supabaseClient && userId) {
+      void triggerFullSync()
+      return
+    }
+    if (supabaseClient) {
+      try {
+        const { data, error } = await supabaseClient.auth.getSession()
+        if (!error && data?.session?.user) {
+          await handleAccountSessionDetected(
+            data.session.user.id,
+            data.session.user.email ?? null,
+          )
+          setSyncState(navigator.onLine ? 'syncing' : 'offline')
+          return
+        }
+      } catch {
+        // Fall through to open CloudSyncModal so the user can sign in or probe manually.
+      }
+    }
+    setSyncModalOpen(true)
+  }, [dismissPausedHint, handleAccountSessionDetected, supabaseClient, triggerFullSync, userId])
+
   // Initial cold-start boot
   useEffect(() => {
     let mounted = true
@@ -721,21 +853,36 @@ export function App() {
         const client = getSupabaseClient()
         if (client) {
           try {
-            const { data } = await client.auth.getSession()
-            const session = data.session
-            if (mounted && session?.user) {
+            const { data, error } = await client.auth.getSession()
+            const session = data?.session
+            if (error) {
+              const lastOwner = await getMeta('lastOwnerId')
+              if (!mounted) return
+              setSyncState(lastOwner ? 'expired' : navigator.onLine ? 'local' : 'offline')
+              if (lastOwner && navigator.onLine) {
+                void maybeShowPausedHint(isPausedErrorText(error.message || ''), true)
+              }
+            } else if (mounted && session?.user) {
               await handleAccountSessionDetected(
                 session.user.id,
                 session.user.email ?? null,
               )
-              setSyncState(navigator.onLine ? 'synced' : 'offline')
+              setSyncState(navigator.onLine ? 'syncing' : 'offline')
             } else if (mounted) {
               const lastOwner = await getMeta('lastOwnerId')
               setSyncState(lastOwner ? 'expired' : 'local')
+              if (lastOwner && navigator.onLine) {
+                void maybeShowPausedHint(false, true)
+              }
             }
-          } catch {
+          } catch (err) {
+            const lastOwner = await getMeta('lastOwnerId').catch(() => null)
             if (mounted) {
-              setSyncState(navigator.onLine ? 'local' : 'offline')
+              setSyncState(lastOwner ? 'expired' : navigator.onLine ? 'local' : 'offline')
+              if (lastOwner && navigator.onLine) {
+                const msg = err instanceof Error ? err.message : String(err ?? '')
+                void maybeShowPausedHint(isPausedErrorText(msg), true)
+              }
             }
           }
         }
@@ -893,7 +1040,7 @@ export function App() {
         notesRef.current.find((n) => n.id === noteId)
       if (!baseNote) return
 
-      const snapshot = updater(baseNote)
+      const snapshot = claimSeedOwnership(baseNote, updater(baseNote), userIdRef.current)
       if (snapshot === baseNote) return
 
       dirtyNotesRef.current.set(noteId, snapshot)
@@ -1147,14 +1294,20 @@ export function App() {
     void batch(async () => {
       const before = notesRef.current.filter((n) => rewrite(n.folder) !== n.folder)
       if (accountConflictRef.current) throw new Error()
-      const updated = before.map((n) => ({
-        ...n,
-        folder: rewrite(n.folder),
-        isSeed: false,
-        updatedAt: new Date().toISOString(),
-        localRevision: n.localRevision + 1,
-        syncStatus: 'pending' as const,
-      }))
+      const updated = before.map((n) =>
+        claimSeedOwnership(
+          n,
+          {
+            ...n,
+            folder: rewrite(n.folder),
+            isSeed: false,
+            updatedAt: new Date().toISOString(),
+            localRevision: n.localRevision + 1,
+            syncStatus: 'pending' as const,
+          },
+          userIdRef.current,
+        ),
+      )
       before.forEach(n=>void takeSnapshot(n,'before-batch'))
       await putNotes(updated, before)
       if (userId !== userIdRef.current) return
@@ -1207,14 +1360,20 @@ export function App() {
       if (accountConflictRef.current) throw new Error()
       const ids = new Set(items.map((n) => n.id))
       const before = notesRef.current.filter((n) => ids.has(n.id))
-      const updated = before.map((n) => ({
-        ...n,
-        ...patch(n),
-        isSeed: false,
-        updatedAt: new Date().toISOString(),
-        localRevision: n.localRevision + 1,
-        syncStatus: 'pending' as const,
-      }))
+      const updated = before.map((n) =>
+        claimSeedOwnership(
+          n,
+          {
+            ...n,
+            ...patch(n),
+            isSeed: false,
+            updatedAt: new Date().toISOString(),
+            localRevision: n.localRevision + 1,
+            syncStatus: 'pending' as const,
+          },
+          userIdRef.current,
+        ),
+      )
       before.forEach(n=>void takeSnapshot(n,'before-batch'))
       await putNotes(updated, before)
       if (userId !== userIdRef.current) return
@@ -1431,14 +1590,21 @@ export function App() {
       const original = currentSource(part.id)
       const { content, entry } = extractEntry(original, part, title, keep)
       const now = new Date().toISOString()
-      const source: Note | undefined = content === original.content ? undefined : {
-        ...original,
-        content,
-        isSeed: false,
-        updatedAt: now,
-        localRevision: original.localRevision + 1,
-        syncStatus: 'pending',
-      }
+      const source: Note | undefined =
+        content === original.content
+          ? undefined
+          : claimSeedOwnership(
+              original,
+              {
+                ...original,
+                content,
+                isSeed: false,
+                updatedAt: now,
+                localRevision: original.localRevision + 1,
+                syncStatus: 'pending',
+              },
+              userIdRef.current,
+            )
       const created: Note = {
         id: generateId(),
         title,
@@ -2011,6 +2177,7 @@ export function App() {
   useEffect(() => {
     if (activeShareTarget) return
     function keys(e: KeyboardEvent) {
+      if (setupOpen) return
       if (e.isComposing) return
       const input = (e.target as HTMLElement)?.closest?.('input,textarea,[contenteditable=true]')
       if (
@@ -2079,6 +2246,7 @@ export function App() {
   useEffect(() => {
     if (activeShareTarget) return
     function shortcut(event: KeyboardEvent) {
+      if (setupOpen) return
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
           event.key.toLowerCase() !== 'k' || event.isComposing) return
       event.preventDefault()
@@ -2089,11 +2257,12 @@ export function App() {
     }
     window.addEventListener('keydown', shortcut, true)
     return () => window.removeEventListener('keydown', shortcut, true)
-  }, [activeShareTarget, palette])
+  }, [activeShareTarget, palette, setupOpen])
 
   // Global keyboard shortcuts
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
+      if (setupOpen) return
       if (activeShareTarget) return
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
@@ -2138,7 +2307,7 @@ export function App() {
 
     window.addEventListener('keydown', handleGlobalKey)
     return () => window.removeEventListener('keydown', handleGlobalKey)
-  }, [activeShareTarget, flushAllDirtyNotes, isOnline, pushToast, supabaseClient, triggerFullSync, userId])
+  }, [setupOpen, activeShareTarget, flushAllDirtyNotes, isOnline, pushToast, supabaseClient, triggerFullSync, userId])
 
   const handleConfigChanged = useCallback(async () => {
     await resetSupabaseClient()
@@ -2269,7 +2438,7 @@ export function App() {
   }, [notes, filter, selectedFolder, selectedTag, searchQuery, tree,meta])
 
   const pendingCount = useMemo(
-    () => notes.filter((n) => n.syncStatus === 'pending').length,
+    () => notes.filter((n) => !n.isSeed && n.syncStatus === 'pending').length,
     [notes],
   )
 
@@ -2345,6 +2514,28 @@ export function App() {
     )
   }
 
+  const openSetup = () => {
+    if (bridge.current && !bridge.current.flush()) return
+    setSyncModalOpen(false)
+    setSetupOpen(true)
+  }
+  const openCloud = () => getSupabaseConfig() ? setSyncModalOpen(true) : openSetup()
+  const cloudProps = {
+    syncSummary, accountConflict,
+    onClose: () => { setSyncModalOpen(false); setSetupOpen(false) },
+    onConfigChanged: handleConfigChanged,
+    onAuthSuccess: handleAuthSuccess,
+    onSyncNow: () => triggerFullSync(),
+    onSignOut: handleSignOut,
+    onResolveAccountConflict: handleResolveAccountConflict,
+    onPausedDetected: () => void maybeShowPausedHint(true, true),
+  }
+  if (setupOpen) {
+    return <CloudSetupPage {...cloudProps} />
+  }
+  const cloudModal = <CloudSyncModal {...cloudProps} isOpen={syncModalOpen}
+    onSetup={openSetup} />
+
   if (activeShareTarget) {
     return (
       <>
@@ -2356,20 +2547,17 @@ export function App() {
           userEmail={userEmail}
           isOnline={isOnline}
           onBackToNotes={handleExitShareView}
-          onOpenCloudSync={() => setSyncModalOpen(true)}
+          onOpenCloudSync={openCloud}
           onForkNote={handleForkSharedNote}
         />
 
-        <CloudSyncModal
-          isOpen={syncModalOpen}
-          syncSummary={syncSummary}
-          accountConflict={accountConflict}
-          onClose={() => setSyncModalOpen(false)}
-          onConfigChanged={handleConfigChanged}
-          onAuthSuccess={handleAuthSuccess}
-          onSyncNow={() => triggerFullSync()}
-          onSignOut={handleSignOut}
-          onResolveAccountConflict={handleResolveAccountConflict}
+        {cloudModal}
+
+        <CloudPausedDialog
+          isOpen={pausedHintOpen}
+          projectUrl={getSupabaseConfig()?.url || ''}
+          onRetrySync={() => void retryFromPausedHint()}
+          onDismiss={dismissPausedHint}
         />
 
         <ToastList toasts={toasts} onDismiss={dismissToast} />
@@ -2436,14 +2624,14 @@ export function App() {
           save={saveSplit}
         />
       )}
-      {help&&<ShortcutHelpModal close={()=>setHelp(false)}/>}
+      {help&&<ShortcutHelpModal cloud={openCloud} samples={updateSamples} hasSamples={notes.some(n=>!n.isDeleted&&registered.includes(n.id))} close={()=>setHelp(false)}/>}
       {volume&&chapters.length?<Suspense fallback={<div>打开合卷…</div>}><GluedReader key={volume.folder} notes={chapters} start={volume} history={historyButtons}
         save={d=>{if(nav.current?.kind==='glued')Object.assign(nav.current,d)}} client={supabaseClient} online={isOnline}
         home={()=>showLibrary(volume.folder)} edit={noteId=>openDestination({kind:'note',noteId})}
         exit={()=>activeNoteId?openDestination({kind:'note',noteId:activeNoteId}):showLibrary()}/>
         {entry&&<aside className="glued-entry"><button onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
         <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
-        <Library eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+        <Library cloud={openCloud} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
           forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}
@@ -2493,7 +2681,7 @@ export function App() {
             onEmptyTrash={handleEmptyTrash}
             onChangeTheme={setTheme}
             onChangeTypography={setTypography}
-            onOpenSyncModal={() => setSyncModalOpen(true)}
+            onOpenSyncModal={openCloud}
           />
           {sidebarOpen && (
             <ResizeHandle
@@ -2523,8 +2711,6 @@ export function App() {
           outlineOpen={outlineOpen}
           focusMode={focusMode}
           viewMode={viewMode}
-          isCloudSignedIn={Boolean(userId)}
-          isSyncing={syncState === 'syncing'}
           onCreateNote={() => void handleCreateNote()}
           onToggleSidebar={() => {
             if (focusMode) {
@@ -2558,7 +2744,6 @@ export function App() {
           onMoveToTrash={handleMoveToTrash}
           onRestoreFromTrash={handleRestoreFromTrash}
           onPermanentDelete={handlePermanentDeleteCurrent}
-          onSyncNow={() => void triggerFullSync()}
           onOpenShare={handleOpenShare}
           onExport={(fmt) => void handleExport(fmt)}
         />
@@ -2711,6 +2896,7 @@ export function App() {
         </div>
 
         <StatusBar
+          onOpenCloudSync={openCloud}
           note={activeNote}
           isOnline={isOnline}
           documentStats={currentIndex?.stats}
@@ -2721,16 +2907,13 @@ export function App() {
         />
       </main></>}
 
-      <CloudSyncModal
-        isOpen={syncModalOpen}
-        syncSummary={syncSummary}
-        accountConflict={accountConflict}
-        onClose={() => setSyncModalOpen(false)}
-        onConfigChanged={handleConfigChanged}
-        onAuthSuccess={handleAuthSuccess}
-        onSyncNow={() => triggerFullSync()}
-        onSignOut={handleSignOut}
-        onResolveAccountConflict={handleResolveAccountConflict}
+      {cloudModal}
+
+      <CloudPausedDialog
+        isOpen={pausedHintOpen}
+        projectUrl={getSupabaseConfig()?.url || ''}
+        onRetrySync={() => void retryFromPausedHint()}
+        onDismiss={dismissPausedHint}
       />
 
       <ShareModal
@@ -2741,7 +2924,7 @@ export function App() {
         isOnline={isOnline}
         isCloudConfigured={Boolean(getSupabaseConfig())}
         onClose={() => setShareModalOpen(false)}
-        onOpenCloudSync={() => setSyncModalOpen(true)}
+        onOpenCloudSync={openCloud}
       />
 
       {(library === undefined || scratchpadOpen) && <ScratchpadWidget

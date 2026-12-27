@@ -15,6 +15,7 @@ import {
   InputRule,
   Mark,
   Node,
+  PasteRule,
   markInputRule,
   type Editor,
   type NodeViewRenderer,
@@ -25,7 +26,12 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import Link from '@tiptap/extension-link'
 import { Plugin } from '@tiptap/pm/state'
 import { HIGHLIGHT_PALETTE, isHighlightColor, type Badge, type HighlightColor } from '../highlight'
-import { renderKatexHtml, scanInlineMathAt } from '../math'
+import {
+  findInlineMathMatches,
+  matchBlockMathAt,
+  renderKatexHtml,
+  scanInlineMathAt,
+} from '../math'
 import { CodeDecorations } from './codeDecorations'
 
 export const safeLink = (url: string) =>
@@ -398,6 +404,71 @@ const Protocol = Extension.create({
             .toggleTaskList()
             .updateAttributes('taskItem', { checked: match[1] !== ' ' })
             .run()
+        },
+      }),
+    ]
+  },
+  addPasteRules() {
+    return [
+      new PasteRule({
+        find: (text) => {
+          const m = matchBlockMathAt(text, 0, { allowBlockquote: false })
+          if (!m || m.to !== text.length) return null
+          return [{ index: m.from, text: text.slice(m.from, m.to), data: { tex: m.tex } }]
+        },
+        handler({ state, range, match }) {
+          const $from = state.doc.resolve(range.from)
+          if (
+            $from.parent.type.name !== 'paragraph' ||
+            $from.parentOffset !== 0 ||
+            range.to !== $from.end() ||
+            $from.parent.type.spec.code ||
+            state.doc.rangeHasMark(range.from, range.to, state.schema.marks.code)
+          )
+            return
+          const parent = $from.depth > 1 ? $from.node($from.depth - 1).type.name : 'doc'
+          if (!['doc', 'blockquote', 'listItem', 'taskItem'].includes(parent)) return
+          const tex = String(match.data?.tex ?? '')
+          if (!tex.trim()) return
+          state.tr.replaceWith(
+            $from.before(),
+            $from.after(),
+            state.schema.nodes.blockMath.create({ tex }),
+          )
+        },
+      }),
+      new PasteRule({
+        find: (text) => {
+          if (!text.includes('$')) return null
+          const fullBlock = matchBlockMathAt(text, 0, { allowBlockquote: false })
+          if (fullBlock && fullBlock.to === text.length) return null
+          const matches = findInlineMathMatches(text).filter((m) => !m.displayMode)
+          if (!matches.length) return null
+          return matches.map((m) => ({
+            index: m.from,
+            text: text.slice(m.from, m.to),
+            data: { tex: m.tex },
+          }))
+        },
+        handler({ state, range, match }) {
+          const $from = state.doc.resolve(range.from)
+          if (
+            $from.parent.type.spec.code ||
+            state.doc.rangeHasMark(range.from, range.to, state.schema.marks.code)
+          )
+            return
+          const tex = String(match.data?.tex ?? '')
+          if (!tex.trim() || tex.includes('\ufffc')) return
+          const inTable =
+            $from.depth > 1 &&
+            ['tableCell', 'tableHeader'].includes($from.node($from.depth - 1).type.name)
+          if (inTable && tex.includes('|')) return
+          const marks = state.doc.nodeAt(range.from)?.marks?.filter((m) => m.type.name !== 'code')
+          state.tr.replaceWith(
+            range.from,
+            range.to,
+            state.schema.nodes.inlineMath.create({ tex }, undefined, marks),
+          )
         },
       }),
     ]
