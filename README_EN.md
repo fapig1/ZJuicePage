@@ -34,7 +34,7 @@ Notes live in your browser’s IndexedDB. Once the app is cached, you can write 
 
 **Optional sync** · In Cloud Sync, follow the five-step guide with screenshots to connect your own free Supabase project, or paste a one-line configuration invite from a trusted friend. Verify the project domain and sign up with a unique password. Connect each device to the same project and sign in with the same account. Project administrators can manage cloud data. Free projects may pause after about seven days of inactivity. An administrator can select Restore in the dashboard to resume service. Sync conflicts keep a separate copy.
 
-**Sharing and export** · For short notes, a cloud-free link carries the snapshot, replaces internal images with placeholders and cannot be revoked remotely. Cloud links can be revoked. Both formats keep answers interactive and let readers Fork an independent copy in one click. **Anyone with the link can reveal answers.** Static Markdown, HTML and print-to-PDF exports use answer placeholders.
+**Sharing and export** · For short notes, a cloud-free link carries the snapshot, replaces internal images with placeholders and cannot be revoked remotely. Cloud links support one-click sharing of individual notes or entire folders, whole-volume Forks and revocation. Both formats keep answers interactive and let readers Fork an independent copy in one click. **Anyone with the link can reveal answers.** Static Markdown, HTML and print-to-PDF exports use answer placeholders.
 
 **Non-goals** include multidimensional databases, a plugin marketplace and scheduled quizzes. No mandatory first-launch dialog.
 

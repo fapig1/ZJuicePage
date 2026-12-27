@@ -81,6 +81,8 @@ interface Props {
   newFolder: (p: string) => void
   rename: (p: string, dest: string) => void
   edit: (items: Note[], patch: (n: Note) => Partial<Note>, done?: () => void) => void
+  shareVolume?:(folder:string)=>void
+  canShare?:(folder:string)=>boolean
   readVolume?:(folder:string)=>void
   eligible?:(folder:string)=>boolean
   exportBook: (p: string, items?: Note[]) => void
@@ -124,7 +126,7 @@ export function Library({help,restore:restoreSamples,cloud,
   newFolder,
   rename,
   edit,
-  readVolume,eligible,exportBook,
+  shareVolume,canShare,readVolume,eligible,exportBook,
 }: Props) {
   const split = useContext(SplitActions)
   const [section, setSection] = useState(
@@ -497,6 +499,7 @@ export function Library({help,restore:restoreSamples,cloud,
             <h1>{sections[section]}</h1>
           )}
           <div className="lib-space" />
+          {book&&canShare?.(book)&&<button onClick={()=>shareVolume?.(book)}>分享合卷</button>}
           {book&&eligible?.(book)&&<button onClick={()=>readVolume?.(book)}><BookOpen size={15}/>合卷连读</button>}
           {current && !current.isDeleted && (
             <button onClick={() => open(current.id)}>

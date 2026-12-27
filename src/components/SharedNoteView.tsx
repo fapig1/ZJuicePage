@@ -1,3 +1,8 @@
+import {createClient} from '@supabase/supabase-js'
+import {decodeCloudInvite} from '../lib/supabaseEnv'
+import {getSupabaseConfig} from '../lib/supabase'
+import {parseCollection} from '../lib/collection'
+import {SharedCollection} from './SharedCollection'
 import {ScrollTools} from './ScrollTools'
 import { BadgeLayer, usePreviewBadges } from './BadgeLayer'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -23,6 +28,8 @@ import {
 import type { SharedNoteSnapshot } from '../types/note'
 
 interface SharedNoteViewProps {
+  meta?: import('../lib/libraryMeta').LibraryMeta
+  onCollection?: (notes:import('../types/note').Note[],color?:import('../lib/libraryMeta').FolderColorId)=>void
   target: ShareTarget
   supabase: SupabaseClient | null
   isCloudConfigured: boolean
@@ -36,7 +43,8 @@ interface SharedNoteViewProps {
 
 export function SharedNoteView({
   target,
-  supabase,
+  meta,onCollection,
+  supabase:localClient,
   isCloudConfigured,
   userId,
   userEmail,
@@ -45,6 +53,25 @@ export function SharedNoteView({
   onOpenCloudSync,
   onForkNote,
 }: SharedNoteViewProps) {
+  // A link may point at a different project. Never send the reader's auth session to it.
+  const invite = useMemo(
+    () => (target.mode === 'cloud' ? decodeCloudInvite(location.hash.slice(1)) : null),
+    [target],
+  )
+  const supabase = useMemo(
+    () =>
+      invite && !invite.error
+        ? createClient(invite.url, invite.anonKey, {
+            auth: {
+              persistSession: false,
+              autoRefreshToken: false,
+              detectSessionInUrl: false,
+              storageKey: 'foliotip-public-reader',
+            },
+          })
+        : localClient,
+    [invite, localClient],
+  )
   const [loading, setLoading] = useState(true)
   const scrollRoot=useRef<HTMLDivElement>(null)
   const [snapshot, setSnapshot] = useState<SharedNoteSnapshot | null>(null)
@@ -124,10 +151,24 @@ export function SharedNoteView({
   }, [target, supabase, isOnline])
 
   const articleRef = useRef<HTMLElement>(null)
-  const content = snapshot?.content ?? ''
+  const book=useMemo(()=>snapshot?.mode==='cloud'?parseCollection(snapshot.content):null,[snapshot])
+  const content = book?'':snapshot?.content ?? ''
   const renderedHtml = useMemo(() => renderMarkdown(content, { interactiveCheckboxes: false, omitBadgeBodies: true }), [content])
   const { matches, articleHtml } = usePreviewBadges(articleRef, content, renderedHtml)
 
+  if (book && snapshot && supabase && meta && onCollection)
+    return (
+      <SharedCollection
+        book={book}
+        snapshot={snapshot}
+        client={supabase}
+        owner={userId}
+        meta={meta}
+        back={onBackToNotes}
+        done={onCollection}
+        origin={invite?.url || getSupabaseConfig()?.url || ''}
+      />
+    )
   const handleForkClick = async () => {
     if (!snapshot || forking) return
     setForking(true)

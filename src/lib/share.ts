@@ -1,6 +1,6 @@
 import { privateImagePattern, imageAtUrl } from './imageMarkdown'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Note, OwnedShareRecord, SharedNoteSnapshot } from '../types/note'
+import type { LocalImageRecord, Note, OwnedShareRecord, SharedNoteSnapshot } from '../types/note'
 import { saveLocalImage } from './db'
 import {
   ALLOWED_IMAGE_MIMES,
@@ -256,6 +256,7 @@ export function stripShareParamsFromUrl(href: string): string {
   const url = new URL(href)
   url.searchParams.delete(SHARE_QUERY_PARAM)
   url.searchParams.delete(SHARE_DATA_QUERY_PARAM)
+  if(url.hash.startsWith('#foliotip-cloud:v1:')) url.hash=''
   return url.toString()
 }
 
@@ -476,12 +477,21 @@ export async function publishOrUpdateCloudShare(params: {
   note: Note
   authorLabel: string
   isOnline: boolean
+  collection?: {
+    bodies: string[]
+    encode: (contents: string[]) => string
+    progress: (message: string) => void
+  }
   existingShare?: OwnedShareRecord | null
 }): Promise<{ record: OwnedShareRecord; skippedImages: number }> {
   const { supabase, userId, note, authorLabel, isOnline, existingShare } = params
   const shareToken = existingShare?.shareToken || generateShareToken(24)
 
-  const { localIds, sbPaths } = extractMarkdownImageRefs(note.content)
+  const { collection } = params
+  let bodies = collection?.bodies ?? [note.content]
+  const images = bodies.map(extractMarkdownImageRefs)
+  const localIds = [...new Set(images.flatMap((i) => i.localIds))]
+  const sbPaths = [...new Set(images.flatMap((i) => i.sbPaths))]
   const refs: Array<{ kind: 'local' | 'sb'; value: string; refUrl: string }> = [
     ...localIds.map((id) => ({
       kind: 'local' as const,
@@ -515,74 +525,79 @@ export async function publishOrUpdateCloudShare(params: {
     )
   }
 
-  for (let idx = 0; idx < refs.length; idx += 1) {
-    const ref = refs[idx]
-    const resolved = await resolveNoteImageBlob(
-      { kind: ref.kind, value: ref.value },
-      supabase,
-      isOnline,
-    )
-
-    if (!resolved) {
-      skippedImages += 1
-      snapshotContent = replaceOutsideFences(
-        snapshotContent,
-        ref.refUrl,
-        CLOUD_SHARE_MISSING_IMG_PLACEHOLDER,
-        true,
+  try {
+    for (let idx = 0; idx < refs.length; idx += 1) {
+      collection?.progress('正在公开图片 ' + (idx + 1) + ' / ' + refs.length)
+      const ref = refs[idx]
+      const resolved = await resolveNoteImageBlob(
+        { kind: ref.kind, value: ref.value },
+        supabase,
+        isOnline,
       )
-      continue
-    }
 
-    const safeId =
-      ref.value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(-64) || `img${idx}`
-    const path = `${userId}/${shareToken}/${idx}-${safeId}.${resolved.ext}`
-
-    const { error: uploadError } = await supabase.storage
-      .from(SHARED_IMAGES_BUCKET)
-      .upload(path, resolved.blob, {
-        upsert: true,
-        contentType: resolved.mimeType,
-      })
-
-    if (uploadError) {
-      if (isShareSchemaMissingError(uploadError)) {
-        if (newlyUploadedPaths.length > 0) {
-          try {
-            await supabase.storage
-              .from(SHARED_IMAGES_BUCKET)
-              .remove(newlyUploadedPaths)
-          } catch {
-            // Ignore cleanup errors
-          }
-        }
-        throw toShareError(uploadError)
+      if (!resolved) {
+        if (collection) throw Error('图片读取失败，请检查同步状态后重试')
+        skippedImages += 1
+        snapshotContent = replaceOutsideFences(
+          snapshotContent,
+          ref.refUrl,
+          CLOUD_SHARE_MISSING_IMG_PLACEHOLDER,
+          true,
+        )
+        continue
       }
-      skippedImages += 1
-      snapshotContent = replaceOutsideFences(
-        snapshotContent,
-        ref.refUrl,
-        CLOUD_SHARE_MISSING_IMG_PLACEHOLDER,
-        true,
-      )
-      continue
+
+      const safeId = collection
+        ? generateShareToken()
+        : ref.value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(-64) || `img${idx}`
+      const path = `${userId}/${shareToken}/${idx}-${safeId}.${resolved.ext}`
+
+      const { error: uploadError } = await supabase.storage
+        .from(SHARED_IMAGES_BUCKET)
+        .upload(path, resolved.blob, {
+          upsert: true,
+          contentType: resolved.mimeType,
+        })
+
+      if (uploadError) {
+        if (collection || isShareSchemaMissingError(uploadError)) throw toShareError(uploadError)
+        skippedImages += 1
+        snapshotContent = replaceOutsideFences(
+          snapshotContent,
+          ref.refUrl,
+          CLOUD_SHARE_MISSING_IMG_PLACEHOLDER,
+          true,
+        )
+        continue
+      }
+
+      uploadedPaths.push(path)
+      if (!previousPathSet.has(path)) {
+        newlyUploadedPaths.push(path)
+      }
+
+      const publicUrl = supabase.storage.from(SHARED_IMAGES_BUCKET).getPublicUrl(path)
+        .data.publicUrl
+
+      if (collection)
+        bodies = bodies.map((body) =>
+          body.includes(ref.refUrl)
+            ? replaceOutsideFences(body, ref.refUrl, publicUrl, false)
+            : body,
+        )
+      else snapshotContent = replaceOutsideFences(snapshotContent, ref.refUrl, publicUrl, false)
     }
-
-    uploadedPaths.push(path)
-    if (!previousPathSet.has(path)) {
-      newlyUploadedPaths.push(path)
+    if (collection) {
+      collection.progress('正在保存合卷…')
+      snapshotContent = collection.encode(bodies)
     }
-
-    const publicUrl = supabase.storage
-      .from(SHARED_IMAGES_BUCKET)
-      .getPublicUrl(path).data.publicUrl
-
-    snapshotContent = replaceOutsideFences(
-      snapshotContent,
-      ref.refUrl,
-      publicUrl,
-      false,
-    )
+  } catch (error) {
+    if (newlyUploadedPaths.length)
+      await supabase.storage
+        .from(SHARED_IMAGES_BUCKET)
+        .remove(newlyUploadedPaths)
+        .catch(() => {})
+    throw error
   }
 
   const rowPayload = {
@@ -616,9 +631,7 @@ export async function publishOrUpdateCloudShare(params: {
   if (result.error || !result.data) {
     if (newlyUploadedPaths.length > 0) {
       try {
-        await supabase.storage
-          .from(SHARED_IMAGES_BUCKET)
-          .remove(newlyUploadedPaths)
+        await supabase.storage.from(SHARED_IMAGES_BUCKET).remove(newlyUploadedPaths)
       } catch {
         // Ignore rollback cleanup errors
       }
@@ -628,9 +641,7 @@ export async function publishOrUpdateCloudShare(params: {
 
   if (existingShare) {
     const nextPathSet = new Set(uploadedPaths)
-    const stalePaths = existingShare.sharedImagePaths.filter(
-      (p) => !nextPathSet.has(p),
-    )
+    const stalePaths = existingShare.sharedImagePaths.filter((p) => !nextPathSet.has(p))
     if (stalePaths.length > 0) {
       try {
         await supabase.storage.from(SHARED_IMAGES_BUCKET).remove(stalePaths)
@@ -764,6 +775,7 @@ export async function forkSharedNoteToLocalNote(params: {
   snapshot: SharedNoteSnapshot
   ownerId: string | null
   isOnline: boolean
+  stageImage?: (image:LocalImageRecord)=>Promise<void>
   allowedOrigin?: string
 }): Promise<{ note: Note; clonedImages: number; failedImages: number }> {
   const { snapshot, ownerId, isOnline, allowedOrigin } = params
@@ -852,7 +864,7 @@ export async function forkSharedNoteToLocalNote(params: {
       }
 
       const newLocalId = generateId()
-      await saveLocalImage({
+      await (params.stageImage ?? saveLocalImage)({
         id: newLocalId,
         blob,
         mimeType,

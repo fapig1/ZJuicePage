@@ -10,13 +10,15 @@ import { OutlinePanel } from './OutlinePanel'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 
+type Chapter=Pick<Note,'id'|'title'|'content'>
 interface Props {
-  notes: Note[]
+  notes: Chapter[]
   start: Volume
   history?: ReactNode
   exit: () => void
   home: () => void
-  edit: (id: string) => void
+  actions?: ReactNode
+  edit?: (id: string) => void
   save: (position: Volume) => void
   client: SupabaseClient | null
   online: boolean
@@ -25,19 +27,20 @@ function Article({
   note,
   matches,
   images,
+  shared,
   client,
   online,
-}: { note: Note; matches: BadgeMatch[]; images: ReturnType<typeof volumeImages> } & Pick<
+}: { shared:boolean; note: Chapter; matches: BadgeMatch[]; images: ReturnType<typeof volumeImages> } & Pick<
   Props,
   'client' | 'online'
 >) {
   const ref = useRef<HTMLElement>(null)
   const html = useMemo(
-    () => renderMarkdown(note.content, { deferPrivateImages: true, omitBadgeBodies: true }),
-    [note.content],
+    () => renderMarkdown(note.content, { interactiveCheckboxes:false, deferPrivateImages: !shared, omitBadgeBodies: true }),
+    [note.content, shared],
   )
   const { articleHtml } = usePreviewBadges(ref, note.content, html, undefined, matches)
-  useLayoutEffect(() => images(ref.current!, client, online), [images, client, online, articleHtml])
+  useLayoutEffect(() => shared ? undefined : images(ref.current!, client, online), [shared, images, client, online, articleHtml])
   return <article className="markdown-prose" ref={ref} dangerouslySetInnerHTML={articleHtml} />
 }
 export function GluedReader({
@@ -46,6 +49,7 @@ export function GluedReader({
   history,
   exit,
   home,
+  actions,
   edit,
   save,
   client,
@@ -66,7 +70,7 @@ export function GluedReader({
     ),
   )
   const active = Math.min(index, notes.length - 1)
-  const [outline, toggle] = useState(false)
+  const [outline, toggle] = useState(!edit && innerWidth >= 1000)
   const root = useRef<HTMLDivElement>(null),
     bar = useRef<HTMLDivElement>(null)
   const [target, aim] = useState<{ i: number; heading?: number; offset?: number; badge?: number }>({
@@ -252,7 +256,7 @@ export function GluedReader({
           toggle(!outline)
           break
         case 'e':
-          edit(notes[active].id)
+          edit?.(notes[active].id)
           break
         case 'escape':
           if (!outline) exit()
@@ -266,16 +270,17 @@ export function GluedReader({
     return () => window.removeEventListener('keydown', keys, true)
   })
   return (
-    <main className="glued">
+    <main className="glued" style={edit ? undefined : {minHeight:0}}>
       <header>
         <button onClick={home}>返回文库</button>
         {history}
         <span>
           {start.folder || '未分组'} · {notes[active].title}（第 {active + 1} / {notes.length} 章）
         </span>
-        <button onClick={() => edit(notes[active].id)}>编辑本章</button>
+        {actions}
+        {edit && <button onClick={() => edit(notes[active].id)}>编辑本章</button>}
         <button onClick={() => toggle(!outline)}>目录大纲</button>
-        <button onClick={exit}>退出合卷</button>
+        {edit && <button onClick={exit}>退出合卷</button>}
         <div ref={bar} />
       </header>
       <div className="flex min-h-0 flex-1 relative">
@@ -303,6 +308,7 @@ export function GluedReader({
                     note={n}
                     matches={matches}
                     images={images}
+                    shared={!edit}
                     client={client}
                     online={online}
                   />
