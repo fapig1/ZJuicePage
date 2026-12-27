@@ -1,104 +1,74 @@
+中文 | [English](./README_EN.md)
+
 # FolioTip · 叶笺
 
-一款离线优先的 Markdown 写作与精读笔记应用。打开浏览器就能写，选中词句即可附上解释，也可以把整理好的笔记分享给读者，让他们独立收藏和改写。
+[![MIT](https://img.shields.io/badge/license-MIT-53795f)](./LICENSE) ![Local-first](https://img.shields.io/badge/local--first-IndexedDB-b5533c) ![PWA](https://img.shields.io/badge/PWA-offline-476b85)
 
-**FolioTip · 叶笺** 是项目正式名称，原内部开发代号为 InkFlow。应用与 PWA 已采用新名称，原有存储标识保持不变，无需迁移笔记。
+本地优先的 Markdown 写作与精读 PWA。边写边排版，遇到术语随手查词，复习时点开答案。跨设备同步可选用自己的 Supabase。
 
-[本地运行](#本地运行) · [云同步配置](#云同步配置) · [部署](#部署) · [演进路线图与设计文档](#演进路线图与设计文档)
+**[在线试玩 ↗](https://fapig1.github.io/ZJuicePage/)** · 无需注册，打开即写
 
-## 写作与精读
+![纸白工作台，左侧讲义显示实时词解和答案球，右侧对照学科词条](./docs/screenshots/hero-paper-workbench.png)
 
-### 从随手记录到长文
+## 从一篇讲义到一门课
 
-- 在实时、源码、分屏和阅读视图间切换。分屏时预览区跟随编辑区滚动，按 `Ctrl/Cmd + Shift + F` 进入专注模式。
-- 可选纸白（Light）、纯白（Clean）、北极蓝（Nord）和墨炭（Dark）四套主题。支持衬线与无衬线字体、字号、行距和正文宽度调整。
-- 在大纲中跳转到标题，折叠或展开 H1、H2 下的子标题。用分组、置顶、`#标签` 和回收站整理笔记。按 `Ctrl/Cmd + .` 打开灵感便签，随时转为独立笔记。
-- 支持 GitHub 风格 Markdown（GFM）的表格、删除线、引用、列表和任务清单。在预览中勾选任务会同步更新原文。针对中文无空格排版优化了紧邻标点的强调解析。
-- 用 `$...$` 和 `$$...$$` 输入行内及块级 LaTeX 公式，由 KaTeX 渲染。围栏代码块标注 `c` 或 `python` 即可启用语法高亮。
+- **写作与精读**　Tiptap 实时编辑和纯净阅读共用一份 Markdown。输入 `/` 用中文或拼音查命令，插入 GFM 提示块、KaTeX 公式和表格。悬浮工具栏可调整表格，智能粘贴会清理 Office 隐藏样式。
+- **在纸上做批注**　选词加下划线，悬停看词解，移动端轻触看抽屉。把留言和参考答案放进行尾小球，答案默认折叠，想好再揭开。
+- **一词一篇**　词条自动归入 `词典/<学科>`。本句备注留空，引用它的讲义就会跟随词典更新。把笔记、标签页或段落六点抓手拖到右边缘，开双栏对照。
+- **整门课连读**　在文库整理彩色目录和卡片，打开笔记进入沉浸画布。目录合卷用三章滑动窗口只读浏览，按大纲跳转。用 `[[双链]]` 和反链串起相关笔记。
 
-### 像在纸上做批注
-
-选中文字，按 `Ctrl/Cmd + Shift + H` 使用 Mildliner 荧光笔，或按 `Ctrl/Cmd + Shift + M` 插入标记。六种颜色可以按自己的习惯使用，三角、星形、心形、圆点、菱形和问号也没有固定含义。
-
-| 用途 | 阅读时的表现 |
+| 操作 | 快捷键 |
 | --- | --- |
-| 词解 | 附着在选词上，以下划线提示，无额外图标。可以与彩色高亮叠加。 |
-| 留言 | 在光标位置留下批注，用行末靠右的图形悬浮球打开。 |
-| 答案 | 默认折叠，点开行末图形才显示，适合把推导过程留在题目旁边。 |
+| 移动块 / 克隆块 | Alt + ↑ 或 ↓ / Ctrl 或 Cmd + Shift + D |
+| 浏览历史 / 全局检索 | Alt + ← 或 → / Ctrl 或 Cmd + K |
 
-展开的批注卡片支持 Markdown 与 KaTeX，解释里也能写列表、代码和公式。
+![文库的多级目录与笔记卡片](./docs/screenshots/library-and-dictionary.png)
 
-## 离线、同步与导出
+![墨炭合卷阅读与章节大纲](./docs/screenshots/glued-reading-dark.png)
 
-**无需账号即可使用本地模式。** 笔记和本地图片保存在当前浏览器的 IndexedDB。编辑时防抖保存，切换笔记时立即保存，离开页面前另存应急草稿。遇到可恢复的数据库断连会重建连接并重试。生产版 PWA 在首次联网加载并完成静态资源缓存后可离线启动。
+## 笔记放在哪里？
 
-连接自己的 Supabase 项目后，可在不同设备登录同一笔记账号。同步使用服务端 `version` 做 CAS 乐观并发检查，并用 `localRevision` 保护同步期间的新输入。两端修改发生内容冲突时自动保留冲突副本，方便核对。支持 Realtime 更新、离线移入回收站和彻底删除后的跨端对账。
+<img align="right" width="180" alt="移动端纯净阅读与词解抽屉" src="./docs/screenshots/mobile-reading.png" />
 
-可粘贴截图、拖入图片或从工具栏插图。图片先在本地压缩保存，联网同步到私有桶 `note-images`。本机还会缓存已下载的私图。缓存有容量限制，换设备后请先联网打开需要离线阅读的笔记。
+笔记先保存在当前浏览器的 IndexedDB。首次加载并缓存后可离线写作。时光机自动留存快照，也能导入 Typora、Obsidian 文件夹。清理站点数据、换浏览器或域名前，请导出整库 ZIP，妥善保存并用整库还原恢复。**备份不加密。**
 
-从导出菜单选择 Markdown（`.md`）、HTML（`.html`）或通过浏览器打印另存为 PDF。导出时会尝试嵌入可读取的本地及私有图片。**折叠答案在导出和分享中只保留占位提示**，留言会转为可读文字。清除站点数据、换浏览器或更换部署域名前，请先确认同步状态并保存重要原文。
+可连接自己的 Supabase 免费项目同步设备。冲突时保留副本。短笔记可生成免云快照链接，内部图片会替换为提示，发出后无法远程撤回。云端分享可撤销链接。两种分享均保留折叠答案交互，读者可一键 Fork 成独立笔记。**折叠不等于保密**，持链接者可以查看答案。静态 Markdown、HTML 和打印 PDF 导出只留答案占位。
 
-## 分享与独立导入
+**设计边界**　首屏没有强制弹窗。不做多维数据库、插件市场或自测刷题排期。
 
-| 分享方式 | 如何使用 | 适用范围 |
-| --- | --- | --- |
-| 免云端快照 | 正文快照编码在链接里，无需配置 Supabase | 适合短笔记。链接有长度限制，内部图片会替换为提示，发出后无法远程撤回。 |
-| 云端短链 | 用随机令牌降低链接被枚举的风险，可更新或撤销快照 | 适合带图笔记。可用图片复制到独立公开桶 `shared-images`，原图留在私有桶。 |
+<br clear="right" />
 
-读者可一键 Fork（导入）为自己的笔记，之后的编辑互不影响。分享保留可打开的选词词解。任何拿到链接的人都能查看快照，请先检查正文、留言和图片。撤销链接无法收回别人已经保存的副本。
+## 部署与开发
 
-## 本地运行
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Ffapig1%2FZJuicePage)
 
-建议使用与部署工作流一致的 Node.js 22 和 npm。在仓库根目录执行以下命令。
+**Vercel**　登录 Vercel 克隆部署，单机使用无需环境变量。同步可选绑定 Supabase Integration，在专用项目 SQL Editor 执行完整的 [supabase/schema.sql](./supabase/schema.sql)，将项目 URL 和 anon 公钥映射到下方变量，重新部署并在应用中注册登录。已有项目先备份。
 
-```bash
+**GitHub Pages**　Fork 后在 Settings → Pages 选择 GitHub Actions。工作流默认使用 `VITE_BASE_PATH=/ZJuicePage/`，仓库改名时改为 `/<仓库名>/`，根域部署用 `/`。可在 Actions secrets 配置下方同名变量。手动运行部署工作流或推送到自己的 main。
+
+**本地运行**　使用 Node.js 22 和 npm。开发服务器启动后，在另一终端运行检查与构建。
+
+~~~sh
 npm ci
 npm run dev
-```
+npm run typecheck
+npm test
+npm run build
+~~~
 
-打开终端显示的地址，通常是 `http://localhost:5173`。只在本机写作可以跳过云同步配置。
+`.env.local`
 
-| 命令 | 用途 |
-| --- | --- |
-| `npm run typecheck` | TypeScript 类型检查 |
-| `npm test` | 运行 Vitest 测试 |
-| `npm run build` | 检查类型并生成带 PWA 的生产构建，输出到 `dist/` |
-| `npm run preview` | 在本地预览已生成的生产构建 |
+~~~dotenv
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<anon-public-key>
+~~~
 
-## 云同步配置
+两项一起填写或一起留空。只填一项不会启用环境配置，应用仍可能读取浏览器中保存的连接。修改后重启开发服务或重新构建。所有 `VITE_*` 值对客户端可见，**严禁使用 service_role 或数据库密码**。
 
-1. 在 [Supabase 控制台](https://supabase.com/dashboard) 创建专用项目，等待项目就绪。
-2. 打开 SQL Editor，复制并运行完整的 [supabase/schema.sql](./supabase/schema.sql)。也可以在应用的云同步设置中复制脚本。脚本会配置笔记表、分享表、访问策略、Realtime、分享函数和两个图片桶。已有项目请先核对同名对象并备份。
-3. 从项目设置取得 Project URL 和 anon 公钥。在侧边栏打开「本地模式 · 配置云同步」，填入并保存。也可参照 [.env.example](./.env.example) 在仓库根目录创建 `.env.local`，填入下面两项后重启开发服务器。
+## 工程文档
 
-   ```dotenv
-   VITE_SUPABASE_URL=https://<项目引用>.supabase.co
-   VITE_SUPABASE_ANON_KEY=<项目的 anon 公钥>
-   ```
+React 19 · TypeScript · Vite · Tiptap / ProseMirror · CodeMirror 降级编辑器 · marked / DOMPurify · KaTeX · IndexedDB · Supabase
 
-4. 在应用内注册笔记账号，按项目设置完成邮箱验证，再在其他设备登录同一账号。仅供自己使用时，确认能重新登录后可在 Supabase Authentication 中关闭 **Allow new users to sign up**。
+[编辑与交互设计](./docs/editor-and-ux-plan.md) · [Supabase 接入设计](./docs/supabase-onboarding-design.md) · [发布检查与依赖审计](./docs/oss-release-checklist.md)
 
-构建时提供的完整配置优先于网页内配置。所有 `VITE_` 变量都可能出现在浏览器中，切勿填入数据库密码、`service_role` 或其他高权限密钥。使用云端短链时，读者打开的应用也需要连接发布快照的项目，建议在部署时预置公开配置。
-
-## 部署
-
-### GitHub Pages
-
-1. 将项目 Fork 或复制到 `<你的用户名>/<仓库名>`。在自己的仓库中检查 [部署工作流](./.github/workflows/deploy.yml)。当前 `VITE_BASE_PATH` 固定为 `/ZJuicePage/`，项目站点请调整为 `/<仓库名>/`，根域名部署使用 `/`。
-2. 在仓库 **Settings → Pages → Build and deployment** 中将 Source 设为 **GitHub Actions**。如需云同步，在 **Settings → Secrets and variables → Actions** 添加 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY` 两个仓库密钥。
-3. 在自己的仓库启用 Actions，从工作流页面手动运行部署。该工作流也会在自己的 `main` 收到推送时运行。成功后访问 `https://<你的用户名>.github.io/<仓库名>/`。
-
-### Vercel 或 Cloudflare Pages
-
-1. 在 Vercel 新建 Project，或在 Cloudflare Pages 新建连接 Git 的项目，导入自己的仓库。
-2. 选择仓库根目录，构建命令填 `npm run build`，输出目录填 `dist`。根域名部署保留默认路径。
-3. 按需配置上述两个公开环境变量，部署后打开 HTTPS 地址。修改构建变量后需重新部署。可在支持的浏览器中安装 PWA 或添加到主屏幕。
-
-## 演进路线图与设计文档
-
-以下内容是 **Phase 0 设计与后续规划**。当前版本仍使用 CodeMirror 6，保留四种视图和手动云端配置。
-
-- [写作与笔记体验升级总设计方案](./docs/editor-and-ux-plan.md) 涵盖 Tiptap 所见即所得编辑、实时编辑与纯净阅读双视图、稳定图片与图注块、7 格划词气泡、`/` 斜杠菜单，以及简略列表与多级工作树侧边栏。
-- [Supabase 极简注册与自动化云同步配置设计方案](./docs/supabase-onboarding-design.md) 规划三步配置向导、环境自检、部署集成与经 OAuth 授权的一键初始化。
-
-`main` 正在服务线上用户。Phase 1–5 将通过独立分支和 Pull Request 评审推进，保留稳定版的使用与数据兼容性。
+[MIT 许可证](./LICENSE) © 2026 FolioTip Contributors
