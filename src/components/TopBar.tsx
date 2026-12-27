@@ -21,7 +21,6 @@ import {
   Pin,
   Plus,
   Printer,
-  RefreshCw,
   RotateCcw,
   Share2,
   Sparkles,
@@ -42,8 +41,6 @@ interface TopBarProps {
   outlineOpen: boolean
   focusMode: boolean
   viewMode: ViewMode
-  isCloudSignedIn: boolean
-  isSyncing: boolean
   onCreateNote: () => void
   onToggleSidebar: () => void
   onToggleOutline: () => void
@@ -55,7 +52,6 @@ interface TopBarProps {
   onMoveToTrash: () => void
   onRestoreFromTrash: () => void
   onPermanentDelete: () => void
-  onSyncNow: () => void
   onVault?:(mode:'backup'|'history')=>void
   onReadSource?:()=>boolean
   onOpenShare: () => void
@@ -71,8 +67,6 @@ export function TopBar({
   outlineOpen,
   focusMode,
   viewMode,
-  isCloudSignedIn,
-  isSyncing,
   onCreateNote,
   onToggleSidebar,
   onToggleOutline,
@@ -84,7 +78,6 @@ export function TopBar({
   onMoveToTrash,
   onRestoreFromTrash,
   onPermanentDelete,
-  onSyncNow,
   onReadSource,onVault,
   onOpenShare,
   onExport,
@@ -229,23 +222,8 @@ export function TopBar({
           </div>
         </div>
 
-        {/* Right cell: Sync + More Actions */}
+        {/* Right cell: More Actions */}
         <div className="justify-self-end flex items-center gap-0.5 min-w-0">
-          {isCloudSignedIn && (
-            <button
-              type="button"
-              onClick={onSyncNow}
-              disabled={isSyncing}
-              aria-label="立即双向同步"
-              title="立即双向同步"
-              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
-            >
-              <RefreshCw
-                className={`w-4 h-4 ${isSyncing ? 'animate-spin text-[var(--accent)]' : ''}`}
-              />
-            </button>
-          )}
-
           {split && (
             <button className="split-trigger" onClick={split.picker} title="双栏对照">
               <Columns2 size={16} />
@@ -639,20 +617,6 @@ export function TopBar({
               <Columns2 size={16} />
             </button>
           )}
-          {isCloudSignedIn && (
-            <button
-              type="button"
-              onClick={onSyncNow}
-              disabled={isSyncing}
-              title="立即双向同步"
-              className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
-            >
-              <RefreshCw
-                className={`w-4 h-4 ${isSyncing ? 'animate-spin text-[var(--accent)]' : ''}`}
-              />
-            </button>
-          )}
-
           {note && (
             <button
               type="button"

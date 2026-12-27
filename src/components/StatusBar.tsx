@@ -10,6 +10,7 @@ interface StatusBarProps {
   isSavingLocally: boolean
   localSaveError?: string | null
   isUploadingImage: boolean
+  onOpenCloudSync: () => void
   syncSummary: SyncStatusSummary
 }
 
@@ -20,6 +21,7 @@ export function StatusBar({
   isSavingLocally,
   localSaveError = null,
   isUploadingImage,
+  onOpenCloudSync,
   syncSummary,
 }: StatusBarProps) {
   const stats = useMemo(() => documentStats??countWords(note?.content || ''), [note?.content,documentStats])
@@ -63,40 +65,47 @@ export function StatusBar({
           </span>
         )}
 
-        {!isOnline ? (
-          <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-            <WifiOff className="w-3 h-3" />
-            离线模式
-          </span>
-        ) : syncSummary.mode === 'local' ? (
-          <span className="inline-flex items-center gap-1">
-            <CloudOff className="w-3 h-3" />
-            仅本地
-          </span>
-        ) : syncSummary.state === 'syncing' ? (
-          <span className="inline-flex items-center gap-1 text-[var(--accent)]">
-            <Loader2 className="w-3 h-3 animate-spin" />
-            同步中
-          </span>
-        ) : syncSummary.state === 'expired' ? (
-          <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-            <CloudOff className="w-3 h-3" />
-            登录已过期
-          </span>
-        ) : syncSummary.state === 'error' ? (
-          <span
-            title={syncSummary.errorMessage || '云端同步异常'}
-            className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400"
-          >
-            <AlertTriangle className="w-3 h-3" />
-            同步异常
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1">
-            <Cloud className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-            {syncSummary.pendingCount > 0 ? `待同步 ${syncSummary.pendingCount}` : '云端已同步'}
-          </span>
-        )}
+        <button
+          type="button"
+          title="打开云同步设置"
+          onClick={onOpenCloudSync}
+          className="inline-flex items-center cursor-pointer hover:text-[var(--accent)]"
+        >
+          {!isOnline ? (
+            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+              <WifiOff className="w-3 h-3" />
+              离线模式
+            </span>
+          ) : syncSummary.mode === 'local' ? (
+            <span className="inline-flex items-center gap-1">
+              <CloudOff className="w-3 h-3" />
+              仅本地
+            </span>
+          ) : syncSummary.state === 'syncing' ? (
+            <span className="inline-flex items-center gap-1 text-[var(--accent)]">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              同步中
+            </span>
+          ) : syncSummary.state === 'expired' ? (
+            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+              <CloudOff className="w-3 h-3" />
+              登录已过期
+            </span>
+          ) : syncSummary.state === 'error' ? (
+            <span
+              title={syncSummary.errorMessage || '云端同步异常'}
+              className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400"
+            >
+              <AlertTriangle className="w-3 h-3" />
+              同步异常
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1">
+              <Cloud className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+              {syncSummary.pendingCount > 0 ? `待同步 ${syncSummary.pendingCount}` : '云端已同步'}
+            </span>
+          )}
+        </button>
       </div>
     </footer>
   )

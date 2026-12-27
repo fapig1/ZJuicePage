@@ -2570,8 +2570,6 @@ export function App() {
           outlineOpen={outlineOpen}
           focusMode={focusMode}
           viewMode={viewMode}
-          isCloudSignedIn={Boolean(userId)}
-          isSyncing={syncState === 'syncing'}
           onCreateNote={() => void handleCreateNote()}
           onToggleSidebar={() => {
             if (focusMode) {
@@ -2605,7 +2603,6 @@ export function App() {
           onMoveToTrash={handleMoveToTrash}
           onRestoreFromTrash={handleRestoreFromTrash}
           onPermanentDelete={handlePermanentDeleteCurrent}
-          onSyncNow={() => void triggerFullSync()}
           onOpenShare={handleOpenShare}
           onExport={(fmt) => void handleExport(fmt)}
         />
@@ -2758,6 +2755,7 @@ export function App() {
         </div>
 
         <StatusBar
+          onOpenCloudSync={() => setSyncModalOpen(true)}
           note={activeNote}
           isOnline={isOnline}
           documentStats={currentIndex?.stats}

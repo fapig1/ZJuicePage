@@ -64,7 +64,6 @@ describe('TopBar mobile header and action menu', () => {
       onMoveToTrash: vi.fn(),
       onRestoreFromTrash: vi.fn(),
       onPermanentDelete: vi.fn(),
-      onSyncNow: vi.fn(),
       onOpenShare: vi.fn(),
       onExport: vi.fn(),
     }
@@ -79,8 +78,6 @@ describe('TopBar mobile header and action menu', () => {
           outlineOpen={false}
           focusMode={false}
           viewMode="live"
-          isCloudSignedIn={true}
-          isSyncing={false}
           {...callbacks}
         />,
       )
@@ -95,16 +92,14 @@ describe('TopBar mobile header and action menu', () => {
     const createBtn = mobileHeader?.querySelector(
       'button[aria-label="新建笔记"]',
     ) as HTMLButtonElement | null
-    const syncBtn = mobileHeader?.querySelector(
-      'button[aria-label="立即双向同步"]',
-    ) as HTMLButtonElement | null
     const moreBtn = mobileHeader?.querySelector(
       'button[aria-label="更多操作"]',
     ) as HTMLButtonElement | null
 
     expect(sidebarBtn).not.toBeNull()
     expect(createBtn).not.toBeNull()
-    expect(syncBtn).not.toBeNull()
+    expect(container.querySelector('button[aria-label="立即双向同步"], button[title="立即双向同步"]')).toBeNull()
+    expect(container.textContent).not.toContain('立即双向同步')
     expect(moreBtn).not.toBeNull()
 
     const modeLabels = Array.from(mobileHeader?.querySelectorAll('button') || [])
@@ -115,11 +110,9 @@ describe('TopBar mobile header and action menu', () => {
     act(() => {
       sidebarBtn?.click()
       createBtn?.click()
-      syncBtn?.click()
     })
     expect(callbacks.onToggleSidebar).toHaveBeenCalledTimes(1)
     expect(callbacks.onCreateNote).toHaveBeenCalledTimes(1)
-    expect(callbacks.onSyncNow).toHaveBeenCalledTimes(1)
 
     const findMenuButton = (label: string) =>
       Array.from(mobileHeader?.querySelectorAll('button') || []).find((b) =>

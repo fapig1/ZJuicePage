@@ -178,17 +178,21 @@ it('取消更换保持原配置，半填不锁定，环境配置可自检', asyn
   expect(hasEnvSupabaseConfig()).toBe(false)
   const el = document.createElement('div'),
     root = createRoot(el)
-  const render = (isOpen: boolean) =>
+  const syncNow = vi.fn()
+  const render = (isOpen: boolean, signedIn = false) =>
     act(() =>
       root.render(
         <CloudSyncModal
           isOpen={isOpen}
-          syncSummary={{ mode: 'local', state: 'local', pendingCount: 0, lastSyncedAt: null }}
+          syncSummary={{
+            mode: signedIn ? 'cloud' : 'local', state: signedIn ? 'synced' : 'local',
+            userId: signedIn ? 'user' : null, pendingCount: 0, lastSyncedAt: null,
+          }}
           accountConflict={null}
           onClose={vi.fn()}
           onConfigChanged={vi.fn()}
           onAuthSuccess={vi.fn()}
-          onSyncNow={vi.fn()}
+          onSyncNow={syncNow}
           onSignOut={vi.fn()}
           onResolveAccountConflict={vi.fn()}
         />,
@@ -233,6 +237,9 @@ it('取消更换保持原配置，半填不锁定，环境配置可自检', asyn
   expect(el.textContent).toContain('复制共享配置邀请码')
   expect(el.textContent).toContain('Vercel')
   expect(el.textContent).toContain('运行只读自检')
+  await render(true, true)
+  await click('立即双向同步')
+  expect(syncNow).toHaveBeenCalledTimes(1)
   await act(() => root.unmount())
 })
 
