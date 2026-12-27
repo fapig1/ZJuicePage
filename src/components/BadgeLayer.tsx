@@ -19,8 +19,9 @@ export function usePreviewBadges(
   content: string,
   renderedHtml: string,
   registerBadgeJump?: BadgeNavigation['registerBadgeJump'],
+  indexed?: BadgeMatch[],
 ) {
-  const matches = useMemo(() => collectBadges(content), [content])
+  const matches = useMemo(() => indexed ?? collectBadges(content), [content,indexed])
   const articleHtml = useMemo(() => ({ __html: renderedHtml || '<p>暂无正文内容…</p>' }), [renderedHtml])
   useLayoutEffect(() => {
     const article = articleRef.current
@@ -125,8 +126,8 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
     layout()
     return () => { mutations.disconnect(); resize?.disconnect() }
   }, [host, matches])
-  const memory = useMemo(() => answers ?? new Set<string>(), [answers, noteId])
   const [active, setActive] = useState<{ m: BadgeMatch; button: HTMLElement; pinned: boolean }>()
+  const memory = useMemo(() => answers ?? new Set<string>(), [answers, noteId])
   useLayoutEffect(()=>{
     const root=host.current
     if(!root)return
@@ -292,15 +293,16 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
   })
   const key = noteId + ':' + button.dataset.badgeId
   function dismiss() { memory.delete(key); setActive(undefined) }
-  const expand=split && noteId && m.badge.mode!=='answer'?()=>{
+  const chapter=button.closest<HTMLElement>('[data-chapter-id]')?.dataset.chapterId??noteId
+  const expand=split && !split.readingVolume && chapter && m.badge.mode!=='answer'?()=>{
     dismiss()
-    split.gloss({mode:'gloss',id:noteId,badge:m.badge,index:matches.indexOf(m),word:m.badge.mode==='gloss'?button.textContent||'词解':'留言'})
+    split.gloss({mode:'gloss',id:chapter,badge:m.badge,index:matches.indexOf(m),word:m.badge.mode==='gloss'?button.textContent||'词解':'留言'})
   }:undefined
   const canChange=!reading||m.badge.mode==='gloss'
   if(touch)return createPortal(<div className="folio-scrim" onClick={e=>{if(e.target===e.currentTarget)dismiss()}}>
     <div className="folio-sheet" ref={panel} role="dialog" aria-label="批注详情">
       <button className="sheet-close" aria-label="关闭批注" onClick={dismiss}>×</button>
-      <BadgePopover noteId={noteId} index={matches.indexOf(m)} dismiss={dismiss} external onExpand={expand} badge={m.badge} color={m.explicitColor?m.color:undefined}
+      <BadgePopover noteId={chapter} index={matches.indexOf(m)} dismiss={dismiss} external onExpand={expand} badge={m.badge} color={m.explicitColor?m.color:undefined}
         word={button.textContent??'词解'} revealed={memory.has(key)} onToggleReveal={dismiss}
         onEdit={canChange&&onEdit?()=>{dismiss();onEdit(m)}:undefined}
         onDelete={canChange&&onDelete?()=>{dismiss();onDelete(m)}:undefined}/>
@@ -311,7 +313,7 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
     ...(pos.above
       ? { bottom: pos.bottom, paddingBottom: pos.paddingBottom }
       : { top: pos.top, paddingTop: pos.paddingTop }) }}>
-    <BadgePopover noteId={noteId} index={matches.indexOf(m)} dismiss={dismiss} external onExpand={expand} badge={m.badge} color={m.explicitColor ? m.color : undefined}
+    <BadgePopover noteId={chapter} index={matches.indexOf(m)} dismiss={dismiss} external onExpand={expand} badge={m.badge} color={m.explicitColor ? m.color : undefined}
       word={m.innerFrom < m.innerTo ? button.textContent ?? '' : '词解'} revealed={memory.has(key)} onToggleReveal={() => animateBadgeExit(panel.current, dismiss)}
       onEdit={canChange && onEdit ? () => { dismiss(); onEdit(m) } : undefined}
       onDelete={canChange && onDelete ? () => { dismiss(); onDelete(m) } : undefined} />

@@ -1,3 +1,4 @@
+import {trimHeading} from '../lib/tiptap/blockKeys'
 import { changeIndent } from '../lib/tiptap/changeIndent'
 import { useToolbarSelection } from './useToolbarSelection'
 import {
@@ -246,18 +247,7 @@ export function TiptapTools({
       case 'h3':
         chain
           .toggleHeading({ level: action === 'h1' ? 1 : action === 'h2' ? 2 : 3 })
-          .command(({ tr }) => {
-            const { $from } = tr.selection
-            const block = $from.parent
-            if (block.type.name !== 'heading') return true
-            const value = block.textBetween(0, block.content.size, '', '\ufffc')
-            const start = $from.start()
-            const end = value.trimEnd().length
-            if (end < value.length) tr.delete(start + end, $from.end())
-            const leading = value.length - value.trimStart().length
-            if (leading && end) tr.delete(start, start + leading)
-            return true
-          })
+          .command(trimHeading)
           .run()
         break
       case 'quote':

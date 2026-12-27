@@ -170,6 +170,7 @@ function createMathNonce(): string {
 }
 
 export interface RenderMarkdownOptions {
+  deferPrivateImages?:boolean
   interactiveCheckboxes?: boolean
   omitBadgeBodies?: boolean
   badgeBody?: boolean
@@ -284,6 +285,12 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
   })
 
   const renderer = new Renderer()
+  if(options.deferPrivateImages){
+    const image=renderer.image.bind(renderer)
+    renderer.image=token=>/^(local|sb)-img:\/\//.test(token.href)
+      ? image({...token,href:'#'}).replace('src="#"','data-private-image="'+encodeURIComponent(token.href)+'"')
+      : image(token)
+  }
   const defaultCode = renderer.code.bind(renderer)
   const renderTable = renderer.table.bind(renderer)
 

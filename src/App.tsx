@@ -6,6 +6,10 @@ import {dictionaryReview,DictionaryBar,DictionaryReferences} from './components/
 import { SplitActions, DropEdge, WikiAction } from './components/SplitActions'
 import { ChooseReference, ExtractDialog, SplitPane } from './components/SplitPane'
 import { blockSlice, editGloss, promote, extractEntry, resolveSplit, swap, type Extract, type Gloss, type Split } from './lib/split'
+import { NavHistory, cycle, type Volume, type Destination } from './lib/navHistory'
+import {hasVolume,volumeNotes} from './lib/gluedVolume'
+import './components/glued.css'
+import {ShortcutHelpModal} from './components/ShortcutHelpModal'
 import { Library } from './components/Library'
 import { NoteTabs } from './components/NoteTabs'
 import { colors, archived, loadLibrary, metaKey, moveFolderPath, openTabs, persist, recent, restoreTabs, tabsKey } from './lib/libraryMeta'
@@ -29,6 +33,7 @@ import { CloudSyncModal } from './components/CloudSyncModal'
 import type { EditorBridge, DocumentIndex } from './lib/tiptap/documentIndex'
 import type { ImageDimensions } from './types/note'
 const MarkdownEditor = lazy(() => import('./components/MarkdownEditor').then(m => ({default:m.MarkdownEditor})))
+const GluedReader = lazy(() => import('./components/GluedReader').then(m => ({default:m.GluedReader})))
 const MarkdownPreview = lazy(() => import('./components/MarkdownPreview').then(m => ({default:m.MarkdownPreview})))
 const TiptapEditor = lazy(() => import('./components/TiptapEditor'))
 import { OutlinePanel } from './components/OutlinePanel'
@@ -207,6 +212,10 @@ export function App() {
   const [library, setLibrary] = useState<string | null | undefined>(undefined)
   const [vault, setVault] = useState<'backup'|'history'>()
   const [meta, setLibraryMeta] = useState(loadLibrary)
+  const [volume,setVolume]=useState<Volume>()
+  const [help,setHelp]=useState(false)
+  const [,refreshNav]=useState(0)
+  const [sideEntry,showEntry]=useState<string>()
   const [tabs, setTabs] = useState<string[]>([])
   useEffect(() => {
     if (window.innerWidth >= 768 && !focusMode) persist('inkflow_left_pinned', sidebarOpen)
@@ -273,6 +282,11 @@ export function App() {
     getSupabaseClient(),
   )
   const [userId, setUserId] = useState<string | null>(null)
+  const nav = useMemo(() => new NavHistory(), [userId])
+  useEffect(() => {
+    setVolume(undefined)
+    showEntry(undefined)
+  }, [userId])
   const [userEmail, setUserEmail] = useState<string | null>(null)
   const [syncState, setSyncState] = useState<SyncConnectionState>('local')
   const [syncError, setSyncError] = useState<string | null>(null)
@@ -1169,6 +1183,7 @@ export function App() {
     setOutlineOpen(false)
     if (window.innerWidth < 768) setSidebarOpen(false)
     if (!closeSplit()) return
+    setVolume(undefined); showEntry(undefined)
     setLibrary(path)
     void flushAllDirtyNotes().catch(() => {})
   }
@@ -1310,6 +1325,7 @@ export function App() {
       if (window.innerWidth < 768) setSidebarOpen(false)
       setLibrary(undefined)
       setActiveNoteId(id)
+      setVolume(undefined); showEntry(undefined)
       setLocationHit(hit)
     })
   }
@@ -1904,6 +1920,132 @@ export function App() {
     }
   }, [changeMode])
 
+  const chapters = useMemo(
+    () => (volume ? volumeNotes(notes, meta, volume.folder) : []),
+    [notes, meta, volume],
+  )
+  const entry = sideEntry ? notes.find((n) => n.id === sideEntry && !n.isDeleted) : undefined
+  useEffect(() => {
+    if (volume && !chapters.length && !loading) showLibrary()
+  }, [volume, chapters.length, loading])
+  const folder =
+    activeNote &&
+    (isDictionaryNote(activeNote, meta)
+      ? '词典/' + getDictionarySubject(activeNote.folder, meta)
+      : activeNote.folder)
+  function eligible(path: string) {
+    return hasVolume(notes, meta, path, 2)
+  }
+  function valid(d: Destination) {
+    return d.kind === 'note'
+      ? notes.some((n) => n.id === d.noteId && !n.isDeleted)
+      : hasVolume(notes, meta, d.folder, 1)
+  }
+  function openDestination(d: Destination, index?: number) {
+    if ((bridge.current && !bridge.current.flush()) || !closeSplit()) return
+    if (index !== undefined) nav.index = index
+    setLibrary(undefined)
+    setOutlineOpen(false)
+    showEntry(undefined)
+    setLocationHit(undefined)
+    if (d.kind === 'note') {
+      setVolume(undefined)
+      handleSelectNote(d.noteId)
+      if (index === undefined) setViewMode('live')
+    } else {
+      if (activeNoteId) void flushDirtyNoteNow(activeNoteId).catch(() => {})
+      setVolume({ ...d })
+    }
+  }
+  function readVolume(folder: string, chapterId?: string) {
+    openDestination({ kind: 'glued', folder, chapterId })
+  }
+  function step(dir: number) {
+    const i = nav.find(dir, valid)
+    if (i >= 0) openDestination(nav.entries[i], i)
+  }
+  const historyButtons = (
+    <nav className="nav-steps">
+      {[-1, 1].map((dir) => (
+        <button
+          key={dir}
+          title={dir < 0 ? '后退 Alt+←' : '前进 Alt+→'}
+          disabled={nav.find(dir, valid) < 0}
+          onClick={() => step(dir)}
+        >
+          {dir < 0 ? '‹' : '›'}
+        </button>
+      ))}
+    </nav>
+  )
+  useEffect(() => {
+    if (library !== undefined || loading || activeShareTarget) return
+    if (volume) nav.visit({ ...volume })
+    else if (activeNoteId) nav.visit({ kind: 'note', noteId: activeNoteId })
+    refreshNav((n) => n + 1)
+    const d = nav.current
+    if (d?.kind !== 'note') return
+    const restore = d.scrollTop
+    let frame = 0,
+      tries = 0
+    function settle() {
+      const el = document.querySelector<HTMLElement>('.main-document [data-note-scroll]')
+      if (el) el.scrollTop = restore ?? 0
+      else if (++tries < 60) frame = requestAnimationFrame(settle)
+    }
+    if (restore !== undefined) frame = requestAnimationFrame(settle)
+    function scroll(e: Event) {
+      if (
+        e.target instanceof HTMLElement &&
+        e.target.matches('.main-document [data-note-scroll]') &&
+        d
+      )
+        d.scrollTop = e.target.scrollTop
+    }
+    document.addEventListener('scroll', scroll, true)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('scroll', scroll, true)
+    }
+  }, [volume, activeNoteId, library, loading, activeShareTarget, nav])
+  useEffect(() => {
+    if (activeShareTarget) return
+    function keys(e: KeyboardEvent) {
+      if (e.isComposing) return
+      const input = (e.target as HTMLElement)?.closest?.('input,textarea,[contenteditable=true]')
+      if (
+        ((e.metaKey || e.ctrlKey) && (e.key === '/' || e.code === 'Slash')) ||
+        (!input && e.key === '?')
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        setHelp(!help)
+        return
+      }
+      if (
+        !e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowLeft' ? -1 : 1)
+      else if (
+        (!input || input.matches('.tiptap,.cm-content')) &&
+        tabs.length &&
+        (['BracketLeft', 'BracketRight'].includes(e.code) || ['[', ']'].includes(e.key))
+      ) {
+        const noteId = cycle(tabs, activeNoteId, e.code === 'BracketLeft' || e.key === '[' ? -1 : 1)
+        if (volume || library !== undefined) openDestination({ kind: 'note', noteId })
+        else handleSelectNote(noteId)
+      } else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', keys, true)
+    return () => window.removeEventListener('keydown', keys, true)
+  })
   function chooseResult(hit: SearchHit) {
     setPalette(false)
     if (hit.id) return navigate(hit.id, hit)
@@ -2237,8 +2379,11 @@ export function App() {
 
   return (
     <SplitActions.Provider value={{
-      dictionary,definition,append,picker:()=>choose(true),note:openReference,block:handleBlock,
-      gloss:g=>{if(g.badge.mode!=='answer'&&closeSplit()){setOutlineOpen(false);setPane(g)}}
+      readingVolume:!!volume,dictionary:volume?(word,_body,source)=>{
+        const found=lookup(word,source?.id)
+        if(found){if(innerWidth<768)openDestination({kind:'note',noteId:found.id});else showEntry(found.id)}
+      }:dictionary,definition,append:volume?undefined:append,picker:()=>choose(true),note:openReference,block:handleBlock,
+      gloss:g=>{if(!volume&&g.badge.mode!=='answer'&&closeSplit()){setOutlineOpen(false);setPane(g)}}
     }}>
     <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       <DropEdge/>
@@ -2291,8 +2436,14 @@ export function App() {
           save={saveSplit}
         />
       )}
-      {library !== undefined || !activeNote ? (
-        <Library backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+      {help&&<ShortcutHelpModal close={()=>setHelp(false)}/>}
+      {volume&&chapters.length?<Suspense fallback={<div>打开合卷…</div>}><GluedReader key={volume.folder} notes={chapters} start={volume} history={historyButtons}
+        save={d=>{if(nav.current?.kind==='glued')Object.assign(nav.current,d)}} client={supabaseClient} online={isOnline}
+        home={()=>showLibrary(volume.folder)} edit={noteId=>openDestination({kind:'note',noteId})}
+        exit={()=>activeNoteId?openDestination({kind:'note',noteId:activeNoteId}):showLibrary()}/>
+        {entry&&<aside className="glued-entry"><button onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
+        <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
+        <Library eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
           forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}
@@ -2361,7 +2512,8 @@ export function App() {
       )}
 
       <main className="flex-1 flex flex-col min-w-0 h-full">
-        <TopBar onVault={openVault}
+        <TopBar historyButtons={historyButtons} shortcuts={()=>setHelp(true)}
+          readVolume={folder!=null&&eligible(folder)?()=>readVolume(folder,activeNote.id):undefined} onVault={openVault}
           onLibrary={showLibrary}
           onSplit={() => activeNote && previewSplit(activeNote.id)}
           note={activeNote}

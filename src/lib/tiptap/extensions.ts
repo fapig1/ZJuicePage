@@ -1,3 +1,4 @@
+import { BlockKeys } from './blockKeys'
 import { wikiAt, wikiSyntax, insideLiteral } from '../wikilinks'
 import { changeIndent } from './changeIndent'
 import { Code } from '@tiptap/extension-code'
@@ -613,6 +614,7 @@ export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
     views ? BlockMath.extend({ addNodeView: () => views.blockMath }) : BlockMath,
     views ? InlineImage.extend({ addNodeView: () => views.inlineImage }) : InlineImage,
     views ? FigureImage.extend({ addNodeView: () => views.figureImage }) : FigureImage,
+    BlockKeys,
     Protocol,
     CodeDecorations,
   ]
