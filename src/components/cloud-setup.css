@@ -1,0 +1,213 @@
+.cloud-setup {
+  background: var(--bg-app);
+  color: var(--text-primary);
+  overflow: auto;
+  outline: none;
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.setup-sheet {
+  width: min(1240px, 92%);
+  margin: auto;
+  padding: 24px 0 64px;
+}
+.cloud-setup header,
+.setup-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-secondary);
+}
+.cloud-setup button,
+.cloud-setup summary {
+  cursor: pointer;
+}
+.cloud-setup h1,
+.cloud-setup h2 {
+  font-family: Georgia, 'Songti SC', 'SimSun', serif;
+  font-weight: bold;
+}
+.cloud-setup h1 {
+  font-size: clamp(26px, 3vw, 38px);
+  margin: 36px 0 20px;
+}
+.cloud-setup h2 {
+  font-size: clamp(20px, 2vw, 25px);
+  line-height: 1.45;
+}
+.cloud-setup nav,
+.shot-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 28px;
+}
+.cloud-setup nav button,
+.shot-tabs button {
+  flex: 1;
+  padding: 10px 4px;
+  border-bottom: 2px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+.cloud-setup nav button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cloud-setup nav [aria-current],
+.shot-tabs [aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 650;
+  background: var(--accent-soft);
+  border-radius: 8px 8px 0 0;
+}
+.setup-choices,
+.setup-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.setup-columns {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  align-items: start;
+}
+.setup-card,
+.cloud-guide .setup-card.invite-panel {
+  min-width: 0;
+  padding: clamp(18px, 2.3vw, 34px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  box-shadow: 0 6px 25px rgb(0 0 0 / 3%);
+  font-size: 14px;
+}
+.setup-card > b,
+.setup-card summary {
+  color: var(--accent);
+  font-weight: 600;
+}
+.setup-card > * + *,
+.setup-card details > * + * {
+  margin-top: 14px;
+}
+.setup-card > p,
+.setup-card details p,
+.visual-guide figcaption {
+  color: var(--text-secondary);
+}
+.setup-card label,
+.shot,
+.shot img {
+  display: block;
+  width: 100%;
+}
+.setup-choices article {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.setup-choices article > * {
+  margin: 0;
+}
+.setup-choices article > .primary {
+  margin-top: auto;
+  align-self: start;
+}
+.cloud-setup .cloud-guide .primary,
+.setup-finish {
+  background: var(--accent);
+  color: var(--accent-fg);
+  padding: 10px 18px;
+  border-radius: 10px;
+}
+.cloud-setup .setup-links {
+  margin-top: 22px;
+  justify-content: center;
+}
+.cloud-setup .setup-links button {
+  border: none;
+  color: var(--text-secondary);
+}
+.visual-guide.setup-card {
+  padding: 16px;
+}
+.visual-guide figcaption {
+  text-align: center;
+  font-size: 13px;
+  margin: 12px 0;
+}
+.visual-guide details {
+  padding: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+.shot-tabs {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.shot img {
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+.visual-guide dialog {
+  margin: auto;
+  max-width: 96vw;
+  max-height: 95vh;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  padding: 12px;
+  border-radius: 12px;
+}
+.visual-guide dialog::backdrop {
+  background: rgba(0, 0, 0, 0.75);
+}
+.visual-guide dialog button {
+  position: sticky;
+  top: 0;
+  left: 0;
+  background: var(--bg-surface);
+  padding: 8px;
+}
+.visual-guide dialog img {
+  max-width: none;
+  width: min(1500px, max(960px, 90vw));
+}
+@media (max-width: 820px) {
+  .setup-columns,
+  .setup-choices {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .cloud-setup nav {
+    font-size: 12px;
+    gap: 2px;
+    margin-bottom: 18px;
+  }
+  .cloud-setup nav button {
+    padding: 6px 2px;
+  }
+  .cloud-setup h1 {
+    margin: 18px 0 12px;
+  }
+  .setup-sheet {
+    padding-top: 14px;
+  }
+  .visual-guide.setup-card {
+    padding: 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  .cloud-setup nav button > span {
+    display: block;
+    font-weight: 650;
+  }
+  .cloud-setup .step-dot {
+    display: none;
+  }
+  .cloud-setup nav button {
+    font-size: 11px;
+    line-height: 1.45;
+    padding: 6px 0;
+    flex: auto;
+  }
+}

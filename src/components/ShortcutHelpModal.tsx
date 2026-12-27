@@ -38,7 +38,7 @@ const cards = [
   ],
   [Columns2, '右侧按需双栏对照', '拖动笔记、标签或段落的六点抓手到右边缘，边读讲义边查词条。'],
   [Library, '目录合卷连读与全键盘', '打开目录合卷通读。Alt+↑/↓ 挪块，Alt+←/→ 在历史中往返。'],
-  [Cloud, '本地时光机与自带云端', '自动快照留存旧稿，整库 ZIP 随时备份。三步接入自己的 Supabase。'],
+  [Cloud, '本地时光机与自带云端', '自动快照留存旧稿，整库 ZIP 随时备份。通过图文向导接入自己的 Supabase。'],
 ] as const
 export function ShortcutHelpModal({
   close,

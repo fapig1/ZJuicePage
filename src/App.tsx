@@ -1,3 +1,4 @@
+import { CloudSetupPage } from './components/CloudSetupPage'
 import {BackupModal} from './components/BackupModal'
 import {SnapshotModal} from './components/SnapshotModal'
 import {snapshot as takeSnapshot,restoredNote} from './lib/snapshots'
@@ -303,6 +304,7 @@ export function App() {
   const scrollRatio = useRef(0)
   useEffect(() => { scrollRatio.current = 0 }, [activeNoteId])
 
+  const [setupOpen, setSetupOpen] = useState(false)
   const [syncModalOpen, setSyncModalOpen] = useState(false)
   const [shareModalOpen, setShareModalOpen] = useState(false)
   const [activeShareTarget, setActiveShareTarget] = useState<ShareTarget | null>(() =>
@@ -2175,6 +2177,7 @@ export function App() {
   useEffect(() => {
     if (activeShareTarget) return
     function keys(e: KeyboardEvent) {
+      if (setupOpen) return
       if (e.isComposing) return
       const input = (e.target as HTMLElement)?.closest?.('input,textarea,[contenteditable=true]')
       if (
@@ -2243,6 +2246,7 @@ export function App() {
   useEffect(() => {
     if (activeShareTarget) return
     function shortcut(event: KeyboardEvent) {
+      if (setupOpen) return
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
           event.key.toLowerCase() !== 'k' || event.isComposing) return
       event.preventDefault()
@@ -2253,11 +2257,12 @@ export function App() {
     }
     window.addEventListener('keydown', shortcut, true)
     return () => window.removeEventListener('keydown', shortcut, true)
-  }, [activeShareTarget, palette])
+  }, [activeShareTarget, palette, setupOpen])
 
   // Global keyboard shortcuts
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
+      if (setupOpen) return
       if (activeShareTarget) return
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
@@ -2302,7 +2307,7 @@ export function App() {
 
     window.addEventListener('keydown', handleGlobalKey)
     return () => window.removeEventListener('keydown', handleGlobalKey)
-  }, [activeShareTarget, flushAllDirtyNotes, isOnline, pushToast, supabaseClient, triggerFullSync, userId])
+  }, [setupOpen, activeShareTarget, flushAllDirtyNotes, isOnline, pushToast, supabaseClient, triggerFullSync, userId])
 
   const handleConfigChanged = useCallback(async () => {
     await resetSupabaseClient()
@@ -2509,6 +2514,28 @@ export function App() {
     )
   }
 
+  const openSetup = () => {
+    if (bridge.current && !bridge.current.flush()) return
+    setSyncModalOpen(false)
+    setSetupOpen(true)
+  }
+  const openCloud = () => getSupabaseConfig() ? setSyncModalOpen(true) : openSetup()
+  const cloudProps = {
+    syncSummary, accountConflict,
+    onClose: () => { setSyncModalOpen(false); setSetupOpen(false) },
+    onConfigChanged: handleConfigChanged,
+    onAuthSuccess: handleAuthSuccess,
+    onSyncNow: () => triggerFullSync(),
+    onSignOut: handleSignOut,
+    onResolveAccountConflict: handleResolveAccountConflict,
+    onPausedDetected: () => void maybeShowPausedHint(true, true),
+  }
+  if (setupOpen) {
+    return <CloudSetupPage {...cloudProps} />
+  }
+  const cloudModal = <CloudSyncModal {...cloudProps} isOpen={syncModalOpen}
+    onSetup={openSetup} />
+
   if (activeShareTarget) {
     return (
       <>
@@ -2520,22 +2547,11 @@ export function App() {
           userEmail={userEmail}
           isOnline={isOnline}
           onBackToNotes={handleExitShareView}
-          onOpenCloudSync={() => setSyncModalOpen(true)}
+          onOpenCloudSync={openCloud}
           onForkNote={handleForkSharedNote}
         />
 
-        <CloudSyncModal
-          isOpen={syncModalOpen}
-          syncSummary={syncSummary}
-          accountConflict={accountConflict}
-          onClose={() => setSyncModalOpen(false)}
-          onConfigChanged={handleConfigChanged}
-          onAuthSuccess={handleAuthSuccess}
-          onSyncNow={() => triggerFullSync()}
-          onSignOut={handleSignOut}
-          onResolveAccountConflict={handleResolveAccountConflict}
-          onPausedDetected={() => void maybeShowPausedHint(true, true)}
-        />
+        {cloudModal}
 
         <CloudPausedDialog
           isOpen={pausedHintOpen}
@@ -2608,14 +2624,14 @@ export function App() {
           save={saveSplit}
         />
       )}
-      {help&&<ShortcutHelpModal cloud={()=>setSyncModalOpen(true)} samples={updateSamples} hasSamples={notes.some(n=>!n.isDeleted&&registered.includes(n.id))} close={()=>setHelp(false)}/>}
+      {help&&<ShortcutHelpModal cloud={openCloud} samples={updateSamples} hasSamples={notes.some(n=>!n.isDeleted&&registered.includes(n.id))} close={()=>setHelp(false)}/>}
       {volume&&chapters.length?<Suspense fallback={<div>打开合卷…</div>}><GluedReader key={volume.folder} notes={chapters} start={volume} history={historyButtons}
         save={d=>{if(nav.current?.kind==='glued')Object.assign(nav.current,d)}} client={supabaseClient} online={isOnline}
         home={()=>showLibrary(volume.folder)} edit={noteId=>openDestination({kind:'note',noteId})}
         exit={()=>activeNoteId?openDestination({kind:'note',noteId:activeNoteId}):showLibrary()}/>
         {entry&&<aside className="glued-entry"><button onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
         <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
-        <Library cloud={()=>setSyncModalOpen(true)} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+        <Library cloud={openCloud} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
           forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}
@@ -2665,7 +2681,7 @@ export function App() {
             onEmptyTrash={handleEmptyTrash}
             onChangeTheme={setTheme}
             onChangeTypography={setTypography}
-            onOpenSyncModal={() => setSyncModalOpen(true)}
+            onOpenSyncModal={openCloud}
           />
           {sidebarOpen && (
             <ResizeHandle
@@ -2880,7 +2896,7 @@ export function App() {
         </div>
 
         <StatusBar
-          onOpenCloudSync={() => setSyncModalOpen(true)}
+          onOpenCloudSync={openCloud}
           note={activeNote}
           isOnline={isOnline}
           documentStats={currentIndex?.stats}
@@ -2891,18 +2907,7 @@ export function App() {
         />
       </main></>}
 
-      <CloudSyncModal
-        isOpen={syncModalOpen}
-        syncSummary={syncSummary}
-        accountConflict={accountConflict}
-        onClose={() => setSyncModalOpen(false)}
-        onConfigChanged={handleConfigChanged}
-        onAuthSuccess={handleAuthSuccess}
-        onSyncNow={() => triggerFullSync()}
-        onSignOut={handleSignOut}
-        onResolveAccountConflict={handleResolveAccountConflict}
-        onPausedDetected={() => void maybeShowPausedHint(true, true)}
-      />
+      {cloudModal}
 
       <CloudPausedDialog
         isOpen={pausedHintOpen}
@@ -2919,7 +2924,7 @@ export function App() {
         isOnline={isOnline}
         isCloudConfigured={Boolean(getSupabaseConfig())}
         onClose={() => setShareModalOpen(false)}
-        onOpenCloudSync={() => setSyncModalOpen(true)}
+        onOpenCloudSync={openCloud}
       />
 
       {(library === undefined || scratchpadOpen) && <ScratchpadWidget

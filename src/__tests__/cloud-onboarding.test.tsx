@@ -2,11 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { CloudSetupPage } from '../components/CloudSetupPage'
 import { repairLink } from '../components/CloudWizard'
 import { CloudSyncModal } from '../components/CloudSyncModal'
 import { CloudPausedDialog } from '../components/CloudPausedDialog'
 import { getSupabaseConfig, saveSupabaseConfig, hasEnvSupabaseConfig } from '../lib/supabase'
 import {
+  normalizeUserSupabaseUrlInput,
   encodeCloudInvite,
   decodeCloudInvite,
   resolveSupabaseEnv,
@@ -91,6 +93,26 @@ it('暂停优先跳转项目概览，桶缺失与权限错误分流', () => {
     expect(repairLink(i, failure(403))[0]).toBe('storage/buckets')
     expect(repairLink(i, failure(503, 'paused'))[0]).toBe('')
   }
+})
+it('仅提取真实 Dashboard 和标准 Data API 地址', () => {
+  for (const input of [
+    url,
+    url + '/rest/v1',
+    url + '/rest/v1/',
+    'https://supabase.com/dashboard/project/leaf/settings/api-keys',
+  ])
+    expect(normalizeUserSupabaseUrlInput(input)).toBe(url)
+  for (const bad of [
+    url + '/rest/v1/foo',
+    url + '/rest/v1/?q=x',
+    url + '.evil/rest/v1/',
+    'https://me@leaf.supabase.co/rest/v1/',
+    'https://me@supabase.com/dashboard/project/leaf',
+    url + '/foo/..',
+  ])
+    expect(validateSupabaseUrl(normalizeUserSupabaseUrlInput(bad)).error).toBeTruthy()
+  expect(validateSupabaseUrl(url + '/rest/v1/').error).toBeTruthy()
+  expect(repairLink(0, failure(401))[0]).toBe('settings/api-keys')
 })
 it('项目地址与密钥防误填', () => {
   expect(validateSupabaseUrl(url).ref).toBe('leaf')
@@ -182,6 +204,60 @@ it('八秒超时与取消使迟到请求失效', async () => {
   ctl.abort()
   await expect(second).rejects.toThrow()
 })
+it('本地新用户逐步建表、自检并保存后直接进入邮箱登录', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ external: {} }))),
+  )
+  const el = document.createElement('div')
+  const root = createRoot(el)
+  const changed = vi.fn()
+  await act(async () =>
+    root.render(
+      <CloudSetupPage
+        syncSummary={{
+          mode: 'local',
+          state: 'local',
+          userId: null,
+          pendingCount: 0,
+          lastSyncedAt: null,
+        }}
+        accountConflict={null}
+        onClose={vi.fn()}
+        onConfigChanged={changed}
+        onAuthSuccess={vi.fn()}
+        onSyncNow={vi.fn()}
+        onSignOut={vi.fn()}
+        onResolveAccountConflict={vi.fn()}
+      />,
+    ),
+  )
+  const click = (label: string) =>
+    act(async () => {
+      Array.from(el.querySelectorAll('button'))
+        .find((b) => b.textContent === label)!
+        .click()
+    })
+  const fill = (selector: string, value: string) =>
+    act(async () => {
+      const input = el.querySelector(selector)!
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  await click('开始图文引导 →')
+  await click('下一步 · 初始化数据表 →')
+  await fill('input', 'https://supabase.com/dashboard/project/leaf/sql/new')
+  await click('已执行或已初始化，下一步')
+  await fill('input[type=password]', anonKey)
+  await click('运行只读自检')
+  expect(getSupabaseConfig()).toBeNull()
+  await click('确认保存并进入登录 →')
+  expect(changed).toHaveBeenCalledOnce()
+  expect(getSupabaseConfig()).toEqual(cfg)
+  expect(el.querySelector('input[type=email]')).toBeTruthy()
+  await act(() => root.unmount())
+})
 it('取消更换保持原配置，半填不锁定，环境配置可自检', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   saveSupabaseConfig(cfg)
@@ -190,17 +266,27 @@ it('取消更换保持原配置，半填不锁定，环境配置可自检', asyn
   const el = document.createElement('div'),
     root = createRoot(el)
   const syncNow = vi.fn()
-  const render = (isOpen: boolean, signedIn = false) =>
+  const onSetup = vi.fn(),
+    onClose = vi.fn()
+  const render = (
+    isOpen: boolean,
+    signedIn = false,
+    Component: typeof CloudSyncModal | typeof CloudSetupPage = CloudSyncModal,
+  ) =>
     act(() =>
       root.render(
-        <CloudSyncModal
+        <Component
+          onSetup={onSetup}
           isOpen={isOpen}
           syncSummary={{
-            mode: signedIn ? 'cloud' : 'local', state: signedIn ? 'synced' : 'local',
-            userId: signedIn ? 'user' : null, pendingCount: 0, lastSyncedAt: null,
+            mode: signedIn ? 'cloud' : 'local',
+            state: signedIn ? 'synced' : 'local',
+            userId: signedIn ? 'user' : null,
+            pendingCount: 0,
+            lastSyncedAt: null,
           }}
           accountConflict={null}
-          onClose={vi.fn()}
+          onClose={onClose}
           onConfigChanged={vi.fn()}
           onAuthSuccess={vi.fn()}
           onSyncNow={syncNow}
@@ -211,48 +297,65 @@ it('取消更换保持原配置，半填不锁定，环境配置可自检', asyn
     )
   await render(true)
   const click = (t: string) =>
-    act(() =>
+    act(async () => {
       Array.from(el.querySelectorAll('button'))
         .find((b) => b.textContent === t)!
-        .click(),
-    )
-  await click('更换云端项目')
-  expect(el.querySelector('details.visual-guide')?.hasAttribute('open')).toBe(false)
+        .click()
+    })
   expect(el.querySelector('dialog.cloud-sync-dialog')).not.toBeNull()
   expect(el.querySelector('.sticky.top-0')).not.toBeNull()
   expect(el.querySelector('button[aria-label="关闭云同步设置"]')?.className).toContain('h-9 w-9')
-  await click('已建好表，直接填 Key')
-  expect(el.querySelector('details.visual-guide')?.hasAttribute('open')).toBe(true)
-  expect(el.textContent).not.toContain('已载入朋友分享的配置')
-  await click('1 · 创建项目')
-  await click('我已有项目，去跑 SQL')
-  expect(el.querySelector('.visual-guide svg')?.textContent).toContain('SQL Editor')
+  await click('打开完整图文向导 / 更换云端项目')
+  expect(onSetup).toHaveBeenCalledOnce()
+  await render(true, false, CloudSetupPage)
+  expect(el.querySelector('dialog.cloud-sync-dialog')).toBeNull()
+  await click('开始图文引导 →')
+  expect(el.querySelector('img')?.src).toContain('guide-step1-new-project.png')
+  await act(() => el.querySelector<HTMLButtonElement>('.shot')!.click())
+  expect(el.querySelector('dialog[open]')).toBeTruthy()
+  await click('关闭大图 ×')
+  expect(el.querySelector('dialog[open]')).toBeNull()
+  await click('下一步 · 初始化数据表 →')
+  expect(el.querySelector('img')?.src).toContain('project-url.png')
+  await click('图 2B · 如何粘贴并运行 SQL')
+  expect(el.querySelector('img')?.src).toContain('sql-editor.png')
   const fill = (selector: string, v: string, proto: object = HTMLInputElement.prototype) =>
     act(() => {
       const field = el.querySelector(selector)!
       Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(field, v)
       field.dispatchEvent(new Event('input', { bubbles: true }))
     })
-  await click('上一步')
-  expect(el.querySelector('.visual-guide svg')?.textContent).toContain('New project')
-  await fill('.invite-panel textarea', encodeCloudInvite(cfg), HTMLTextAreaElement.prototype)
-  expect(el.textContent).toContain('将连接到 ' + url)
-  await click('填入并检测连通')
-  expect(el.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe(anonKey)
-  expect(el.textContent).toContain(
-    '已载入朋友分享的配置，自检通过后点「确认保存连接」即可登录或注册',
-  )
-  expect(el.querySelector('details.visual-guide')?.hasAttribute('open')).toBe(false)
-  expect(el.querySelector('.visual-guide svg')?.textContent).toContain('Publishable key')
-  await click('上一步')
-  await fill('.cloud-guide input', url)
+  await fill('.cloud-guide input', url + '/rest/v1/')
+  expect(el.querySelector('a')?.href).toContain('leaf/integrations/data_api/overview')
   await click('已执行或已初始化，下一步')
-  expect(el.querySelector('details.visual-guide')?.hasAttribute('open')).toBe(true)
-  expect(el.textContent).not.toContain('已载入朋友分享的配置')
+  expect(el.querySelector('a')?.href).toContain('leaf/settings/api-keys')
   await fill('input[type=password]', 'sb_secret_x')
   expect(el.textContent).toContain('私密密钥')
   await fill('.cloud-guide input', 'https://new.supabase.co')
   expect(el.querySelector<HTMLInputElement>('input[type=password]')!.value).toBe('')
+  await click('← 返回笔记')
+  expect(onClose).toHaveBeenCalledOnce()
+  expect(getSupabaseConfig()).toEqual(cfg)
+  await click('0 · 选择方式')
+  await fill('.invite-panel textarea', encodeCloudInvite(cfg), HTMLTextAreaElement.prototype)
+  expect(el.textContent).toContain('将连接到 ' + url)
+  await click('填入并检测连通 →')
+  expect(el.textContent).toContain('朋友分享的项目 · ' + url)
+  expect(el.querySelector('input[type=password]')).toBeNull()
+  expect(el.textContent).toContain('已载入朋友分享的配置')
+  expect(el.querySelector('.visual-guide details')?.hasAttribute('open')).toBe(false)
+  expect(el.querySelector('img')?.src).toContain('api-keys.png')
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ external: {} }))),
+  )
+  vi.stubGlobal('confirm', () => true)
+  await click('运行只读自检')
+  await act(async () => {
+    el.querySelector<HTMLButtonElement>('.cloud-guide .primary')!.click()
+  })
+  expect(el.textContent).toContain('登录并同步')
+  expect(el.querySelector('[aria-current=step]')?.textContent).toContain('4 ·')
   await render(false)
   expect(getSupabaseConfig()).toEqual(cfg)
   vi.stubEnv('VITE_SUPABASE_ANON_KEY', anonKey)
@@ -379,17 +482,14 @@ it('CloudPausedDialog 使用原生 dialog 展示直达链接并回调重试与�
   const onDismiss = vi.fn()
   await act(() =>
     root.render(
-      <CloudPausedDialog
-        isOpen
-        projectUrl={url}
-        onRetrySync={onRetrySync}
-        onDismiss={onDismiss}
-      />,
+      <CloudPausedDialog isOpen projectUrl={url} onRetrySync={onRetrySync} onDismiss={onDismiss} />,
     ),
   )
   expect(el.querySelector('dialog.cloud-paused-dialog')).not.toBeNull()
   expect(el.textContent).toContain('云端数据库可能已休眠（数据安全无损）')
-  const link = el.querySelector<HTMLAnchorElement>('a[href="https://supabase.com/dashboard/project/leaf"]')
+  const link = el.querySelector<HTMLAnchorElement>(
+    'a[href="https://supabase.com/dashboard/project/leaf"]',
+  )
   expect(link?.textContent).toContain('前往 Supabase 唤醒 (Restore)')
   expect(link?.getAttribute('target')).toBe('_blank')
   expect(link?.getAttribute('rel')).toContain('noopener')

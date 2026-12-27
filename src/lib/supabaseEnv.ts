@@ -1,10 +1,18 @@
 /// <reference lib="dom" />
+export function normalizeUserSupabaseUrlInput(raw: string) {
+  const value = raw.trim()
+  const dashboard =
+    /^https:\/\/supabase\.com\/dashboard\/project\/([a-z0-9]{1,63})(?:\/[^@\s\\]*)?$/.exec(value)
+  if (dashboard) return 'https://' + dashboard[1] + '.supabase.co'
+  return value.replace(/^(https:\/\/[a-z0-9]{1,63}\.supabase\.co)\/rest\/v1\/?$/, '$1')
+}
+
 export function validateSupabaseUrl(input: string) {
   const raw = input.trim()
   try {
     const u = new URL(raw)
     if (
-      !/^https:\/\//i.test(raw) ||
+      !/^https:\/\/[^/?#\s]+\/?$/i.test(raw) ||
       u.username ||
       u.password ||
       raw.includes('@') ||
