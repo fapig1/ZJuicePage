@@ -71,7 +71,7 @@ export function BadgePopover({ noteId,index,dismiss,word, external, badge, color
         {gloss ? <strong className="mr-auto truncate">{word}</strong> :
           <span className="badge-sample mr-auto"><BadgeIcon shape={badge.shape} color={color} /></span>}
         {answer && <button aria-label="收起答案" onClick={onToggleReveal}><ChevronUp size={16} /></button>}
-        {gloss&&word&&actions?.dictionary&&<button className="dict-link" onClick={()=>{dismiss?.();actions.dictionary?.(word,badge.body,noteId && index !== undefined ? {mode:'gloss',id:noteId,index,word,badge} : undefined)}}>{entry || actions.hasEntry?.(word)?'词典详情':'建入词典'} ↗</button>}
+        {gloss&&word&&actions?.dictionary&&(!actions.readingVolume||entry)&&<button className="dict-link" onClick={()=>{dismiss?.();actions.dictionary?.(word,badge.body,noteId && index !== undefined ? {mode:'gloss',id:noteId,index,word,badge} : undefined)}}>{entry || actions.hasEntry?.(word)?'词典详情':'建入词典'} ↗</button>}
         {onExpand && !answer && !live && <button title="右侧分栏展开" aria-label="右侧分栏展开" onClick={onExpand}><Columns2 size={15}/></button>}
         {onEdit && <button aria-label="编辑" onClick={onEdit}><Pencil size={14} /><span className="sr-only">编辑</span></button>}
         {onDelete && <button aria-label="删除" onClick={onDelete}><Trash2 size={14} /></button>}

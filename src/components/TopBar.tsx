@@ -1,4 +1,4 @@
-import {History,Archive} from 'lucide-react'
+import {History,Archive,BookOpen,Keyboard} from 'lucide-react'
 import { SplitActions } from './SplitActions'
 import { Home, Crumbs } from './NoteTabs'
 import {
@@ -32,6 +32,9 @@ import type { Note, ViewMode } from '../types/note'
 
 interface TopBarProps {
   note: Note | null
+  historyButtons?:React.ReactNode
+  readVolume?:()=>void
+  shortcuts?:()=>void
   onLibrary?: (path?: string) => void
   folders: string[]
   headingCount: number
@@ -61,7 +64,7 @@ interface TopBarProps {
 
 export function TopBar({
   note,
-  onLibrary,
+  onLibrary,historyButtons,readVolume,shortcuts,
   folders,
   headingCount,
   sidebarOpen,
@@ -146,6 +149,8 @@ export function TopBar({
     'w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer'
   const menuIconClass = 'size-[15px] shrink-0 text-[var(--text-secondary)]'
   const vaultActions = onVault && <>
+    {readVolume&&<button className={menuActionClass+' h-8'} onClick={()=>{closeMobileMenu();setExportOpen(false);readVolume()}}><BookOpen size={15} className={menuIconClass}/>合卷连读本目录</button>}
+    {shortcuts&&<button className={menuActionClass} onClick={()=>{closeMobileMenu();setExportOpen(false);shortcuts()}}><Keyboard size={15} className={menuIconClass}/>快捷键速查</button>}
     {note&&!note.isDeleted&&<button className={menuActionClass} onClick={()=>{closeMobileMenu();setExportOpen(false);onVault?.('history')}}><History size={15} className={menuIconClass}/>历史快照</button>}
     <button className={menuActionClass} onClick={()=>{closeMobileMenu();setExportOpen(false);onVault?.('backup')}}><Archive size={15} className={menuIconClass}/>备份与导入</button>
   </>
@@ -177,7 +182,7 @@ export function TopBar({
       <header className="grid md:hidden h-12 px-2 grid-cols-[1fr_auto_1fr] items-center gap-1 border-b border-[var(--border-subtle)] select-none">
         {/* Left cell: Sidebar + Quick Create */}
         <div className="justify-self-start flex items-center gap-0.5 min-w-0">
-          {onLibrary && <Home go={() => onLibrary()} />}
+          {onLibrary && <Home go={() => onLibrary()} />}{historyButtons}
           {(!sidebarOpen || focusMode) && (
             <button
               type="button"
@@ -506,7 +511,7 @@ export function TopBar({
       <header className="hidden md:flex h-12 px-3 lg:px-4 border-b border-[var(--border-subtle)] items-center justify-between gap-2 select-none">
         {/* Left controls: Sidebar + Pin + Folder */}
         <div className="flex items-center gap-1 min-w-0">
-          {onLibrary && <Home go={() => onLibrary()} />}
+          {onLibrary && <Home go={() => onLibrary()} />}{historyButtons}
           <button
               type="button"
               onClick={onToggleSidebar}

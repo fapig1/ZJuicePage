@@ -77,6 +77,8 @@ interface Props {
   newFolder: (p: string) => void
   rename: (p: string, dest: string) => void
   edit: (items: Note[], patch: (n: Note) => Partial<Note>, done?: () => void) => void
+  readVolume?:(folder:string)=>void
+  eligible?:(folder:string)=>boolean
   exportBook: (p: string, items?: Note[]) => void
 }
 function Modal({ children, close }: { children: ReactNode; close: () => void }) {
@@ -118,7 +120,7 @@ export function Library({
   newFolder,
   rename,
   edit,
-  exportBook,
+  readVolume,eligible,exportBook,
 }: Props) {
   const split = useContext(SplitActions)
   const [section, setSection] = useState(
@@ -171,6 +173,7 @@ export function Library({
       style={{ background: colors[resolveDictionarySubjectColor(s, m)] || 'var(--border-strong)' }}
     />
   )
+  const book=dict&&subject?'词典/'+subject:path
   function download(s: string, list = subjects.get(s)!) {
     const a = document.createElement('a')
     a.download = s + ' · 词典.md'
@@ -489,6 +492,7 @@ export function Library({
             <h1>{sections[section]}</h1>
           )}
           <div className="lib-space" />
+          {book&&eligible?.(book)&&<button onClick={()=>readVolume?.(book)}><BookOpen size={15}/>合卷连读</button>}
           {current && !current.isDeleted && (
             <button onClick={() => open(current.id)}>
               <Undo2 size={15} />
@@ -799,6 +803,7 @@ export function Library({
         menu && (
           <Modal close={close}>
             <h3>{menu}</h3>
+            {eligible?.(menu)&&<button onClick={()=>readVolume?.(menu)}>合卷连读</button>}
             <button onClick={() => ask('新建子文件夹', menu + '/')}>新建子文件夹</button>
             <div className="lib-colors">
               {(Object.keys(colors) as FolderColorId[]).map((c) => (
