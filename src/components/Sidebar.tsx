@@ -24,7 +24,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { defaultSort, readListSort, saveListSort, sortList, type ListSort } from '../lib/sidebarSort'
 import { extractExcerpt } from '../lib/markdown'
 import { formatRelativeTime } from '../lib/utils'
 import type {
@@ -127,6 +128,14 @@ export function Sidebar(props: SidebarProps) {
     onOpenSyncModal,
   } = props
   const tree = props.tree && filter !== 'trash'
+  const [sort, setSort] = useState(readListSort)
+  const ordered = useMemo(() => tree ? notes : sortList(notes, sort, filter === 'trash'),
+    [tree, notes, sort, filter])
+  function changeSort(next: ListSort) {
+    setSort(next)
+    saveListSort(next)
+  }
+  const direction = sort.dir === 'asc' ? '切换为降序' : '切换为升序'
   const [foldersExpanded, setFoldersExpanded] = useState(true)
   const [creatingFolder, setCreatingFolder] = useState(false)
   const [newFolderInput, setNewFolderInput] = useState('')
@@ -541,6 +550,26 @@ export function Sidebar(props: SidebarProps) {
         </div>
       )}
 
+      {!tree && (
+        <div className="flex shrink-0 items-center justify-end gap-1 px-3 pt-1" role="group" aria-label="列表排序">
+          <div className="segmented">
+            {(['updated', 'title'] as const).map(by => {
+              const label = by === 'title' ? '按名称自然排序' : '按最近编辑排序'
+              return (
+                <button key={by} type="button" title={label} aria-label={label}
+                  aria-pressed={sort.by === by} onClick={() => by !== sort.by && changeSort(defaultSort(by))}>
+                  {by === 'title' ? '名称' : '编辑'}
+                </button>
+              )
+            })}
+          </div>
+          <button type="button" className="btn btn-micro" title={direction} aria-label={direction}
+            onClick={() => changeSort({ ...sort, dir: sort.dir === 'asc' ? 'desc' : 'asc' })}>
+            {sort.dir === 'asc' ? '↑' : '↓'}
+          </button>
+        </div>
+      )}
+
       {/* Note List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
         {tree ? (
@@ -552,7 +581,7 @@ export function Sidebar(props: SidebarProps) {
             <p>{filter === 'trash' ? '回收站空空如也' : '没有匹配的笔记'}</p>
           </div>
         ) : (
-          notes.map((n) => {
+          ordered.map((n) => {
             const isActive = n.id === activeNoteId
             return (
               <div className="relative group" key={n.id} draggable={!n.isDeleted} onDragStart={e=>e.dataTransfer.setData(noteDrag,n.id)}>
