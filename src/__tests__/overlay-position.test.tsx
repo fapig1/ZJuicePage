@@ -41,6 +41,33 @@ afterEach(() => {
 })
 
 describe('overlayPosition helpers', () => {
+  const badge = {
+    rect: { left: 1080, right: 1104, top: 320, bottom: 344 },
+    viewport: { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 },
+    touch: false,
+  }
+
+  it('preserves the line-end anchor without an outline', () => {
+    expect(calculateBadgePopoverPos({ ...badge, mode: 'note' }))
+      .toEqual({ left: 1080, above: false, top: 344, paddingTop: 7 })
+  })
+
+  it.each(['gloss', 'note', 'answer'] as const)('keeps %s clear of the outline and line', mode => {
+    const params = { ...badge, mode, outlineLeft: 1140 }
+    const pos = calculateBadgePopoverPos(params)
+    expect(pos.left + (mode === 'gloss' ? 276 : 288)).toBe(1128)
+    expect(pos.left).toBeGreaterThanOrEqual(8)
+    expect(pos.top).toBe(344)
+    const above = calculateBadgePopoverPos({ ...params, rect: { ...badge.rect, top: 740, bottom: 764 } })
+    expect(above.above).toBe(true)
+    expect(above.bottom).toBe(Math.max(8, window.innerHeight - 740))
+  })
+
+  it('respects the left margin when the outline leaves too little space', () => {
+    expect(calculateBadgePopoverPos({ ...badge, mode: 'note', outlineLeft: 90,
+      viewport: { ...badge.viewport, right: 360, width: 360 } }).left).toBe(8)
+  })
+
   it('detects touch and pen contexts while honoring explicit mouse input', () => {
     expect(isTouchOrPenInput('touch')).toBe(true)
     expect(isTouchOrPenInput('pen')).toBe(true)
