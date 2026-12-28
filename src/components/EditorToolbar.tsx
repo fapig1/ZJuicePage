@@ -176,10 +176,12 @@ export function EditorToolbar({
   }, [menu, mobile, dismiss, focusEditor, updateMenu])
   const tint = HIGHLIGHT_PALETTE.find((p) => p.id === (activeHighlightColor ?? lastHighlightColor))
   const viewport = getViewportBounds()
+  // 30px rows, 12px padding, 4px paragraph margin and 9px around list controls.
+  const moreHeight = more.length * 30 + 16 + (listAction ? 69 : 0) + (mobile ? 30 : 0)
   const subPlacement = calculateSubmenuPlacement({
     bubbleTop: top,
     bubblePlacement: placement,
-    menuHeight: menu === 'colors' ? 48 : listAction ? 326 : 256,
+    menuHeight: menu === 'colors' ? 48 : moreHeight,
     viewport,
   })
   return (
@@ -330,7 +332,7 @@ export function EditorToolbar({
               ? {
                   bottom: 'calc(100% + 6px)',
                   left: 8,
-                  maxHeight: Math.max(80, viewport.height - 64),
+                  maxHeight: Math.max(0, viewport.height - (tablet ? 58 + Math.max(0, 28 - bottom) : 54)),
                 }
               : subPlacement.openAbove
                 ? { bottom: 42, maxHeight: subPlacement.maxHeight }
