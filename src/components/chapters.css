@@ -119,6 +119,11 @@
   text-align: left;
   border-radius: 8px;
 }
+.tree-menu button.btn {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+}
 .tree-menu select,
 .chapter-dialog input:not([type='checkbox']) {
   width: 100%;

@@ -607,12 +607,12 @@ export function Library({help,restore:restoreSamples,cloud,
               e.target.value = ''
             }}
           />
-          <button className="btn btn-secondary" title="备份与导入" onClick={backup}><VaultIcon size={16}/>备份与导入</button>
-          <button className="btn btn-secondary" title="导入 .md" onClick={() => file.current?.click()}>
+          <button className="btn btn-tool" title="备份与导入" onClick={backup}><VaultIcon size={16}/>备份与导入</button>
+          <button className="btn btn-tool" title="导入 .md" onClick={() => file.current?.click()}>
             <Upload size={16} />
             导入
           </button>
-          <button className="btn btn-secondary"
+          <button className="btn btn-tool"
             title="导出当前目录"
             disabled={!items.length}
             onClick={() =>
@@ -746,8 +746,11 @@ export function Library({help,restore:restoreSamples,cloud,
               '没有匹配的笔记'
             ) : (
               <>
-                这里还没有笔记 · <button className="btn btn-primary" onClick={() => create(path)}>新建笔记</button> /{' '}
-                <button onClick={restoreSamples}>恢复互动示例</button>
+                <p>这里还没有笔记</p>
+                <div className="lib-empty-actions">
+                  <button className="btn btn-primary" onClick={() => create(path)}>新建笔记</button>
+                  <button className="btn btn-secondary" onClick={restoreSamples}>恢复互动示例</button>
+                </div>
               </>
             )}
           </div>

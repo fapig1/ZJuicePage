@@ -398,6 +398,16 @@ article:focus-within .lib-short {
   padding: 12vh 0;
   color: var(--text-muted);
 }
+.lib-empty-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.lib-empty-actions button {
+  min-width: 112px;
+}
 .lib-modal {
   margin: auto;
   background: var(--bg-surface);
@@ -417,6 +427,11 @@ article:focus-within .lib-short {
 }
 .lib-modal button {
   width: 100%;
+}
+.lib-modal button.btn-tool {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
 }
 .lib-modal .lib-close {
   float: right;

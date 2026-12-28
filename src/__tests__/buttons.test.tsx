@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { Sidebar } from '../components/Sidebar'
 import { DEFAULT_TYPOGRAPHY } from '../components/TypographyPopover'
+import library from '../styles/library.css?raw'
+import chapters from '../components/chapters.css?raw'
 import css from '../styles/buttons.css?raw'
 import badge from '../components/BadgeEditorModal.tsx?raw'
 import share from '../components/ShareModal.tsx?raw'
@@ -54,4 +56,23 @@ it.each([['批注', badge], ['分享', share], ['备份', backup]])('%s 弹窗�
   expect(source).toContain('btn btn-primary')
   expect(source).toContain('btn btn-secondary')
   expect(source).toMatch(/btn btn-secondary[^"]*" data-tone="danger"/)
+})
+
+it('目录动作在桌面静止时释放宽度且保留 Tab 入口', () => {
+  const collapsed = css.split('.group:not(:hover, :focus-within) > .folder-slot > .folder-actions {')[1].split('}')[0]
+  expect(collapsed).toContain('width: 0')
+  expect(collapsed).toContain('overflow: hidden')
+  expect(collapsed).toContain('pointer-events: none')
+  expect(collapsed).not.toMatch(/display:\s*none|visibility:\s*hidden/)
+  expect(css).toMatch(/\.folder-actions button\.btn\.btn-micro\s*\{[^}]*width: 36px; height: 36px/)
+})
+
+it.each([
+  [library, '.lib-modal button.btn-tool'],
+  [chapters, '.tree-menu button.btn'],
+])('菜单危险项与其他项目左对齐 %#', (sheet, selector) => {
+  const rule = sheet.split(selector + ' {')[1].split('}')[0]
+  expect(rule).toContain('display: flex')
+  expect(rule).toContain('justify-content: flex-start')
+  expect(rule).toContain('text-align: left')
 })

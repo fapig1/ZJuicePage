@@ -133,17 +133,19 @@ button.btn[data-tone="danger"] {
 dialog button.btn.btn-micro { width: 36px; height: 36px; }
 .folder-slot { display: grid; justify-items: end; align-items: center; flex: none; }
 .folder-slot > * { grid-area: 1 / 1; }
-.folder-slot > span { visibility: hidden; }
+.folder-slot > span { width: 0; overflow: hidden; visibility: hidden; }
 .folder-actions { display: flex; gap: 2px; }
 @media (hover: hover) and (pointer: fine) and (min-width: 768px) {
   .group:not(:hover, :focus-within) > .folder-slot > .folder-actions {
+    width: 0;
+    overflow: hidden;
     opacity: 0;
     pointer-events: none;
   }
-  .group:not(:hover, :focus-within) > .folder-slot > span { visibility: visible; }
+  .group:not(:hover, :focus-within) > .folder-slot > span { width: auto; visibility: visible; }
 }
 @media (hover: none), (max-width: 767px), (pointer: coarse) {
-  .folder-actions button.btn.btn-micro { width: 40px; height: 40px; }
+  .folder-actions button.btn.btn-micro { width: 36px; height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
   :is(button, .btn) {
