@@ -314,6 +314,12 @@ export function TiptapTools({
       }
       return true
     }
+    if (action === 'imageRow') {
+      if (clean()) e.chain().focus().insertContent({
+        type: 'imageRow', content: [{type:'figureImage'}, {type:'figureImage'}],
+      }).run()
+      return
+    }
     if (action === 'image') {
       const picker = document.createElement('input')
       picker.type = 'file'
@@ -753,6 +759,7 @@ export function TiptapTools({
                       ordered: '1.',
                       codeblock: '</>',
                       mathblock: 'Σ',
+                      imageRow: '◫',
                       image: '▧',
                       table: '⊞',
                       rule: '—',

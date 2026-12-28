@@ -1,3 +1,4 @@
+import imageRowCss from './imageRow.css?raw'
 import katexCssRaw from 'katex/dist/katex.min.css?raw'
 import type { FontMode, ThemeMode } from '../types/note'
 
@@ -156,6 +157,7 @@ export function buildExportCss(theme: ThemeMode, font: FontMode, forPrint = fals
       : '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Inter, system-ui, -apple-system, sans-serif'
 
   return `
+    ${imageRowCss}
     :root {
       --bg-app: ${forPrint ? '#ffffff' : palette.bgApp};
       --text-primary: ${forPrint ? '#18181b' : palette.textPrimary};

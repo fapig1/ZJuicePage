@@ -15,6 +15,7 @@ export const blocks = [
   ['ordered', '有序列表', 'youxuliebiao yxlb lb ordered list'],
   ['codeblock', '代码块', 'daimakuai dm code'],
   ['mathblock', '公式块', 'gongshikuai gs math formula'],
+  ['imageRow', '双图对照', '双图 并排 shuangtu st bingpai bp compare row'],
   ['image', '图片', 'tupian tp image picture'],
   ['table', '表格', 'biaoge bg table'],
   ['rule', '分割线', 'fengexian fg divider rule'],

@@ -169,6 +169,15 @@ const InlineImage = Node.create({
   ],
 })
 
+const ImageRow = Node.create({
+  name: 'imageRow',
+  group: 'block',
+  content: 'figureImage{2,3}',
+  isolating: true,
+  addAttributes: () => attributes({ mode: 'auto' }),
+  renderHTML: () => ['div', { class: 'folio-row' }, 0],
+})
+
 export const FigureImage = Node.create({
   name: 'figureImage',
   group: 'block',
@@ -512,7 +521,7 @@ const Protocol = Extension.create({
               ![gap.nodeBefore, gap.nodeAfter].every(
                 (n) =>
                   n &&
-                  ['table', 'codeBlock', 'blockMath', 'figureImage', 'blockquote'].includes(
+                  ['table', 'codeBlock', 'blockMath', 'figureImage', 'imageRow', 'blockquote'].includes(
                     n.type.name,
                   ),
               )
@@ -712,6 +721,7 @@ export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
     views ? InlineMath.extend({ addNodeView: () => views.inlineMath }) : InlineMath,
     views ? BlockMath.extend({ addNodeView: () => views.blockMath }) : BlockMath,
     views ? InlineImage.extend({ addNodeView: () => views.inlineImage }) : InlineImage,
+    views ? ImageRow.extend({ addNodeView: () => views.imageRow }) : ImageRow,
     views ? FigureImage.extend({ addNodeView: () => views.figureImage }) : FigureImage,
     BlockKeys,
     Protocol,

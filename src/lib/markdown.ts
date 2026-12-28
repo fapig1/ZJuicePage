@@ -1,3 +1,4 @@
+import { columns, rowTokenizer, rowWeights } from './imageRow'
 import { wikiExtension } from './wikilinks'
 import { callouts, calloutPrefix, type Callout } from './callouts'
 import { privateImagePattern, figureLayout } from './imageMarkdown'
@@ -280,7 +281,21 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
 
   const markedInstance = new Marked({ gfm: true, breaks: true })
   markedInstance.use({
-    extensions: [mathBlockExtension, mathInlineExtension, highlightExtension, wikiExtension],
+    extensions: [{
+      ...rowTokenizer,
+      renderer(token) {
+        const cells: string[] = token.cells
+        const html = cells.map(cell => this.parser.parse(markedInstance.lexer(cell)))
+        if (cells.length === 1) return html[0]
+        const aspects = cells.map(cell => {
+          const size = cell.split('\n').map(line => figureLayout.exec(line)).find(Boolean)
+          return Number(size?.[3]) / Number(size?.[4])
+        })
+        const weights = rowWeights(token.mode, aspects)
+        return '<div class="folio-row" data-row-mode="'+token.mode+'" data-columns="'+weights.join(':')+'">' +
+          html.map(body => '<figure>'+body+'</figure>').join('') + '</div>'
+      },
+    }, mathBlockExtension, mathInlineExtension, highlightExtension, wikiExtension],
     tokenizer: emphasisTokenizer,
   })
 
@@ -345,8 +360,12 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
       ...(options.badgeBody ? ['data-shape', 'data-mode', 'data-id', 'data-body'] : [])],
   })
 
-  // Strip any forged or unmatched data-ink-math-slot attributes before inserting KaTeX HTML
-  const cleaned = sanitized.replace(/\sdata-ink-math-slot="([^"]*)"/g, (full, key: string) => {
+  // Only numeric tracks may cross the sanitizer boundary.
+  const cleaned = sanitized.replace(/<div class="folio-row" data-row-mode="(auto|[\d:]+)" data-columns="([\d.e+:-]+)"/g, (attr, mode:string, value:string) => {
+    const weights = value.split(':').map(Number)
+    return weights.length >= 2 && weights.length <= 3 && weights.every(n => Number.isFinite(n) && n > 0)
+      ? '<div class="folio-row" data-row-mode="'+mode+'" style="grid-template-columns:'+columns(weights)+'"' : attr
+  }).replace(/\sdata-ink-math-slot="([^"]*)"/g, (full, key: string) => {
     return mathSlots.has(key) ? full : ''
   })
 
@@ -750,7 +769,7 @@ function visibleFigureCaptions(markdown: string) {
     if (!match) return line
     // Encode as text before parsing, so a caption cannot introduce Markdown or HTML.
     const text = match[1].replace(/\\(["\\])/g, '$1')
-    return '\n*' + Array.from(text, ch => '&#' + ch.codePointAt(0) + ';').join('') + '*\n'
+    return line + '\n\n*' + Array.from(text, ch => '&#' + ch.codePointAt(0) + ';').join('') + '*\n'
   }).join('\n')
 }
 

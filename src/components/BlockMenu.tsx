@@ -26,7 +26,7 @@ export function BlockMenu({ bridge, editor, mobile, format, badge, image }: Prop
   const [plus, setPlus] = useState<Anchor>()
   const [index, setIndex] = useState(0)
   const list = useRef<HTMLDivElement>(null)
-  const choices = filterBlocks(menu?.trigger?.query ?? '')
+  const choices = filterBlocks(menu?.trigger?.query ?? '').filter(item => item[0] !== 'imageRow')
   const close = () => setMenu(undefined)
   function open(trigger?: Trigger) {
     const view = editor.current

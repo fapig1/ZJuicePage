@@ -1,3 +1,4 @@
+import { combine, rowAt, imageRow, changeRow, icon } from './imageRowView'
 import { tiptapToMarkdown, UnsafeMarkdownError } from './markdownCodec'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { normalizeCaption } from '../imageMarkdown'
@@ -13,6 +14,7 @@ import { chapters, hiddenAt } from './chapters'
 import type { FigureAttrs } from './extensions'
 
 export interface LightboxImage {
+  step?: (direction: number) => void
   url: string
   caption: string
   alt: string
@@ -115,6 +117,7 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     dom.contentEditable = 'false'
     return { dom, stopEvent: () => true, ignoreMutation: () => true }
   }
+  let drag: (() => number | undefined) | undefined
   const figure: NodeViewRenderer = ({ node, getPos, view, editor }) => {
     const inline = node.type.name === 'inlineImage'
     const dom = document.createElement(inline ? 'span' : 'figure')
@@ -178,6 +181,7 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       const { supabase, isOnline } = options()
       const valid = () => alive && active && id === generation && src === current.attrs.src
       mountControls()
+      if (!src) return
       loading = true
       delete frame.dataset.failed
       try {
@@ -232,13 +236,82 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         if (pending === request) pending = undefined
       })
     }
+    function chooseFile() {
+      const picker = document.createElement('input')
+      picker.type = 'file'
+      picker.accept = 'image/*'
+      picker.onchange = () => upload(picker.files?.[0])
+      picker.click()
+    }
+    function upload(file?: File) {
+      const old = current.attrs.src
+      if (file?.type.startsWith('image/') && editor.isEditable)
+        options().upload(file, a => { if (alive && old === current.attrs.src) patch(a) })
+    }
+    if (!inline) {
+      frame.onpaste = e => {
+        if (current.attrs.src || !editor.isEditable) return
+        e.preventDefault()
+        e.stopPropagation()
+        const data = e.clipboardData
+        const file = data?.files[0] ?? Array.from(data?.items ?? [])
+          .find(item => item.type.startsWith('image/'))?.getAsFile()
+        upload(file ?? undefined)
+      }
+      frame.ondragstart = e => {
+        if (!editor.isEditable || !current.attrs.src) { e.preventDefault(); return }
+        e.stopPropagation()
+        drag = getPos
+        e.dataTransfer?.setData('application/x-folio-image', 'figure')
+      }
+      frame.ondragend = () => {
+        drag = undefined
+        root.querySelectorAll('.folio-frame[data-edge]').forEach(el => el.removeAttribute('data-edge'))
+      }
+      frame.ondragleave = e => {
+        if (!frame.contains(e.relatedTarget as Node)) delete frame.dataset.edge
+      }
+      frame.ondragover = e => {
+        const pos = getPos(), from = drag?.()
+        if (!editor.isEditable || pos === undefined) return
+        e.stopPropagation()
+        delete frame.dataset.edge
+        const empty = !current.attrs.src
+        if (from === pos) return
+        if (from === undefined && (!empty || !e.dataTransfer?.types.includes('Files'))) return
+        const target = rowAt(view.state.doc, pos)
+        const source = from === undefined ? undefined : rowAt(view.state.doc, from)
+        if (source && source.start !== target?.start) return
+        if (empty) frame.dataset.edge = 'fill'
+        else {
+          if (!source && target?.row.childCount === 3) return
+          const box = frame.getBoundingClientRect()
+          const x = (e.clientX - box.left) / box.width
+          if (!source && x > 0.28 && x < 0.72) return
+          frame.dataset.edge = x < 0.5 ? 'left' : 'right'
+        }
+        e.preventDefault()
+      }
+      frame.ondrop = e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const pos = getPos(), from = drag?.(), edge = frame.dataset.edge
+        delete frame.dataset.edge
+        drag = undefined
+        if (from !== undefined && pos !== undefined && edge) combine(editor,pos,from,edge==='left')
+        else if (!current.attrs.src) upload(e.dataTransfer?.files[0])
+      }
+    }
     frame.onclick = () => {
+      if (!current.attrs.src) { if (editor.isEditable) chooseFile(); return }
       if (!img.parentElement) {
         void activate(true, true)
         return
       }
       const pin = blob ? pool.acquire(current.attrs.src, blob) : null
+      const group = Array.from(dom.closest('.folio-row')?.querySelectorAll<HTMLButtonElement>('.folio-frame') ?? []).filter(el=>el.querySelector('img'))
       options().lightbox({
+        step: group.length > 1 ? direction => group[(group.indexOf(frame)+direction+group.length)%group.length].click() : undefined,
         url: img.src,
         caption: current.attrs.caption,
         alt: img.alt,
@@ -301,6 +374,21 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         }
         return
       }
+      const pos = getPos()
+      if (pos !== undefined && rowAt(view.state.doc,pos)) {
+        const action = (kind:'detach'|'remove') => {
+          const p = getPos()
+          if (p !== undefined) changeRow(editor,p,kind)
+        }
+        tools.append(icon('移出并排','M4 4h16v6H4zM12 12v9m-5-5 5 5 5-5',()=>action('detach')),
+          icon('替换','M3 12a9 9 0 1 1 3 7M3 5v7h7',chooseFile),
+          icon('删除','M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15',()=>action('remove')))
+        return
+      }
+      tools.append(icon('并排对照','M2 4h20v16H2zM12 4v16',()=>{
+        const p = getPos()
+        if (p !== undefined) combine(editor,p)
+      }))
       for (const [name, width] of [
         ['窄', 'narrow'],
         ['中', 'medium'],
@@ -317,20 +405,7 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         const b = control(name, () => patch({ align }))
         toggles.push(() => b.setAttribute('aria-pressed', String(current.attrs.align === align)))
       }
-      control('替换', () => {
-        const picker = document.createElement('input')
-        picker.type = 'file'
-        picker.accept = 'image/*'
-        const old = current.attrs.src
-        picker.onchange = () => {
-          const file = picker.files?.[0]
-          if (file)
-            options().upload(file, (a) => {
-              if (alive && old === current.attrs.src) patch(a)
-            })
-        }
-        picker.click()
-      })
+      control('替换', chooseFile)
       control('删除', () => {
         const p = getPos()
         if (p !== undefined) view.dispatch(view.state.tr.delete(p, p + 1))
@@ -339,6 +414,9 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     }
     function sync() {
       const a = current.attrs
+      dom.classList.toggle('folio-slot', !a.src)
+      if (!inline) frame.draggable = !!a.src
+      frame.setAttribute('aria-label', a.src ? '查看大图' : '选择图片或粘贴截图')
       dom.dataset.width = a.width
       dom.dataset.align = a.align
       if (!composing && caption.value !== a.caption) caption.value = a.caption
@@ -398,6 +476,7 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     views: {
       inlineMath: math,
       blockMath: math,
+      imageRow,
       figureImage: figure,
       inlineImage: figure,
       anchorBadge: anchor,
