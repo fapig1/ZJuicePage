@@ -1315,7 +1315,7 @@ export function App() {
     void batch(async () => {
       const before = notesRef.current.filter((n) => rewrite(n.folder) !== n.folder)
       if (accountConflictRef.current) throw new Error()
-      const updated = before.map((n) =>
+      const updated = await updateLibraryNotes(before, (n) =>
         claimSeedOwnership(
           n,
           {
@@ -1330,7 +1330,6 @@ export function App() {
         ),
       )
       before.forEach(n=>void takeSnapshot(n,'before-batch'))
-      await putNotes(updated, before)
       if (userId !== userIdRef.current) return
       // Preserve edits typed while IndexedDB was committing the folder change.
       const byId = new Map(

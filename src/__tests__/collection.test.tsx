@@ -6,8 +6,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { prepareCollection, parseCollection, forkCollection, collectionId } from '../lib/collection'
 import { loadLibrary } from '../lib/libraryMeta'
 import { sampleNote } from '../lib/onboardingSamples'
-import { getAllNotes, putNote, insertCollection, updateLibraryNotes, hardDeleteNotes, getNote } from '../lib/db'
+import { getAllNotes, putNote, insertCollection, updateLibraryNotes, hardDeleteNotes, getNote, saveLocalImage } from '../lib/db'
 import { fetchSharedNoteByToken, publishOrUpdateCloudShare, revokeCloudShare } from '../lib/share'
+import { rewritePath } from '../lib/worktree'
 import { SyncCoordinator } from '../lib/sync'
 import * as images from '../lib/images'
 import { Library } from '../components/Library'
@@ -282,4 +283,81 @@ it('rejects a changed folder atomically and preserves recycling across a late pu
   } as unknown as SupabaseClient
   await new SyncCoordinator().pushSingleNoteCAS(a, client, 'reader')
   expect(await getNote(a.id)).toMatchObject({ isDeleted: true, serverVersion: 1, syncStatus: 'pending' })
+})
+
+function syncClient(onInsert: (id: string) => Promise<void>) {
+  return {
+    from: () => ({
+      select: () => ({
+        eq: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }),
+      }),
+      insert: ({ id }: { id: string }) => ({
+        select: () => ({
+          single: async () => {
+            await onInsert(id)
+            return { data: { version: 1, updated_at: new Date().toISOString() }, error: null }
+          },
+        }),
+      }),
+    }),
+  } as unknown as SupabaseClient
+}
+
+it.each(['renamed', ''])('changes a folder to "%s" after migration but before push returns', async dest => {
+  const ownerId = 'rename-' + dest
+  const row = { ...make('chapter', '![x](local-img://figure)', 'volume/sub'), ownerId }
+  await putNote(row)
+  await saveLocalImage({
+    id: 'figure', blob: new Blob(['x']), mimeType: 'image/png', fileName: 'figure.png',
+    createdAt: row.createdAt, uploadedPath: ownerId + '/figure.png',
+  })
+  const supabase = syncClient(async () => {
+    await updateLibraryNotes([row], live => ({
+      ...live,
+      folder: rewritePath(live.folder, 'volume', dest),
+      localRevision: live.localRevision + 1,
+    }))
+  })
+  const result = await new SyncCoordinator().fullSync({ supabase, userId: ownerId })
+  expect(result.syncedCount).toBe(1)
+  expect(await getNote(row.id)).toMatchObject({
+    folder: dest ? 'renamed/sub' : '', content: '![x](sb-img://' + ownerId + '/figure.png)',
+    localRevision: 3, syncStatus: 'pending', serverVersion: 1,
+  })
+})
+
+it.each(['migration', 'push'])('continues full sync after hard deletion during %s', async phase => {
+  const ownerId = 'delete-' + phase
+  const first = {
+    ...make('first', phase === 'migration' ? '![x](local-img://disappearing)' : ''),
+    id: ownerId + '-1', ownerId,
+  }
+  const second = { ...make('second', ''), id: ownerId + '-2', ownerId }
+  await putNote(first)
+  await putNote(second)
+  await saveLocalImage({
+    id: 'disappearing', blob: new Blob(['x']), mimeType: 'image/png',
+    fileName: 'image.png', createdAt: first.createdAt,
+  })
+  const upload = vi.spyOn(images, 'uploadLocalImageIdempotent').mockImplementation(async () => {
+    await hardDeleteNotes([first.id])
+    return ownerId + '/image.png'
+  })
+  try {
+    const inserted: string[] = []
+    const supabase = syncClient(async id => {
+      inserted.push(id)
+      if (phase === 'push' && id === first.id) await hardDeleteNotes([id])
+    })
+    const onNotePushed = vi.fn()
+    const result = await new SyncCoordinator().fullSync({ supabase, userId: ownerId, onNotePushed })
+    expect(inserted).toEqual(phase === 'push' ? [first.id, second.id] : [second.id])
+    expect(result.syncedCount).toBe(1)
+    expect(onNotePushed).toHaveBeenCalledTimes(1)
+    expect(await getNote(first.id)).toBeUndefined()
+    expect(await getNote(second.id)).toMatchObject({ serverVersion: 1, syncStatus: 'synced' })
+    await expect(updateLibraryNotes([first], live => live)).rejects.toThrow('已删除')
+  } finally {
+    upload.mockRestore()
+  }
 })

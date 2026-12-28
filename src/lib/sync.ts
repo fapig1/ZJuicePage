@@ -448,7 +448,7 @@ export class SyncCoordinator {
     userId: string,
     onNoteContentReplaced?: (noteId: string, fromUrl: string, toUrl: string) => void,
     signal?: AbortSignal,
-  ): Promise<{ note: Note; blocked: boolean }> {
+  ): Promise<{ note: Note; blocked: boolean } | null> {
     const { localIds } = extractMarkdownImageRefs(note.content)
     if (localIds.length === 0) {
       return { note, blocked: false }
@@ -495,7 +495,8 @@ export class SyncCoordinator {
         content = replaceMarkdownImageRef(content, 'local-img://' + id, 'sb-img://' + path)
       }
       return { ...live, content, localRevision: live.localRevision + 1, syncStatus: 'pending' }
-    })
+    }, 'skip')
+    if (!nextNote) return null
 
     const allNotes = await getAllNotes()
     for (const localId of localIds) {
@@ -511,7 +512,7 @@ export class SyncCoordinator {
     supabase: SupabaseClient,
     userId: string,
     signal?: AbortSignal,
-  ): Promise<{ status: 'pushed' | 'conflict' | 'error'; updatedNote?: Note; error?: string }> {
+  ): Promise<{ status: 'pushed' | 'skipped' | 'conflict' | 'error'; updatedNote?: Note; error?: string }> {
     const pushedRevision = note.localRevision
 
     if (note.serverVersion === null) {
@@ -539,9 +540,12 @@ export class SyncCoordinator {
       }
 
       signal?.throwIfAborted()
-      const [next] = await updateExistingNotes([note], (live) =>
-        applyPushSuccessToLiveNote(live, pushedRevision, Number(data.version), data.updated_at),
+      const [next] = await updateExistingNotes(
+        [note],
+        (live) => applyPushSuccessToLiveNote(live, pushedRevision, Number(data.version), data.updated_at),
+        'skip',
       )
+      if (!next) return { status: 'skipped' }
       return { status: 'pushed', updatedNote: next }
     }
 
@@ -571,9 +575,12 @@ export class SyncCoordinator {
 
     const row = data[0]
     signal?.throwIfAborted()
-    const [next] = await updateExistingNotes([note], (live) =>
-      applyPushSuccessToLiveNote(live, pushedRevision, Number(row.version), row.updated_at),
+    const [next] = await updateExistingNotes(
+      [note],
+      (live) => applyPushSuccessToLiveNote(live, pushedRevision, Number(row.version), row.updated_at),
+      'skip',
     )
+    if (!next) return { status: 'skipped' }
     return { status: 'pushed', updatedNote: next }
   }
 
@@ -659,14 +666,17 @@ export class SyncCoordinator {
 
       for (const noteToPush of merged.toPushRemote) {
         params.signal?.throwIfAborted()
-        const latestLocal = (await getNote(noteToPush.id)) || noteToPush
-        const { note: prepared, blocked } = await this.migrateNoteImages(
+        const latestLocal = await getNote(noteToPush.id)
+        if (!latestLocal) continue
+        const migration = await this.migrateNoteImages(
           latestLocal,
           supabase,
           userId,
           onNoteContentReplaced,
           params.signal,
         )
+        if (!migration) continue
+        const { note: prepared, blocked } = migration
         if (prepared.content !== latestLocal.content) {
           updatedNoteContents.set(prepared.id, prepared.content)
         }
@@ -679,6 +689,10 @@ export class SyncCoordinator {
         params.signal?.throwIfAborted()
         const pushRes = await this.pushSingleNoteCAS(prepared, supabase, userId, params.signal)
         params.signal?.throwIfAborted()
+        if (pushRes.status === 'skipped') {
+          updatedNoteContents.delete(prepared.id)
+          continue
+        }
         if (pushRes.status === 'pushed') {
           syncedCount += 1
           if (

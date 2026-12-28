@@ -307,6 +307,7 @@ export async function putNotes(notes: Note[], expected: Note[] = []): Promise<vo
 export async function updateExistingNotes(
   expected: Note[],
   transform: (live: Note, before: Note) => Note,
+  missing: 'reject' | 'skip' = 'reject',
 ): Promise<Note[]> {
   if (!expected.length) return []
   return withDbRetry('批量保存本地笔记', async (db) => {
@@ -315,6 +316,7 @@ export async function updateExistingNotes(
       const updated: Note[] = []
       for (const before of expected) {
         const row = await tx.store.get(before.id)
+        if (!row && missing === 'skip') continue
         if (!row || row.ownerId !== before.ownerId)
           throw new Error('笔记已删除或归属已变更，请刷新后重试')
         updated.push(transform(normalizeNoteRecord(row), before))
