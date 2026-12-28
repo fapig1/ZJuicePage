@@ -338,24 +338,27 @@ const Protocol = Extension.create({
   ],
   addInputRules() {
     const marks = this.editor.schema.marks
-    return [
+    const badgeBody = this.name === 'badgeProtocol'
+    const rules = [
       markInputRule({ type: marks.bold, find: /(?<![\\*])\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*$/ }),
       markInputRule({ type: marks.italic, find: /(?<![\\*])\*([^\s*](?:[^*\n]*[^\s*])?)\*$/ }),
       markInputRule({ type: marks.strike, find: /(?<![\\~])~~([^\s~](?:[^~\n]*[^\s~])?)~~$/ }),
       markInputRule({ type: marks.code, find: /(?<![\\\x60])\x60([^\x60\n]+)\x60$/ }),
-      markInputRule({
-        type: marks.mildlinerHighlight,
-        find: /(?<![\\=])==([^=\n]*[^\s=\\][^=\n]*)==$/,
-      }),
       new InputRule({
         find: /(?<![\\$])\$([^$\n]+)\$$/,
         handler({ match, range, commands }) {
           const math = scanInlineMathAt(match[0], 0).match
-          if (!math || /^\d+(?:[.,]\d+)?$/.test(math.tex)) return null
+          if (!math || (!badgeBody && /^\d+(?:[.,]\d+)?$/.test(math.tex))) return null
           commands.insertContentAt(range, { type: 'inlineMath', attrs: { tex: math.tex } })
         },
       }),
-      new InputRule({
+      badgeBody ? new InputRule({
+        find: /^\$\$([^$\n]+)\$\$$/,
+        handler({ match, range, commands }) {
+          if (!match[1].trim()) return null
+          commands.insertContentAt(range, { type: 'blockMath', attrs: { tex: match[1] } })
+        },
+      }) : new InputRule({
         find: /^\$\$\n$/,
         handler({ range, commands }) {
           commands.insertContentAt(range, { type: 'blockMath' })
@@ -391,6 +394,14 @@ const Protocol = Extension.create({
             return null
           chain().deleteRange(range).toggleBulletList().sinkListItem('listItem').run()
         },
+      }),
+    ]
+    if (badgeBody) return rules
+    return [
+      ...rules,
+      markInputRule({
+        type: marks.mildlinerHighlight,
+        find: /(?<![\\=])==([^=\n]*[^\s=\\][^=\n]*)==$/,
       }),
       // "- " has already wrapped the paragraph when the checkbox closes.
       new InputRule({
@@ -658,6 +669,23 @@ const GfmTable = Table.extend({
     return { ...this.parent?.(), mergeCells: () => () => false, mergeOrSplit: () => () => false }
   },
 })
+
+// Reuse Markdown rules without document indexing, tables or global shortcuts.
+export function badgeExtensions() {
+  return [
+    StarterKit.configure({
+      heading: false, horizontalRule: false, link: false, underline: false,
+      trailingNode: false,
+    }),
+    InlineMath,
+    BlockMath,
+    Protocol.extend({
+      name: 'badgeProtocol',
+      addKeyboardShortcuts: () => ({}),
+      addProseMirrorPlugins: () => [],
+    }),
+  ]
+}
 
 export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
   return [

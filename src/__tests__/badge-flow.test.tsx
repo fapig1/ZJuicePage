@@ -1,3 +1,4 @@
+import { badgeEditor } from './badgeEditorHelper'
 import proseCss from '../styles/prose.css?raw'
 import indexCss from '../styles/index.css?raw'
 import { MarkdownEditor } from '../components/MarkdownEditor'
@@ -171,9 +172,7 @@ it('creates a note from the mobile dock and opens it from its live widget', asyn
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="词解/标记"]')!.click())
     expect(host.querySelector('dialog .badge-modes [aria-pressed=true]')!.textContent).toBe('留言')
     act(() => {
-      const area = host.querySelector('textarea')!
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, '课堂留言')
-      area.dispatchEvent(new Event('input', { bubbles: true }))
+      badgeEditor(host).commands.setContent('课堂留言')
     })
     act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true })))
     const text = save.mock.calls[0][0]

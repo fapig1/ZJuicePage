@@ -1,4 +1,4 @@
-import { renderMarkdown } from '../lib/markdown'
+import { useBadgeBody, formats } from './useBadgeBody'
 import { Check } from 'lucide-react'
 import { SplitActions } from './SplitActions'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -36,20 +36,6 @@ export function BadgeEditorModal({
   onClose,
   onDelete,
 }: Props) {
-  const [preview, setPreview] = useState(false)
-  function wrap(marker: string) {
-    const area = ref.current?.querySelector('textarea')
-    if (!area) return
-    const { selectionStart: a, selectionEnd: b } = area
-    const text = area.value.slice(a, b) || '内容'
-    const list = marker === '- '
-    const replacement = list ? text.replace(/^/gm, '- ') : marker + text + marker
-    setDraft({ ...draft, body: area.value.slice(0, a) + replacement + area.value.slice(b) })
-    requestAnimationFrame(() => {
-      area.focus()
-      area.setSelectionRange(a + marker.length, a + replacement.length - (list ? 0 : marker.length))
-    })
-  }
   const [draft, setDraft] = useState<Badge>(
     initial ?? {
       shape: 'dot',
@@ -62,13 +48,13 @@ export function BadgeEditorModal({
   useEffect(() => {
     const dialog = ref.current
     dialog?.showModal?.()
-    dialog?.querySelector('textarea')?.focus({ preventScroll: true })
   }, [])
+  const { host, editor, active, failed } = useBadgeBody(initial?.body ?? '', setDraft)
   const cancel = () => animateBadgeExit(ref.current, onClose)
   const gloss = draft.mode === 'gloss'
   const actions = useContext(SplitActions)
   const entry = gloss && attached && word ? actions?.definition?.(word, noteId) : undefined
-  const valid = !!draft.body.trim() || !!entry
+  const valid = !failed && (!!draft.body.trim() || !!entry)
   const swatch = HIGHLIGHT_PALETTE.find((p) => p.id === tint)?.swatch ?? 'var(--accent)'
   const title = initial ? '编辑标记' : '新建标记'
   const hints = {
@@ -88,6 +74,13 @@ export function BadgeEditorModal({
     >
       <form
         className="grid gap-5 text-sm"
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            event.stopPropagation()
+            if (valid) event.currentTarget.requestSubmit()
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault()
           if (valid) onSave(draft.body.trim() ? draft : {...draft,body:''}, tint)
@@ -158,52 +151,33 @@ export function BadgeEditorModal({
           ))}
         </div>
         <div className="badge-input">
-          {preview && (
-            <div
-              className="markdown-prose badge-preview"
-              dangerouslySetInnerHTML={{ __html: renderMarkdown(draft.body, { badgeBody: true }) }}
-            />
-          )}
-          <textarea
-            style={preview ? { display: 'none' } : undefined}
-            aria-label="正文"
-            rows={4}
-            value={draft.body}
-            placeholder={
-              {
-                gloss: entry ? '留空跟随词典，或写下本句备注…' : '写下这个词的释义…',
-                note: '留下此刻的想法…',
-                answer: '写下答案或解题思路…',
-              }[draft.mode]
-            }
-            onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-          />
+          <div ref={host} className="badge-editor" data-empty={!draft.body && !failed}
+            data-placeholder={{
+              gloss: entry ? '留空跟随词典，或写下本句备注…' : '写下这个词的释义…',
+              note: '留下此刻的想法…',
+              answer: '写下答案或解题思路…',
+            }[draft.mode]} />
           <div className="badge-format">
-            {[
-              ['B', '**'],
-              ['</>', '\x60'],
-              ['Σ', '$'],
-              ['•', '- '],
-            ].map(([label, mark]) => (
-              <button
-                type="button"
-                disabled={preview}
-                key={label}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => wrap(mark)}
-              >
+            {formats.map(([name, title, label, run]) => (
+              <button type="button" key={name} title={title} aria-label={title}
+                aria-pressed={active.includes(name)}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => {
+                  const e = editor.current
+                  if (!e) return
+                  e.view.focus()
+                  run(e)
+                }}>
                 {label}
               </button>
             ))}
-            <button type="button" onClick={() => setPreview(!preview)}>
-              {preview ? '编辑' : '预览'}
-            </button>
           </div>
+          {failed && <p role="alert">当前格式无法无损保存，请撤销或调整格式。</p>}
         </div>
         {entry && <div className="min-w-0 text-xs leading-relaxed text-[var(--text-muted)]">
           已匹配词典《{entry.title}》（{entry.subject}），留空保存将实时同步词典最新首段；也可在此补充本句专属语境备注
           <p className="truncate mt-1">{entry.lead || '词典词条暂无正文'}</p>
-          {initial && draft.body.trim() && <button type="button" className="dict-link" onClick={()=>setDraft({...draft,body:''})}>恢复跟随词典实时摘要</button>}
+          {initial && draft.body.trim() && <button type="button" className="dict-link" onClick={() => editor.current?.commands.clearContent()}>恢复跟随词典实时摘要</button>}
         </div>}
         <footer className="flex justify-end gap-2">
           {initial && onDelete && (

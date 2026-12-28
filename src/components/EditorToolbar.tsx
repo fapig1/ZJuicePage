@@ -135,7 +135,7 @@ export function EditorToolbar({
       }
     }
     function key(e: KeyboardEvent) {
-      if (e.isComposing) return
+      if (e.isComposing || (e.target instanceof Element && e.target.closest('dialog[open]'))) return
       const panel = root.current
       if (e.altKey && e.key === 'F10') {
         e.preventDefault()

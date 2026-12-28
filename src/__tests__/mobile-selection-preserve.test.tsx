@@ -1,3 +1,4 @@
+import { badgeEditor } from './badgeEditorHelper'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -218,13 +219,10 @@ describe('Mobile selection preservation across touch blur/collapse', () => {
     expect(dialog).not.toBeNull()
     expect(dialog!.querySelector('.badge-modes [aria-pressed="true"]')?.textContent).toBe('词解')
 
-    // Simulate mobile dialog textarea focus collapsing CM6 selection to doc end before submit
+    // Simulate mobile dialog focus collapsing CM6 selection to doc end before submit
     act(() => {
       view.dispatch({ selection: { anchor: view.state.doc.length } })
-      const textarea = dialog!.querySelector('textarea')!
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
-      setter.call(textarea, '暂停当前任务')
-      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      badgeEditor(dialog!).commands.setContent('暂停当前任务')
     })
 
     act(() => {
@@ -270,9 +268,7 @@ describe('Mobile selection preservation across touch blur/collapse', () => {
     expect(dialog).not.toBeNull()
     expect(dialog!.querySelector('.badge-modes [aria-pressed="true"]')?.textContent).toBe('留言')
     act(() => {
-      const area = dialog!.querySelector('textarea')!
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, '课堂留言')
-      area.dispatchEvent(new Event('input', { bubbles: true }))
+      badgeEditor(dialog!).commands.setContent('课堂留言')
     })
 
     act(() => {

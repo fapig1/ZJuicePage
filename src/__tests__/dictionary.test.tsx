@@ -1,3 +1,4 @@
+import { badgeEditor } from './badgeEditorHelper'
 import { EditorToolbar } from '../components/EditorToolbar'
 import { Backlinks } from '../components/WikiTools'
 import { act, useState } from 'react'
@@ -356,6 +357,8 @@ it('saves an empty matched gloss and counts its backlink', () => {
   const save=vi.fn()
   act(()=>root.render(<SplitActions.Provider value={actions}><BadgeEditorModal attached word="CPU" onSave={save} onClose={vi.fn()}/></SplitActions.Provider>))
   expect(host.textContent).toContain('已匹配词典《CPU》')
+  expect(host.querySelector('.badge-editor')?.getAttribute('data-placeholder')).toContain('留空跟随词典')
+  act(() => { badgeEditor(host).commands.setContent('<p>   </p><p></p>') })
   expect(host.textContent).not.toContain('HIDDEN')
   act(()=>host.querySelector<HTMLButtonElement>('button[type=submit]')!.click())
   expect(save.mock.calls[0][0]).toMatchObject({mode:'gloss',body:''})
@@ -368,7 +371,7 @@ it('blocks an unmatched empty definition', () => {
 it('restores live mode from an existing local copy', () => {
   act(()=>root.render(<SplitActions.Provider value={actions}><BadgeEditorModal attached word="CPU" initial={{mode:'gloss',shape:'dot',body:'旧'}} onSave={vi.fn()} onClose={vi.fn()}/></SplitActions.Provider>))
   act(()=>host.querySelector<HTMLButtonElement>('.dict-link')!.click())
-  expect(host.querySelector('textarea')!.value).toBe('')
+  expect(host.querySelector('.badge-editor .tiptap')!.textContent).toBe('')
 })
 it('appends a local gloss after the intact code, image and long body', () => {
   const original='长文'.repeat(400)+'\n\n~~~js\nfoo()\n~~~\n\n![图](local-img://a)'

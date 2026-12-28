@@ -215,23 +215,17 @@
   justify-content: center;
   cursor: pointer;
 }
-.badge-format button:last-child {
-  margin-left: auto;
-  font-size: 12px;
+.badge-format { flex-wrap: wrap; }
+.badge-format button:first-child { font-weight: bold; }
+.badge-format button:nth-child(2) { font-style: italic; }
+.badge-format button:nth-child(3) { text-decoration: line-through; }
+.badge-format button[aria-pressed=true] {
+  background: var(--accent-soft);
   color: var(--accent);
 }
 .badge-format button:hover,
 .import-md:hover {
   background: var(--bg-hover);
-}
-.badge-preview {
-  min-height: 110px;
-  max-height: 34vh;
-  overflow: auto;
-  padding: 10px;
-  background: var(--bg-app);
-  border-radius: 10px;
-  font-size: 14px;
 }
 .ink-more [data-action='link'] {
   color: var(--accent);
