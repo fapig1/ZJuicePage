@@ -69,6 +69,7 @@ interface Props {
   backup?:()=>void
   theme?: ThemeMode
   switchTheme?: (theme: ThemeMode) => void
+  permanentDelete: (targets: Note[]) => Promise<void>
   notes: Note[]
   folders: string[]
   meta: LibraryMeta
@@ -96,7 +97,7 @@ function Modal({ children, close }: { children: ReactNode; close: () => void }) 
     <dialog
       className="lib-modal"
       ref={ref}
-      onCancel={close}
+      onCancel={(e) => { e.preventDefault(); close() }}
       onClick={(e) => {
         if (e.target === ref.current) close()
       }}
@@ -114,6 +115,7 @@ export function Library({help,restore:restoreSamples,cloud,
   backup,
   theme,
   switchTheme,
+  permanentDelete,
   notes,
   folders,
   meta: m,
@@ -144,6 +146,30 @@ export function Library({help,restore:restoreSamples,cloud,
   const [multi, setMulti] = useState(false)
   const [ids, select] = useState<string[]>([])
   const [menu, setMenu] = useState('')
+  const [deletion, confirmDeletion] = useState<{ targets: Note[]; empty?: boolean }>()
+  const [deleting, setDeleting] = useState(false)
+  const [failed, setFailed] = useState(false)
+  function dismissDeletion() {
+    if (!deleting) {
+      confirmDeletion(undefined)
+      setFailed(false)
+    }
+  }
+  async function deleteConfirmed() {
+    if (!deletion || deleting) return
+    setDeleting(true)
+    try {
+      await permanentDelete(deletion.targets)
+      select([])
+      setMulti(false)
+      confirmDeletion(undefined)
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    } finally {
+      setDeleting(false)
+    }
+  }
   const [action, setAction] = useState('')
   const [value, input] = useState('')
   const [drag, start] = useState('')
@@ -485,7 +511,7 @@ export function Library({help,restore:restoreSamples,cloud,
         <footer className="guide-actions p-3"><button className="btn btn-pill" onClick={help} aria-label="快捷键与上手指南">?</button><button className="btn btn-pill" onClick={cloud}>云同步</button></footer>
       </aside>
       <main className={multi && selected.length ? 'lib-batching' : ''}>
-        <header>
+        <header className={trash ? "lib-trash-header" : undefined}>
           <button className="lib-mobile" onClick={() => setDrawer(true)}>
             <PanelLeft size={16} />
             目录
@@ -501,6 +527,12 @@ export function Library({help,restore:restoreSamples,cloud,
           <div className="lib-space" />
           {book&&canShare?.(book)&&<button className="btn btn-tool" onClick={()=>shareVolume?.(book)}>分享合卷</button>}
           {book&&eligible?.(book)&&<button className="btn btn-tool" onClick={()=>readVolume?.(book)}><BookOpen size={15}/>合卷连读</button>}
+          {trash && groups[4].length > 0 && (
+            <button className="btn btn-secondary" data-tone="danger"
+              onClick={() => confirmDeletion({ targets: groups[4], empty: true })}>
+              <Trash2 size={15} />清空回收站
+            </button>
+          )}
           {current && !current.isDeleted && (
             <button className="btn btn-tool" onClick={() => open(current.id)}>
               <Undo2 size={15} />
@@ -707,9 +739,15 @@ export function Library({help,restore:restoreSamples,cloud,
                     </footer>
                   </button>
                   {!multi && (
-                    <div className="lib-short">
+                    <div className="lib-short" data-trash={trash || undefined}>
                       {trash ? (
-                        <button onClick={() => restore([n])}>恢复</button>
+                        <>
+                          <button className="btn btn-micro" onClick={() => restore([n])}>恢复</button>
+                          <button className="btn btn-micro" data-tone="danger" title="彻底删除" aria-label="彻底删除"
+                            onClick={() => confirmDeletion({ targets: [n] })}>
+                            <Trash2 size={14} />
+                          </button>
+                        </>
                       ) : (
                         <>
                           {split && (
@@ -761,7 +799,12 @@ export function Library({help,restore:restoreSamples,cloud,
           <div className="lib-batch">
             <strong>已选 {selected.length}</strong>
             {trash ? (
-              <button className="btn btn-secondary" onClick={() => restore(selected)}>批量恢复</button>
+              <>
+                <button className="btn btn-secondary" onClick={() => restore(selected)}>批量恢复</button>
+                <button className="btn btn-secondary" data-tone="danger" onClick={() => confirmDeletion({ targets: selected })}>
+                  <Trash2 size={15} />批量彻底删除
+                </button>
+              </>
             ) : (
               <>
                 {dict && <button className="btn btn-secondary" onClick={() => ask('更改学科')}>更改学科</button>}
@@ -783,6 +826,19 @@ export function Library({help,restore:restoreSamples,cloud,
           </div>
         )}
       </main>
+      {deletion && (
+        <Modal close={dismissDeletion}>
+          <h3>{deletion.empty ? '清空回收站？' : '彻底删除笔记？'}</h3>
+          <div className="lib-delete">
+            <p>将彻底删除 {deletion.targets.length} 篇笔记，包含已同步的云端副本。此操作不可撤销。</p>
+            {failed && <p role="alert">删除失败，请刷新文库后重试。</p>}
+            <button className="btn btn-secondary" disabled={deleting} onClick={dismissDeletion}>取消</button>
+            <button className="btn btn-danger-solid" data-tone="danger" disabled={deleting} onClick={deleteConfirmed}>
+              彻底删除
+            </button>
+          </div>
+        </Modal>
+      )}
       {action ? (
         <Modal close={close}>
           <h3>{action}</h3>
