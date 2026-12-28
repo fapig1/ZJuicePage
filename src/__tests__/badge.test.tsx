@@ -1,3 +1,4 @@
+import { badgeEditor } from './badgeEditorHelper'
 import { it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { history, undo } from '@codemirror/commands'
@@ -126,11 +127,7 @@ it.each([true,false])('editor defaults and shape choice %s', attached => {
   const heart = div.querySelector<HTMLButtonElement>('[aria-label="heart"]')
   if (attached) expect(heart).toBeNull()
   else act(() => heart!.click())
-  const area = div.querySelector('textarea')!
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, '正文')
-    area.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+  act(() => { badgeEditor(div).commands.setContent('正文') })
   div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true }))
   expect(save.mock.calls[0][0]).toMatchObject({ shape: attached ? 'dot' : 'heart', mode: attached ? 'gloss' : 'note' })
   act(() => root.unmount())
@@ -169,5 +166,94 @@ it.each(['note', 'gloss', 'answer'] as const)('renders safe Markdown in %s cards
   expect(card.querySelector('a')?.rel).toBe('noopener noreferrer')
   expect(card.querySelector('mark')?.textContent).toBe('nested')
   expect(card.querySelector('script,svg,[onerror],[onload],a[href^="javascript:"],.ink-badge-target,.ink-badge,[data-shape],[data-body]')).toBeNull()
+  act(() => root.unmount())
+})
+
+it.each(['gloss', 'note', 'answer'] as const)('edits live Markdown and submits %s', mode => {
+  const div = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(div)
+  const save = vi.fn()
+  act(() => root.render(<BadgeEditorModal attached={mode === 'gloss'}
+    initial={{ mode, shape: 'dot', body: '' }} onClose={vi.fn()} onSave={save} />))
+  expect(div.textContent).not.toContain('预览')
+  const e = badgeEditor(div)
+  const view = e.view
+  typeBody(e, '**重点** $E=mc^2$')
+  expect(div.querySelector('.badge-editor strong')?.textContent).toBe('重点')
+  expect(div.querySelector('.katex')).toBeTruthy()
+  act(() => { e.commands.splitBlock() })
+  expect(save).not.toHaveBeenCalled()
+  act(() => {
+    const event = { clipboardData: { getData: (type: string) =>
+      type === 'text/plain' ? '- **例子** $123$\n- $E=mc^2$' : '' } } as ClipboardEvent
+    view.someProp('handlePaste', fn => fn(view, event, view.state.selection.content(), false))
+  })
+  expect(div.querySelectorAll('li .katex')).toHaveLength(2)
+  const italic = div.querySelector<HTMLButtonElement>('[aria-label="斜体"]')!
+  act(() => { e.commands.setTextSelection({ from: 1, to: 3 }) })
+  act(() => italic.click())
+  expect(italic.getAttribute('aria-pressed')).toBe('true')
+  expect(div.querySelector('em')?.textContent).toBe('重点')
+  act(() => italic.click())
+  act(() => { view.dom.dispatchEvent(new KeyboardEvent('keydown', {
+    bubbles: true, cancelable: true, key: 'Enter', ctrlKey: true,
+  })) })
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    mode, body: '**重点** $E=mc^2$\n\n- **例子** $123$\n- $E=mc^2$',
+  })
+  act(() => root.unmount())
+  expect(e.isDestroyed).toBe(true)
+  div.remove()
+})
+
+it.each(['**旧答案** $E=mc^2$', '# 标题\n\n![图](local-img://a)', wrap('词')])(
+  'keeps historical answers intact without mounting document-only nodes: %s', body => {
+    const div = document.createElement('div')
+    const root = createRoot(div)
+    const save = vi.fn()
+    act(() => root.render(<BadgeEditorModal attached={false}
+      initial={{ mode: 'answer', shape: 'question', body }} onClose={vi.fn()} onSave={save} />))
+    expect(div.querySelector('h1,img[src],mark,table')).toBeNull()
+    if (body.startsWith('**')) {
+      expect(div.querySelector('.badge-editor strong')?.textContent).toBe('旧答案')
+      expect(div.querySelector('.katex')).toBeTruthy()
+    }
+    div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true }))
+    expect(save.mock.calls[0][0].body).toBe(body)
+    act(() => root.unmount())
+  },
+)
+
+function typeBody(editor: ReturnType<typeof badgeEditor>, text: string) {
+  const view = editor.view
+  act(() => {
+    for (const ch of text) {
+      const { from, to } = view.state.selection
+      if (!view.someProp('handleTextInput', fn =>
+        fn(view, from, to, ch, () => view.state.tr.insertText(ch))))
+        view.dispatch(view.state.tr.insertText(ch))
+    }
+  })
+}
+
+it.each([
+  ['$$x^2$$', '.ink-math-block .katex'],
+  ['$123$', '.ink-math-inline .katex'],
+  ['- - item', 'ul ul li'],
+  ['1. item', 'ol li'],
+  ['> quote', 'blockquote'],
+  ['~~strike~~', 's'],
+  ['*italic*', 'em'],
+  ['\x60code\x60', 'code'],
+])('renders and saves typed %s', (text, selector) => {
+  const div = document.createElement('div')
+  const root = createRoot(div)
+  const save = vi.fn()
+  act(() => root.render(<BadgeEditorModal attached={false} onClose={vi.fn()} onSave={save} />))
+  typeBody(badgeEditor(div), text)
+  expect(div.querySelector('.badge-editor ' + selector)).toBeTruthy()
+  expect(div.querySelector('[role=alert]')).toBeNull()
+  div.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true }))
+  expect(save.mock.calls[0]?.[0].body).toBeTruthy()
   act(() => root.unmount())
 })

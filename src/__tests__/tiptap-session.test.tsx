@@ -1,3 +1,4 @@
+import { badgeEditor } from './badgeEditorHelper'
 import { promoteInlineImage } from '../lib/tiptap/mediaViews'
 import { alignColumn, jumpEnd } from '../components/BlockTools'
 import { OutlinePanel } from '../components/OutlinePanel'
@@ -455,14 +456,7 @@ it('restricts reading annotations to marks and persists them', async () => {
   })
   expect(e.getText()).toBe('abcdef')
   click('[aria-label="词解/标记"]')
-  const area = host.querySelector('textarea')!
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
-      area,
-      'definition',
-    )
-    area.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+  act(() => { badgeEditor(host).commands.setContent('definition') })
   click('.badge-modal [type=submit]')
   expect(host.querySelector('.ink-gloss')?.textContent).toBe('abc')
   expect(index?.badges[0]?.badge.body).toBe('definition')
@@ -514,14 +508,7 @@ it('edits and removes an existing reading gloss without changing text', async ()
   act(() => pointer(host))
   click('.ink-gloss')
   act(() => document.querySelector<HTMLButtonElement>('.folio-sheet [aria-label="编辑"]')!.click())
-  const area = host.querySelector('.badge-modal textarea')!
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
-      area,
-      'updated',
-    )
-    area.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+  act(() => { badgeEditor(host).commands.setContent('updated') })
   click('.badge-modal [type=submit]')
   act(() => {
     expect(bridge.current!.flush()).toBe(true)
@@ -728,20 +715,12 @@ it('persists keyboard resizing on the right', () => {
   expect(localStorage.getItem('inkflow_right_sidebar_width')).toBe('276')
   localStorage.removeItem('inkflow_right_sidebar_width')
 })
-it('previews a badge with sanitized math', async () => {
+it('edits a badge with sanitized math', async () => {
   await mount(shortWord('字'))
   click('.ink-gloss')
   act(() => document.querySelector<HTMLButtonElement>('.badge-card [aria-label="编辑"]')!.click())
-  const area = host.querySelector('textarea')!
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
-      area,
-      '**例子** $x$',
-    )
-    area.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-  click('.badge-format button:last-child')
-  expect(host.querySelector('.badge-preview .katex')).toBeTruthy()
+  act(() => { badgeEditor(host).view.pasteText('**例子** $x$', new Event('paste') as ClipboardEvent) })
+  expect(host.querySelector('.badge-editor .katex')).toBeTruthy()
 })
 
 it('moves from the last table cell into a fresh aligned row on Tab', async () => {
