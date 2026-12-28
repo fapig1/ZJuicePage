@@ -1,3 +1,4 @@
+import { SyncFault, classify } from './syncResilience'
 import {snapshot} from './snapshots'
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js'
 import type {
@@ -358,18 +359,22 @@ export function formatPostgrestError(
 export async function fetchAllRemoteNotes(
   supabase: SupabaseClient,
   userId: string,
-): Promise<{ rows: RemoteNoteRow[]; complete: boolean; errorMessage?: string }> {
+  signal?: AbortSignal,
+): Promise<{ rows: RemoteNoteRow[]; complete: boolean; errorMessage?: string; fault?: SyncFault }> {
   const allRows: RemoteNoteRow[] = []
   let offset = 0
 
   while (true) {
     try {
-      const { data, error } = await supabase
+      signal?.throwIfAborted()
+      const query = supabase
         .from('notes')
         .select('*')
         .eq('user_id', userId)
         .order('id', { ascending: true })
         .range(offset, offset + PAGE_SIZE - 1)
+      const { data, error, status } = await (signal ? query.abortSignal(signal) : query)
+      signal?.throwIfAborted()
 
       if (error) {
         if (error.code === 'PGRST103') {
@@ -378,6 +383,7 @@ export async function fetchAllRemoteNotes(
         return {
           rows: allRows,
           complete: false,
+          fault: new SyncFault('拉取', { status, code: error.code, message: formatPostgrestError(error, '拉取云端笔记') }),
           errorMessage: formatPostgrestError(error, '拉取云端笔记'),
         }
       }
@@ -390,8 +396,14 @@ export async function fetchAllRemoteNotes(
       }
       offset += PAGE_SIZE
     } catch (err) {
+      signal?.throwIfAborted()
+      const timeout = err && typeof err === 'object' && 'name' in err && err.name === 'TimeoutError'
       return {
         rows: allRows,
+        fault: err instanceof SyncFault ? err : new SyncFault('拉取', {
+          code: timeout ? 'TIMEOUT' : 'NETWORK',
+          message: err instanceof Error ? err.message : '拉取云端笔记时网络异常',
+        }),
         complete: false,
         errorMessage:
           err instanceof Error
@@ -434,6 +446,7 @@ export class SyncCoordinator {
     supabase: SupabaseClient,
     userId: string,
     onNoteContentReplaced?: (noteId: string, fromUrl: string, toUrl: string) => void,
+    signal?: AbortSignal,
   ): Promise<{ note: Note; blocked: boolean }> {
     const { localIds } = extractMarkdownImageRefs(note.content)
     if (localIds.length === 0) {
@@ -445,6 +458,7 @@ export class SyncCoordinator {
     let blocked = false
 
     for (const localId of localIds) {
+      signal?.throwIfAborted()
       const record = await getLocalImage(localId)
       if (!record) {
         // User typed literal `local-img://` or file doesn't exist locally: don't deadlock sync
@@ -458,7 +472,9 @@ export class SyncCoordinator {
         updatedContent = replaceMarkdownImageRef(updatedContent, fromUrl, toUrl)
         changed = true
         onNoteContentReplaced?.(note.id, fromUrl, toUrl)
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && classify(err) === 'network_transient')
+          throw new SyncFault('图片上传', { message: err.message })
         blocked = true
       }
     }
@@ -471,6 +487,7 @@ export class SyncCoordinator {
     const live = (await getNote(note.id)) || note
     let finalContent = live.content
     for (const localId of localIds) {
+      signal?.throwIfAborted()
       const record = await getLocalImage(localId)
       if (record?.uploadedPath) {
         finalContent = replaceMarkdownImageRef(
@@ -488,10 +505,12 @@ export class SyncCoordinator {
       localRevision: live.localRevision + 1,
       syncStatus: 'pending',
     }
+    signal?.throwIfAborted()
     await putNote(nextNote)
 
     const allNotes = await getAllNotes()
     for (const localId of localIds) {
+      signal?.throwIfAborted()
       await cleanupUnusedLocalImage(localId, allNotes)
     }
 
@@ -502,11 +521,12 @@ export class SyncCoordinator {
     note: Note,
     supabase: SupabaseClient,
     userId: string,
+    signal?: AbortSignal,
   ): Promise<{ status: 'pushed' | 'conflict' | 'error'; updatedNote?: Note; error?: string }> {
     const pushedRevision = note.localRevision
 
     if (note.serverVersion === null) {
-      const { data, error } = await supabase
+      const { data, error, status } = await supabase
         .from('notes')
         .insert({
           id: note.id,
@@ -526,7 +546,7 @@ export class SyncCoordinator {
         if (error.code === '23505') {
           return { status: 'conflict' }
         }
-        return { status: 'error', error: formatPostgrestError(error, '新增云端笔记') }
+        throw new SyncFault('新增云端笔记', { status, code: error.code, message: formatPostgrestError(error, '新增云端笔记') })
       }
 
       const live = (await getNote(note.id)) || note
@@ -536,11 +556,12 @@ export class SyncCoordinator {
         Number(data.version),
         data.updated_at,
       )
+      signal?.throwIfAborted()
       await putNote(next)
       return { status: 'pushed', updatedNote: next }
     }
 
-    const { data, error } = await supabase
+    const { data, error, status } = await supabase
       .from('notes')
       .update({
         title: note.title,
@@ -556,7 +577,7 @@ export class SyncCoordinator {
       .select('id, version, updated_at')
 
     if (error) {
-      return { status: 'error', error: formatPostgrestError(error, '更新云端笔记') }
+      throw new SyncFault('更新云端笔记', { status, code: error.code, message: formatPostgrestError(error, '更新云端笔记') })
     }
 
     if (!data || data.length === 0) {
@@ -572,6 +593,7 @@ export class SyncCoordinator {
       Number(row.version),
       row.updated_at,
     )
+    signal?.throwIfAborted()
     await putNote(next)
     return { status: 'pushed', updatedNote: next }
   }
@@ -580,11 +602,13 @@ export class SyncCoordinator {
     supabase: SupabaseClient
     userId: string
     onNoteContentReplaced?: (noteId: string, fromUrl: string, toUrl: string) => void
+    signal?: AbortSignal
     onNotePushed?: (noteId: string, serverVersion: number, serverUpdatedAt: string) => void
   }): Promise<FullSyncOutcome> {
     const { supabase, userId, onNoteContentReplaced, onNotePushed } = params
 
     return this.runSerialized(async () => {
+      params.signal?.throwIfAborted()
       // 1. Flush offline hard deletes BEFORE pulling remote rows
       const pendingDeletes = (await getPendingHardDeletes()).filter(
         (d) => d.ownerId === userId,
@@ -594,35 +618,39 @@ export class SyncCoordinator {
 
       if (pendingDeletes.length > 0) {
         const idsToDelete = pendingDeletes.map((d) => d.id)
-        const { error: deleteErr } = await supabase
+        const { error: deleteErr, status } = await supabase
           .from('notes')
           .delete()
           .eq('user_id', userId)
           .in('id', idsToDelete)
 
         if (deleteErr) {
-          throw new Error(formatPostgrestError(deleteErr, '删除云端笔记'))
+          throw new SyncFault('删除', { status, code: deleteErr.code, message: formatPostgrestError(deleteErr, '删除云端笔记') })
         }
 
         for (const item of pendingDeletes) {
           candidateImagePaths.push(...item.candidateImagePaths)
           pendingHardDeleteIds.delete(item.id)
         }
+        params.signal?.throwIfAborted()
         await deletePendingHardDeletes(idsToDelete)
       }
 
+      params.signal?.throwIfAborted()
       // 2. Paginated full pull
       const {
         rows: remoteRows,
         complete: pullComplete,
-        errorMessage: pullErrorMessage,
-      } = await fetchAllRemoteNotes(supabase, userId)
+        errorMessage: pullErrorMessage, fault,
+      } = await fetchAllRemoteNotes(supabase, userId, params.signal)
       if (!pullComplete) {
+        if (fault) throw fault
         throw new Error(
           pullErrorMessage || '拉取云端笔记未完整完成，已跳过裁剪以保护本地数据',
         )
       }
 
+      params.signal?.throwIfAborted()
       // 3. Merge remote + local
       const localNotes = await getAllNotes()
       const merged = mergeNotes({
@@ -636,24 +664,29 @@ export class SyncCoordinator {
       const replaced = new Set([...merged.toDeleteLocalIds,...merged.toSaveLocally.map(n=>n.id)])
       for(const n of localNotes)if(n.ownerId===userId&&replaced.has(n.id))void snapshot(n,'before-conflict',userId)
       if (merged.toSaveLocally.length > 0) {
+        params.signal?.throwIfAborted()
         await putNotes(merged.toSaveLocally)
       }
       if (merged.toDeleteLocalIds.length > 0) {
+        params.signal?.throwIfAborted()
         await hardDeleteNotes(merged.toDeleteLocalIds)
       }
 
+      params.signal?.throwIfAborted()
       // 4. Push pending notes (migrating local-img:// first with failure guard)
       let syncedCount = 0
       const blockedImageNoteIds: string[] = []
       const updatedNoteContents = new Map<string, string>()
 
       for (const noteToPush of merged.toPushRemote) {
+        params.signal?.throwIfAborted()
         const latestLocal = (await getNote(noteToPush.id)) || noteToPush
         const { note: prepared, blocked } = await this.migrateNoteImages(
           latestLocal,
           supabase,
           userId,
           onNoteContentReplaced,
+          params.signal,
         )
         if (prepared.content !== latestLocal.content) {
           updatedNoteContents.set(prepared.id, prepared.content)
@@ -664,7 +697,9 @@ export class SyncCoordinator {
           continue
         }
 
-        const pushRes = await this.pushSingleNoteCAS(prepared, supabase, userId)
+        params.signal?.throwIfAborted()
+        const pushRes = await this.pushSingleNoteCAS(prepared, supabase, userId, params.signal)
+        params.signal?.throwIfAborted()
         if (pushRes.status === 'pushed') {
           syncedCount += 1
           if (
@@ -693,6 +728,7 @@ export class SyncCoordinator {
         await deleteCloudImagesBestEffort(orphans, supabase)
       }
 
+      params.signal?.throwIfAborted()
       await setMeta('lastSyncedAt', new Date().toISOString())
 
       return {

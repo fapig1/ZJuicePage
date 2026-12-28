@@ -162,11 +162,11 @@ export function Sidebar(props: SidebarProps) {
         </>
       )
     }
-    if (syncSummary.state === 'syncing') {
+    if ((syncSummary.state === 'syncing' || syncSummary.state === 'retrying')) {
       return (
         <>
           <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
-          <span>正在同步云端…</span>
+          <span>{syncSummary.state === 'retrying' ? '网络波动，重试中…' : '正在同步云端…'}</span>
         </>
       )
     }
@@ -192,8 +192,8 @@ export function Sidebar(props: SidebarProps) {
       return (
         <>
           <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-          <span className="truncate text-rose-600 dark:text-rose-400">
-            同步异常 · 点击查看
+          <span title={syncSummary.errorMessage || undefined} className="truncate text-rose-600 dark:text-rose-400">
+            {syncSummary.errorMessage?.startsWith('网络暂不可达') ? '网络暂不可达' : '同步异常 · 点击查看'}
           </span>
         </>
       )
