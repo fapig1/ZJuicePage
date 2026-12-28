@@ -627,6 +627,7 @@ export function App() {
     })
   }, [])
 
+  const intentionalSignOut = useRef(false)
   const flightRef = useRef(new SyncFlight())
   useEffect(() => {
     flightRef.current = new SyncFlight()
@@ -923,6 +924,7 @@ export function App() {
     } = supabaseClient.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
         flightRef.current.cancel()
+        if (intentionalSignOut.current) return
         setUserId(null)
         setSyncState('expired')
       } else if (event === 'SIGNED_IN' && session?.user) {
@@ -2357,10 +2359,13 @@ export function App() {
     flightRef.current.cancel()
     const oldUid = userId
     if (supabaseClient) {
+      intentionalSignOut.current = true
       try {
         await supabaseClient.auth.signOut()
       } catch {
         // Ignore network errors during sign-out cleanup
+      } finally {
+        intentionalSignOut.current = false
       }
       await resetSupabaseClient()
       setSupabaseClient(getSupabaseClient())
@@ -2393,16 +2398,21 @@ export function App() {
       if (!accountConflict) return
       if (action === 'cancel_switch') {
         if (supabaseClient) {
+          flightRef.current.cancel()
+          intentionalSignOut.current = true
           try {
             await supabaseClient.auth.signOut()
           } catch {
-            // Ignore
+            // Keep the previous account's local notes even if sign-out fails.
+          } finally {
+            intentionalSignOut.current = false
           }
         }
         setAccountConflict(null)
         setUserId(null)
         setUserEmail(null)
-        setSyncState('expired')
+        setSyncError(null)
+        setSyncState('local')
         pushToast('已退出新账号，原账号本地未同步笔记已保留', 'info')
         return
       }

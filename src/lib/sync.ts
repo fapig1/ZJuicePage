@@ -359,18 +359,22 @@ export function formatPostgrestError(
 export async function fetchAllRemoteNotes(
   supabase: SupabaseClient,
   userId: string,
+  signal?: AbortSignal,
 ): Promise<{ rows: RemoteNoteRow[]; complete: boolean; errorMessage?: string; fault?: SyncFault }> {
   const allRows: RemoteNoteRow[] = []
   let offset = 0
 
   while (true) {
     try {
-      const { data, error, status } = await supabase
+      signal?.throwIfAborted()
+      const query = supabase
         .from('notes')
         .select('*')
         .eq('user_id', userId)
         .order('id', { ascending: true })
         .range(offset, offset + PAGE_SIZE - 1)
+      const { data, error, status } = await (signal ? query.abortSignal(signal) : query)
+      signal?.throwIfAborted()
 
       if (error) {
         if (error.code === 'PGRST103') {
@@ -392,8 +396,14 @@ export async function fetchAllRemoteNotes(
       }
       offset += PAGE_SIZE
     } catch (err) {
+      signal?.throwIfAborted()
+      const timeout = err && typeof err === 'object' && 'name' in err && err.name === 'TimeoutError'
       return {
         rows: allRows,
+        fault: err instanceof SyncFault ? err : new SyncFault('拉取', {
+          code: timeout ? 'TIMEOUT' : 'NETWORK',
+          message: err instanceof Error ? err.message : '拉取云端笔记时网络异常',
+        }),
         complete: false,
         errorMessage:
           err instanceof Error
@@ -632,7 +642,7 @@ export class SyncCoordinator {
         rows: remoteRows,
         complete: pullComplete,
         errorMessage: pullErrorMessage, fault,
-      } = await fetchAllRemoteNotes(supabase, userId)
+      } = await fetchAllRemoteNotes(supabase, userId, params.signal)
       if (!pullComplete) {
         if (fault) throw fault
         throw new Error(

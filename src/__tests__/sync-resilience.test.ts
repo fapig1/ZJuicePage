@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { boundedFetch, classify, SyncFault, SyncFlight } from '../lib/syncResilience'
+import { fetchAllRemoteNotes } from '../lib/sync'
 import { probe, shouldShowPausedHint } from '../lib/supabaseHealth'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -125,4 +126,52 @@ it('does not queue compensation without pending writes', async () => {
   await vi.runAllTimersAsync()
   await done
   expect(j.run).toHaveBeenCalledTimes(3)
+})
+
+it.each([[204, 'DELETE'], [205, 'PATCH'], [304, 'GET'], [200, 'head']] as const)(
+  'passes through %i %s even when the runtime exposes a body stream', async (status, method) => {
+    const response = { status, body: new ReadableStream(), arrayBuffer: vi.fn() }
+    vi.stubGlobal('fetch', async () => response)
+    expect(await boundedFetch('/rest/v1/notes', { method })).toBe(response)
+    expect(response.arrayBuffer).not.toHaveBeenCalled()
+  },
+)
+
+it.each(['TimeoutError', 'TypeError'])('keeps structured pull failures for %s', async name => {
+  const query = {
+    select: () => query, eq: () => query, order: () => query,
+    range: async () => { throw new DOMException('请求中断', name) },
+  }
+  const client = { from: () => query } as unknown as SupabaseClient
+  const { fault, complete } = await fetchAllRemoteNotes(client, 'owner')
+  expect(complete).toBe(false)
+  expect(fault?.info.code).toBe(name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK')
+  expect(fault?.kind).toBe('network_transient')
+  expect(fault?.stage).toBe('拉取')
+})
+
+it('does not convert an intentional pull cancellation into a network fault', async () => {
+  const ctl = new AbortController()
+  ctl.abort()
+  await expect(fetchAllRemoteNotes({} as SupabaseClient, 'owner', ctl.signal))
+    .rejects.toMatchObject({ name: 'AbortError' })
+})
+
+it('renews the compensation budget for a new edit after prolonged outage', async () => {
+  const flight = new SyncFlight()
+  const j = job(async () => { throw reset })
+  for (const count of [6, 12]) {
+    const done = flight.request(true, j)
+    await vi.runAllTimersAsync()
+    await done
+    expect(j.run).toHaveBeenCalledTimes(count)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+})
+
+it('treats a disconnected refresh after 403 as a network failure', async () => {
+  const refreshSession = vi.fn().mockResolvedValue({ error: reset })
+  const result = await authProbe({ getUser: async () => ({ error: { status: 403 } }), refreshSession })
+  expect(refreshSession).toHaveBeenCalledOnce()
+  expect(result.code).toBe('NETWORK')
 })

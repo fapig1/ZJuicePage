@@ -167,7 +167,7 @@ export function probe(
     if (!session.data.session) return result('待登录')
     if (i === 2) {
       let auth = await client.auth.getUser()
-      if (auth.error && auth.error.status === 401) {
+      if (auth.error && [401, 403].includes(auth.error.status || 0)) {
         signal.throwIfAborted()
         const refreshed = await client.auth.refreshSession()
         if (!refreshed.error) auth = await client.auth.getUser()

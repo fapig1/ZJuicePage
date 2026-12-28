@@ -72,6 +72,7 @@ export class SyncFlight {
     this.running = Promise.resolve().then(async () => {
       try {
         do {
+          if (!background) this.compensation = 0
           const delays = silent && !background ? [1500, 3500] : []
           for (let i = 0; valid(); i++) {
             try {
@@ -123,8 +124,15 @@ export async function boundedFetch(input: RequestInfo | URL, init?: RequestInit)
   try {
     const response = await fetch(input, { ...init, signal: ctl.signal })
     // Keep the deadline active through the JSON body, including stalled downloads.
-    if (!response.body) return response
-    return new Response(await response.arrayBuffer(), response)
+    const method = init?.method ?? (input instanceof Request ? input.method : '')
+    if (!response.body || [204, 205, 304].includes(response.status) || /^HEAD$/i.test(method)) {
+      return response
+    }
+    return new Response(await response.arrayBuffer(), {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    })
   } finally {
     clearTimeout(timer)
     parent?.removeEventListener('abort', cancel)
