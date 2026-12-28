@@ -1,4 +1,6 @@
-import { privateImagePattern, imageAtUrl } from './imageMarkdown'
+import { publishShareImages, SHARED_IMAGES_BUCKET } from './shareImages'
+export { SHARED_IMAGES_BUCKET, isShareSchemaMissingError } from './shareImages'
+import { privateImagePattern, transformOutsideFences } from './imageMarkdown'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { LocalImageRecord, Note, OwnedShareRecord, SharedNoteSnapshot } from '../types/note'
 import { saveLocalImage } from './db'
@@ -6,23 +8,19 @@ import {
   ALLOWED_IMAGE_MIMES,
   MAX_COMPRESSED_BYTES,
   replaceMarkdownImageRef,
-  resolveNoteImageBlob,
 } from './images'
-import { extractMarkdownImageRefs, normalizeTags } from './markdown'
+import { normalizeTags } from './markdown'
 import { generateId } from './utils'
 
 export const SHARE_QUERY_PARAM = 'share'
 export const SHARE_DATA_QUERY_PARAM = 'share_data'
 export const MAX_LOCAL_SHARE_PAYLOAD_CHARS = 24000
-export const SHARED_IMAGES_BUCKET = 'shared-images'
-
 const MAX_DECOMPRESSED_BYTES = 2 * 1024 * 1024 // 2 MB anti-bomb cap
 const TOKEN_ALPHABET =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-'
 const MIN_CLOUD_TOKEN_LENGTH = 16
 
 const LOCAL_SHARE_MISSING_IMG_PLACEHOLDER = '> *[图片未包含在免云端快照中]*'
-const CLOUD_SHARE_MISSING_IMG_PLACEHOLDER = '> *[图片未同步，分享快照中暂缺]*'
 const FORK_UNTRUSTED_IMG_PLACEHOLDER = '> *[无效的内部图片引用已移除]*'
 
 export type ShareTarget =
@@ -52,60 +50,6 @@ interface SharedNoteRow {
   fork_count: number
   created_at: string
   updated_at: string
-}
-
-interface FenceState {
-  char: '`' | '~'
-  length: number
-}
-
-function parseFenceOpen(line: string): FenceState | null {
-  const match = line.match(/^\s{0,3}(`{3,}|~{3,})/)
-  if (!match) return null
-  const seq = match[1]
-  const char = seq[0] as '`' | '~'
-  if (char === '`' && line.slice(match[0].length).includes('`')) {
-    return null
-  }
-  return { char, length: seq.length }
-}
-
-function isFenceClose(line: string, fence: FenceState): boolean {
-  const match = line.match(/^\s{0,3}(`{3,}|~{3,})\s*$/)
-  if (!match) return false
-  const seq = match[1]
-  return seq[0] === fence.char && seq.length >= fence.length
-}
-
-function transformOutsideFences(
-  content: string,
-  transformLine: (line: string) => string,
-): string {
-  const lines = (content || '').split('\n')
-  let fence: FenceState | null = null
-
-  const out = lines.map((rawLine) => {
-    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
-    const cr = rawLine.endsWith('\r') ? '\r' : ''
-    const strippedForFence = line.replace(/^(?:\s*>\s?)+/, '')
-
-    if (fence) {
-      if (isFenceClose(strippedForFence, fence)) {
-        fence = null
-      }
-      return rawLine
-    }
-
-    const openFence = parseFenceOpen(strippedForFence)
-    if (openFence) {
-      fence = openFence
-      return rawLine
-    }
-
-    return `${transformLine(line)}${cr}`
-  })
-
-  return out.join('\n')
 }
 
 function toShareError(err: unknown): Error & { code?: string } {
@@ -409,43 +353,6 @@ export async function decodeLocalSharePayload(
   }
 }
 
-export function isShareSchemaMissingError(err: unknown): boolean {
-  if (!err) return false
-  let code = ''
-  let haystack = ''
-
-  if (typeof err === 'object') {
-    const record = err as {
-      code?: unknown
-      message?: unknown
-      details?: unknown
-      hint?: unknown
-    }
-    code = typeof record.code === 'string' ? record.code.toUpperCase() : ''
-    haystack = [record.message, record.details, record.hint]
-      .filter((v): v is string => typeof v === 'string')
-      .join(' ')
-      .toLowerCase()
-  } else if (typeof err === 'string') {
-    haystack = err.toLowerCase()
-  }
-
-  if (
-    code === '42P01' ||
-    code === '42883' ||
-    code === 'PGRST202' ||
-    code === 'PGRST205'
-  ) {
-    return true
-  }
-
-  return (
-    haystack.includes('does not exist') ||
-    haystack.includes('could not find the') ||
-    haystack.includes('bucket not found')
-  )
-}
-
 export async function getActiveShareForNote(
   supabase: SupabaseClient,
   userId: string,
@@ -488,173 +395,49 @@ export async function publishOrUpdateCloudShare(params: {
   const shareToken = existingShare?.shareToken || generateShareToken(24)
 
   const { collection } = params
-  let bodies = collection?.bodies ?? [note.content]
-  const images = bodies.map(extractMarkdownImageRefs)
-  const localIds = [...new Set(images.flatMap((i) => i.localIds))]
-  const sbPaths = [...new Set(images.flatMap((i) => i.sbPaths))]
-  const refs: Array<{ kind: 'local' | 'sb'; value: string; refUrl: string }> = [
-    ...localIds.map((id) => ({
-      kind: 'local' as const,
-      value: id,
-      refUrl: `local-img://${id}`,
-    })),
-    ...sbPaths.map((path) => ({
-      kind: 'sb' as const,
-      value: path,
-      refUrl: `sb-img://${path}`,
-    })),
-  ]
-
-  const uploadedPaths: string[] = []
-  const newlyUploadedPaths: string[] = []
-  const previousPathSet = new Set(existingShare?.sharedImagePaths ?? [])
-  let skippedImages = 0
-  let snapshotContent = note.content
-
-  const replaceOutsideFences = (
-    content: string,
-    fromUrl: string,
-    replacement: string,
-    isPlaceholder: boolean,
-  ): string => {
-    const imgPattern = imageAtUrl(fromUrl)
-    return transformOutsideFences(content, (line) =>
-      isPlaceholder
-        ? line.replace(imgPattern, replacement)
-        : replaceMarkdownImageRef(line, fromUrl, replacement),
-    )
-  }
-
-  try {
-    for (let idx = 0; idx < refs.length; idx += 1) {
-      collection?.progress('正在公开图片 ' + (idx + 1) + ' / ' + refs.length)
-      const ref = refs[idx]
-      const resolved = await resolveNoteImageBlob(
-        { kind: ref.kind, value: ref.value },
-        supabase,
-        isOnline,
-      )
-
-      if (!resolved) {
-        if (collection) throw Error('图片读取失败，请检查同步状态后重试')
-        skippedImages += 1
-        snapshotContent = replaceOutsideFences(
-          snapshotContent,
-          ref.refUrl,
-          CLOUD_SHARE_MISSING_IMG_PLACEHOLDER,
-          true,
-        )
-        continue
-      }
-
-      const safeId = collection
-        ? generateShareToken()
-        : ref.value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(-64) || `img${idx}`
-      const path = `${userId}/${shareToken}/${idx}-${safeId}.${resolved.ext}`
-
-      const { error: uploadError } = await supabase.storage
-        .from(SHARED_IMAGES_BUCKET)
-        .upload(path, resolved.blob, {
-          upsert: true,
-          contentType: resolved.mimeType,
-        })
-
-      if (uploadError) {
-        if (collection || isShareSchemaMissingError(uploadError)) throw toShareError(uploadError)
-        skippedImages += 1
-        snapshotContent = replaceOutsideFences(
-          snapshotContent,
-          ref.refUrl,
-          CLOUD_SHARE_MISSING_IMG_PLACEHOLDER,
-          true,
-        )
-        continue
-      }
-
-      uploadedPaths.push(path)
-      if (!previousPathSet.has(path)) {
-        newlyUploadedPaths.push(path)
-      }
-
-      const publicUrl = supabase.storage.from(SHARED_IMAGES_BUCKET).getPublicUrl(path)
-        .data.publicUrl
-
-      if (collection)
-        bodies = bodies.map((body) =>
-          body.includes(ref.refUrl)
-            ? replaceOutsideFences(body, ref.refUrl, publicUrl, false)
-            : body,
-        )
-      else snapshotContent = replaceOutsideFences(snapshotContent, ref.refUrl, publicUrl, false)
+  const { data, skippedImages } = await publishShareImages({
+    supabase, userId, shareToken, isOnline,
+    bodies: collection?.bodies ?? [note.content],
+    previousPaths: existingShare?.sharedImagePaths ?? [],
+    strict: Boolean(collection),
+    progress: collection?.progress,
+  }, async (bodies, paths) => {
+    collection?.progress('正在保存合卷…')
+    const rowPayload = {
+      title: note.title,
+      content: collection ? collection.encode(bodies) : bodies[0],
+      tags: normalizeTags(note.tags),
+      author_label: authorLabel.trim(),
+      shared_image_paths: paths,
+      is_active: true,
     }
-    if (collection) {
-      collection.progress('正在保存合卷…')
-      snapshotContent = collection.encode(bodies)
+
+    const result = existingShare
+      ? await supabase
+          .from('shared_notes')
+          .update(rowPayload)
+          .eq('id', existingShare.id)
+          .eq('owner_id', userId)
+          .select()
+          .single()
+      : await supabase
+          .from('shared_notes')
+          .insert({
+            ...rowPayload,
+            share_token: shareToken,
+            source_note_id: note.id,
+            owner_id: userId,
+          })
+          .select()
+          .single()
+
+    if (result.error || !result.data) {
+      throw toShareError(result.error || new Error('保存分享快照失败'))
     }
-  } catch (error) {
-    if (newlyUploadedPaths.length)
-      await supabase.storage
-        .from(SHARED_IMAGES_BUCKET)
-        .remove(newlyUploadedPaths)
-        .catch(() => {})
-    throw error
-  }
+    return result.data as SharedNoteRow
+  })
 
-  const rowPayload = {
-    title: note.title,
-    content: snapshotContent,
-    tags: normalizeTags(note.tags),
-    author_label: authorLabel.trim(),
-    shared_image_paths: uploadedPaths,
-    is_active: true,
-  }
-
-  const result = existingShare
-    ? await supabase
-        .from('shared_notes')
-        .update(rowPayload)
-        .eq('id', existingShare.id)
-        .eq('owner_id', userId)
-        .select()
-        .single()
-    : await supabase
-        .from('shared_notes')
-        .insert({
-          ...rowPayload,
-          share_token: shareToken,
-          source_note_id: note.id,
-          owner_id: userId,
-        })
-        .select()
-        .single()
-
-  if (result.error || !result.data) {
-    if (newlyUploadedPaths.length > 0) {
-      try {
-        await supabase.storage.from(SHARED_IMAGES_BUCKET).remove(newlyUploadedPaths)
-      } catch {
-        // Ignore rollback cleanup errors
-      }
-    }
-    throw toShareError(result.error || new Error('保存分享快照失败'))
-  }
-
-  if (existingShare) {
-    const nextPathSet = new Set(uploadedPaths)
-    const stalePaths = existingShare.sharedImagePaths.filter((p) => !nextPathSet.has(p))
-    if (stalePaths.length > 0) {
-      try {
-        await supabase.storage.from(SHARED_IMAGES_BUCKET).remove(stalePaths)
-      } catch {
-        // Best-effort stale snapshot cleanup
-      }
-    }
-  }
-
-  return {
-    record: rowToOwnedShareRecord(result.data as SharedNoteRow),
-    skippedImages,
-  }
+  return { record: rowToOwnedShareRecord(data), skippedImages }
 }
 
 export async function revokeCloudShare(

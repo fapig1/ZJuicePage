@@ -1,3 +1,4 @@
+import './shareWebApis.js'
 import { markPrefix } from '../lib/highlight'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { act, createElement } from 'react'
@@ -379,10 +380,10 @@ describe('cloud share CRUD and schema detection', () => {
     expect(uploadedPaths).toHaveLength(2)
     expect(uploadedPaths[0].bucket).toBe(SHARED_IMAGES_BUCKET)
     expect(uploadedPaths[0].path).toMatch(
-      /^owner-uid-1\/[A-Za-z0-9_-]{24}\/0-loc-1\.png$/,
+      /^owner-uid-1\/[A-Za-z0-9_-]{24}\/[a-f0-9]{24}\.png$/,
     )
     expect(uploadedPaths[1].path).toMatch(
-      /^owner-uid-1\/[A-Za-z0-9_-]{24}\/2-owner-uid-1_cloud-1_webp\.webp$/,
+      /^owner-uid-1\/[A-Za-z0-9_-]{24}\/[a-f0-9]{24}\.webp$/,
     )
     expect(String(lastInsertedPayload?.['content'])).toContain(
       `https://proj.supabase.co/storage/v1/object/public/${SHARED_IMAGES_BUCKET}/`,
@@ -415,7 +416,7 @@ describe('cloud share CRUD and schema detection', () => {
     expect(updated.skippedImages).toBe(0)
     expect(lastUpdatedPayload?.['author_label']).toBe('阿明')
     expect(removedCalls).toEqual([
-      { bucket: SHARED_IMAGES_BUCKET, paths: [stalePath] },
+      { bucket: SHARED_IMAGES_BUCKET, paths: existing.sharedImagePaths },
     ])
 
     // 3. fetchSharedNoteByToken handles array response and empty/not-found
@@ -453,7 +454,7 @@ describe('cloud share CRUD and schema detection', () => {
     expect(removedCalls).toEqual([
       {
         bucket: SHARED_IMAGES_BUCKET,
-        paths: ['owner-uid-1/tok_EXISTING_123456789012/0-loc-1.png'],
+        paths: updated.record.sharedImagePaths,
       },
     ])
   })
