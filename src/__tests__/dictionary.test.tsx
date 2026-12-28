@@ -308,7 +308,7 @@ it.each([false, true])('omits direct dictionary lookup from selection tools, rea
   if (reading) expect(host.querySelector('[aria-label="精读批注"]')).toBeTruthy()
   else {
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="更多格式"]')!.click())
-    expect(host.textContent).toContain('清除格式')
+    expect(host.querySelector('.ink-more')?.textContent).toContain('行内代码')
   }
   expect(host.querySelector('[aria-label="查/记入词典"]')).toBeNull()
   expect(host.textContent).not.toContain('查/记入词典')

@@ -245,6 +245,35 @@ it('shows a desktop toolbar and applies bold to a real PM selection', async () =
   click('.ink-bubble [aria-label=加粗]')
   expect(host.querySelector('strong')?.textContent).toBe('ab')
 })
+it('clears mixed marks directly and runs inline commands only from More', async () => {
+  await mount('**ab**==cd==`ef`')
+  const e = node().editor
+  const selectText = async () => {
+    await act(async () => {
+      e.view.focus()
+      e.commands.setTextSelection(1)
+      e.commands.setTextSelection({ from: 1, to: 7 })
+      await new Promise((r) => setTimeout(r, 40))
+    })
+  }
+  await selectText()
+  const bar = host.querySelector('.ink-bubble')!
+  expect(bar.querySelector('[aria-label="行内代码"], [aria-label="行内公式"]')).toBeNull()
+  expect(bar.querySelector('[aria-label="清除格式"][title="清除格式"] .lucide-eraser')).toBeTruthy()
+  expect(node().querySelectorAll('strong, mark, code')).toHaveLength(3)
+  click('.ink-bubble [aria-label="清除格式"]')
+  expect(node().querySelector('strong, mark, code')).toBeNull()
+  const more = '.ink-bubble [aria-label="更多格式"]'
+  await selectText()
+  click(more)
+  expect(host.querySelector('.ink-more')?.textContent).not.toContain('清除格式')
+  click('.ink-more [data-action=code]')
+  expect(node().querySelector('code')?.textContent).toBe('abcdef')
+  await selectText()
+  click(more)
+  click('.ink-more [data-action=math]')
+  expect(host.querySelector('form input')?.getAttribute('value')).toBe('abcdef')
+})
 it('uses the mobile dock and slash insertion commands', async () => {
   vi.stubGlobal('innerWidth', 390)
   await mount('')
@@ -891,7 +920,7 @@ it('keeps selection when indenting and lifting from the compact menu', async () 
   expect(host.querySelector<HTMLButtonElement>('[data-action=indent]')?.disabled).toBe(true)
   await click('button[aria-label="更多格式"]')
   await openMenu('two')
-  expect(host.querySelectorAll('.ink-bubble button')).toHaveLength(7)
+  expect(host.querySelectorAll('.ink-bubble button')).toHaveLength(6)
   await click('[data-action=indent]')
   expect(host.querySelector('li li')?.textContent).toBe('two')
   await openMenu('two')

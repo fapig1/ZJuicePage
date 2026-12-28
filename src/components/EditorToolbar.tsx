@@ -47,6 +47,7 @@ export type FormatAction =
 
 interface Props {
   listAction?: (direction: 'indent' | 'outdent') => (() => void) | undefined
+  inlineActive?: { code: boolean; math: boolean }
   tablet?: boolean
   reading?: boolean
   hasGloss?: boolean
@@ -71,13 +72,14 @@ interface Props {
 }
 
 const more = [
+  ['code', '行内代码'],
+  ['math', '行内公式'],
   ['link', '超链接'],
   ['strike', '删除线'],
   ['paragraph', '转为段落'],
   ['h1', '一级标题'],
   ['h2', '二级标题'],
   ['h3', '三级标题'],
-  ['clear', '清除格式'],
 ] as const
 
 export function EditorToolbar({
@@ -92,6 +94,7 @@ export function EditorToolbar({
   onUndo,
   dismiss,
   focusEditor,
+  inlineActive,
   tablet,
   reading,
   hasGloss,
@@ -176,7 +179,7 @@ export function EditorToolbar({
   const subPlacement = calculateSubmenuPlacement({
     bubbleTop: top,
     bubblePlacement: placement,
-    menuHeight: menu === 'colors' ? 48 : listAction ? 320 : 248,
+    menuHeight: menu === 'colors' ? 48 : listAction ? 326 : 256,
     viewport,
   })
   return (
@@ -287,16 +290,16 @@ export function EditorToolbar({
                 </button>
               </>
             )}
-            {!mobile && (
-              <>
-                <button aria-label="行内代码" title="行内代码" onClick={() => onFormat('code')}>
-                  <Code />
-                </button>
-                <button aria-label="行内公式" title="行内公式" onClick={() => onFormat('math')}>
-                  <Sigma />
-                </button>
-              </>
-            )}
+            <button
+              aria-label="清除格式"
+              title="清除格式"
+              onClick={() => {
+                updateMenu(undefined)
+                onFormat('clear')
+              }}
+            >
+              <Eraser />
+            </button>
             <button
               aria-label="更多格式"
               title="更多格式"
@@ -357,14 +360,10 @@ export function EditorToolbar({
           ) : (
             <>
               {mobile && (
-                <>
-                  <button onClick={onUndo}>
-                    <Undo2 />
-                    撤销
-                  </button>
-                  <button onClick={() => onFormat('code')}>行内代码</button>
-                  <button onClick={() => onFormat('math')}>行内公式</button>
-                </>
+                <button onClick={onUndo}>
+                  <Undo2 />
+                  撤销
+                </button>
               )}
               {listAction && (
                 <div role="group" aria-label="列表缩进" className="ink-list-indent">
@@ -393,7 +392,12 @@ export function EditorToolbar({
                 </div>
               )}
               {more.map(([action, label]) => (
-                <button data-action={action} key={action} onClick={() => onFormat(action)}>
+                <button
+                  data-action={action}
+                  key={action}
+                  aria-pressed={action === 'code' || action === 'math' ? inlineActive?.[action] : undefined}
+                  onClick={() => onFormat(action)}
+                >
                   {(() => {
                     const Icon = {
                       link: Link2,
@@ -402,7 +406,8 @@ export function EditorToolbar({
                       h1: Heading1,
                       h2: Heading2,
                       h3: Heading3,
-                      clear: Eraser,
+                      code: Code,
+                      math: Sigma,
                     }[action]
                     return <Icon size={15} />
                   })()}

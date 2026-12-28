@@ -195,7 +195,7 @@ describe('Mobile selection preservation across touch blur/collapse', () => {
     clickMoreItem('删除线')
     expect(view.state.doc.toString()).toBe('这是 ~~重点~~ 文本与尾巴')
 
-    clickMoreItem('清除格式')
+    simulateMobileTapWithCollapse(host.querySelector<HTMLButtonElement>('.ink-dock [aria-label="清除格式"]')!, view)
     expect(view.state.doc.toString()).toBe('这是 重点 文本与尾巴')
 
     clickMoreItem('超链接')

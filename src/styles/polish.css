@@ -247,10 +247,6 @@
   font-size: 14px;
   font-weight: 550;
 }
-.ink-more [data-action='clear'] {
-  color: var(--code-keyword);
-}
-.ink-more [data-action='clear'],
 .ink-more [data-action='paragraph'] {
   border-top: 1px solid var(--border-subtle);
   margin-top: 4px;

@@ -48,6 +48,9 @@
   border-radius: 8px;
   cursor: pointer;
 }
+.ink-bubble button {
+  flex: 1;
+}
 .ink-tools svg {
   width: 16px;
   height: 16px;
@@ -72,6 +75,7 @@
   width: 18px;
   border-radius: 4px;
 }
+.ink-more button[aria-pressed='true'],
 .ink-tools button:hover,
 .ink-tools button[aria-expanded='true'],
 .ink-blocks button:hover,
@@ -123,6 +127,7 @@
 }
 .ink-more {
   min-width: 152px;
+  white-space: nowrap;
 }
 .ink-blocks {
   width: 250px;

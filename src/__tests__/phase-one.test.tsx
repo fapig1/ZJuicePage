@@ -98,7 +98,7 @@ async function editor() {
   return view
 }
 
-it('shows seven selection slots, switches mutually exclusive menus and exposes all legacy commands', async () => {
+it('shows six selection slots, switches mutually exclusive menus and exposes all legacy commands', async () => {
   const view = await editor()
   expect(host.querySelector('.ink-bubble')).toBeNull()
   act(() => view.dispatch({ selection: { anchor: 0, head: 2 } }))
@@ -108,13 +108,12 @@ it('shows seven selection slots, switches mutually exclusive menus and exposes a
     '斜体',
     '高亮颜色',
     '词解/标记',
-    '行内代码',
-    '行内公式',
+    '清除格式',
     '更多格式',
   ])
   act(() => slots[2].click())
   expect(host.querySelectorAll('.ink-colors button')).toHaveLength(7)
-  act(() => slots[6].click())
+  act(() => slots[5].click())
   expect(host.querySelector('.ink-colors')).toBeNull()
   expect(host.querySelector('.ink-more')?.textContent).toContain('超链接')
   expect(filterBlocks('').map((item) => item[0])).toEqual(
