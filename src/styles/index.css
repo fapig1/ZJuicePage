@@ -1067,6 +1067,16 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
   justify-content: flex-start;
   text-align: left;
   font-size: 12px;
+  --btn-over: transparent;
+  --btn-down: transparent;
+  --btn-ink: var(--accent);
+}
+.outline-row .heading-link.btn[aria-current="location"] {
+  background: transparent;
+  color: var(--accent);
+  --btn-over: transparent;
+  --btn-down: transparent;
+  --btn-ink: var(--accent);
 }
 .badge-shapes button {
   color: rgba(var(--accent-rgb), 0.86);
@@ -1093,11 +1103,22 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
   width: 2.5px;
   background: var(--accent);
 }
-.outline-row button[aria-expanded], .outline-leaf {
+.outline-leaf {
   color: rgba(var(--accent-rgb), 0.86);
 }
 .outline-row button { transition: color 140ms; }
-.outline-row:is(:hover,[data-active=true]) button, .outline-row button[aria-expanded=false] { color: var(--accent); }
+.outline-row .btn.btn-micro[aria-expanded] {
+  color: var(--text-muted);
+  --btn-over: var(--btn-neutral);
+  --btn-down: var(--btn-neutral);
+  --btn-ink: var(--accent);
+}
+.outline-row .btn.btn-micro[aria-expanded="true"]:not(:hover, :active) {
+  background: transparent;
+}
+.outline-row:is(:hover,[data-active=true]) button,
+.outline-row:is(:hover,[data-active=true]) .btn.btn-micro[aria-expanded],
+.outline-row .btn.btn-micro[aria-expanded=false] { color: var(--accent); }
 .outline-guide {
   position: absolute;
   inset: -1px auto -1px 14px;
