@@ -282,11 +282,40 @@ export function BadgeLayer({ touch: deviceTouch, reading, showBadge, positionOf,
     }
   }, [active, host])
 
+  const [bounds, setBounds] = useState<{ outlineLeft?: number; cardHeight?: number }>({})
+  useLayoutEffect(() => {
+    if (!active || touch || !panel.current) return
+    const outline = document.querySelector<HTMLElement>('.outline-float, .outline-pinned')
+    const card = panel.current.querySelector<HTMLElement>('.badge-card')
+    function measure() {
+      const rect = outline?.getBoundingClientRect()
+      const viewport = getViewportBounds()
+      const outlineLeft = rect && rect.width > 0 && rect.height > 0 &&
+        rect.right > viewport.left + viewport.width / 2 && rect.left < viewport.right &&
+        rect.bottom > viewport.top && rect.top < viewport.bottom
+        ? rect.left : undefined
+      const cardHeight = outlineLeft == null ? undefined : card?.offsetHeight
+      setBounds(prev => prev.outlineLeft === outlineLeft && prev.cardHeight === cardHeight
+        ? prev : { outlineLeft, cardHeight })
+    }
+    measure()
+    if (!outline || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(outline)
+    if (card) observer.observe(card)
+    outline.addEventListener('animationend', measure)
+    return () => {
+      observer.disconnect()
+      outline.removeEventListener('animationend', measure)
+    }
+  })
+
   if (!active || !matches.includes(active.m) || !active.button.isConnected) return null
   const { m, button } = active
   const rect = button.getBoundingClientRect()
   const pos = calculateBadgePopoverPos({
     rect,
+    ...bounds,
     mode: m.badge.mode,
     viewport: getViewportBounds(),
     touch: isTouchOrPenInput(lastPointerTypeRef.current),

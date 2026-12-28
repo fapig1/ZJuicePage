@@ -163,6 +163,8 @@ export function calculateSubmenuPlacement(params: {
 export function calculateBadgePopoverPos(params: {
   rect: RectLike
   mode: 'gloss' | 'note' | 'answer'
+  outlineLeft?: number
+  cardHeight?: number
   viewport: ViewportBounds
   touch: boolean
 }): {
@@ -181,11 +183,15 @@ export function calculateBadgePopoverPos(params: {
 
   const availableBelow = viewport.bottom - rect.bottom - gapBelow
   const availableAbove = rect.top - viewport.top - gapAbove
-  const above = availableBelow < estHeight && availableAbove > availableBelow
+  const height = params.outlineLeft == null ? estHeight : params.cardHeight ?? estHeight
+  const above = availableBelow < height && availableAbove > availableBelow
 
+  const rightBound = params.outlineLeft == null
+    ? viewport.right - 12
+    : Math.min(viewport.right, params.outlineLeft - 12)
   const left = Math.max(
     viewport.left + 8,
-    Math.min(rect.left, viewport.right - width - 12),
+    Math.min(rect.left, rightBound - width),
   )
 
   if (above) {
