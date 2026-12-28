@@ -277,9 +277,14 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         transformPastedHTML: sanitizeHTML,
         transformPastedText: (text, _, view) =>
           sanitizeText(text, !!view.state.selection.$from.parent.type.spec.code),
-        attributes: () => ({
+        attributes: ({ doc }) => ({
           tabindex: latest.current.readOnly ? '-1' : '0',
-          class: 'markdown-prose font-writing',
+          class:
+            doc.childCount === 1 &&
+            doc.firstChild?.type.name === 'paragraph' &&
+            doc.firstChild.content.size === 0
+              ? 'markdown-prose font-writing writing-empty'
+              : 'markdown-prose font-writing',
           'aria-label': '笔记正文',
           spellcheck: 'false',
         }),
@@ -388,9 +393,8 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           return true
         },
       },
-      onUpdate({ transaction, editor }) {
+      onUpdate({ transaction }) {
         if (disposed) return
-        editor.view.dom.classList.toggle('writing-empty', editor.isEmpty)
         if (!dirty) {
           dirty = true
           latest.current.onDirty()
@@ -492,7 +496,6 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
       })
       stopJump = () => cancelAnimationFrame(frame)
     }
-    e.view.dom.classList.toggle('writing-empty', e.isEmpty)
     setEditor(e)
     return () => {
       if (dirty) flush()

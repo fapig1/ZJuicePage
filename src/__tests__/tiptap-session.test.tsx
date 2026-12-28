@@ -90,6 +90,30 @@ afterEach(() => {
   Reflect.deleteProperty(Range.prototype, 'getClientRects')
   Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect')
 })
+it.each([
+  '<h1></h1>',
+  '<h2></h2>',
+  '<blockquote><p></p></blockquote>',
+  '<ul><li><p></p></li></ul>',
+  '<ol><li><p></p></li></ol>',
+  '<pre><code></code></pre>',
+  '<p></p><p></p>',
+  '<p>正文</p>',
+])('shows the writing guide only on a single empty paragraph, excluding %s', async (html) => {
+  await mount('')
+  const { editor } = node()
+  const hasGuide = () => node().classList.contains('writing-empty')
+  expect(hasGuide()).toBe(true)
+  act(() => {
+    editor.commands.setContent(html)
+  })
+  expect(hasGuide()).toBe(false)
+  act(() => {
+    editor.commands.clearContent()
+  })
+  expect(hasGuide()).toBe(true)
+})
+
 it('falls back before mounting unsafe HTML and preserves the source', async () => {
   await mount('<script>bad()</script>')
   expect(host.textContent).toContain('兼容模式')
