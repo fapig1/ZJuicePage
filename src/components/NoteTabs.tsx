@@ -9,7 +9,7 @@ export function Crumbs({ path, go }: { path: string; go: (p: string) => void }) 
   return (
     <nav className="lib-crumbs" aria-label="目录路径">
       {parts.map((part, i) => (
-        <button
+        <button className="btn btn-tool"
           key={i}
           title={parts.slice(0, i + 1).join('/') || '未分组'}
           onClick={() => go(parts.slice(0, i + 1).join('/'))}
@@ -22,7 +22,7 @@ export function Crumbs({ path, go }: { path: string; go: (p: string) => void }) 
 }
 export function Home({ go }: { go: () => void }) {
   return (
-    <button className="lib-home" onClick={go}>
+    <button className="btn btn-tool lib-home" onClick={go}>
       <House size={16} />
       文库
     </button>
@@ -76,17 +76,17 @@ export function NoteTabs({
                 if (e.button === 1) close(id)
               }}
             >
-              <button title={title} aria-current={active === id} onClick={() => select(id)}>
+              <button className="btn btn-tool" title={title} aria-current={active === id} onClick={() => select(id)}>
                 {title}
               </button>
-              <button aria-label={'关闭 ' + title} onClick={() => close(id)}>
+              <button className="btn btn-micro" aria-label={'关闭 ' + title} onClick={() => close(id)}>
                 <X size={13} />
               </button>
             </div>
           )
         })}
       </div>
-      <button title="新建笔记" onClick={add}>
+      <button className="btn btn-tool" title="新建笔记" onClick={add}>
         <Plus size={16} />
       </button>
     </div>

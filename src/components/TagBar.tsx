@@ -89,7 +89,7 @@ export function TagBar({
               onClick={() => onRemoveTag?.(tag)}
               title={`移除标签 ${tag}`}
               aria-label={`移除标签 ${tag}`}
-              className="opacity-65 hover:opacity-100 transition-opacity cursor-pointer"
+              className="btn btn-micro"
             >
               <X className="w-3 h-3" />
             </button>
@@ -116,7 +116,7 @@ export function TagBar({
               aria-label="确认添加标签"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => commitCurrentInput(true)}
-              className="p-1 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer"
+              className="btn btn-micro"
             >
               <Check className="w-3 h-3" />
             </button>
@@ -133,7 +133,7 @@ export function TagBar({
                       setInputValue('')
                       inputRef.current?.focus()
                     }}
-                    className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-app)] hover:bg-[var(--accent-soft)] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                    className="btn btn-tool px-2 py-1"
                   >
                     #{suggestion}
                   </button>
@@ -145,7 +145,7 @@ export function TagBar({
           <button
             type="button"
             onClick={() => setIsAdding(true)}
-            className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full border border-dashed border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
+            className="btn btn-tool px-2 py-1"
           >
             <Plus className="w-3 h-3" />
             <span>添加标签</span>

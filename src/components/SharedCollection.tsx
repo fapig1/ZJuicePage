@@ -116,9 +116,10 @@ export function SharedCollection({
         </div>
       )}
       {error && (
-        <button role="alert" className="btn btn-tool" onClick={() => setError('')}>
-          {error} ×
-        </button>
+        <div role="alert" className="flex items-center gap-2 p-3">
+          {error}
+          <button className="btn btn-micro" aria-label="关闭错误提示" onClick={() => setError('')}>×</button>
+        </div>
       )}
     </div>
   )

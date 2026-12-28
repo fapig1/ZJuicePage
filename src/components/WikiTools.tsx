@@ -55,11 +55,11 @@ export function Backlinks({
         <ChevronDown size={14} />
       </summary>
       {links.map((link) => (
-        <div className="split-backlink" key={link.id}><button onClick={() => 'hit' in link ? open(link.id, link.hit as SearchHit) : open(link.id)}>
+        <div className="split-backlink" key={link.id}><button className="btn btn-tool" onClick={() => 'hit' in link ? open(link.id, link.hit as SearchHit) : open(link.id)}>
           <strong>{link.title}</strong>
           <small>{link.folder || '未分组'}</small>
           <span>{link.context}</span>
-        </button>{split&&<button title="右栏打开" onClick={()=>split.note(link.id)}><Columns2 size={15}/></button>}</div>
+        </button>{split&&<button className="btn btn-micro" title="右栏打开" onClick={()=>split.note(link.id)}><Columns2 size={15}/></button>}</div>
       ))}
     </details>
   )
@@ -194,7 +194,7 @@ export function WikiSuggest({
     >
       <h3>链接笔记</h3>
       {targets.map((n, i) => (
-        <button key={n.id} role="option" aria-selected={active === i} onClick={() => choose(i)}>
+        <button className="btn btn-tool" key={n.id} role="option" aria-selected={active === i} onClick={() => choose(i)}>
           <Link2 size={15} />
           <span>
             {n.title}
@@ -203,7 +203,7 @@ export function WikiSuggest({
         </button>
       ))}
       {canCreate && (
-        <button role="option" aria-selected onClick={() => choose(0)}>
+        <button className="btn btn-tool" role="option" aria-selected onClick={() => choose(0)}>
           <Plus size={15} />
           新建并链接《{query}》
         </button>

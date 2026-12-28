@@ -187,7 +187,7 @@ export function BlockMenu({ bridge, editor, mobile, format, badge, image }: Prop
     <>
       {!mobile && plus && (
         <button
-          className="ink-line-plus"
+          className="btn btn-tool ink-line-plus"
           title="插入块"
           aria-label="插入块"
           style={{ left: plus.left, top: plus.top }}
@@ -219,7 +219,7 @@ export function BlockMenu({ bridge, editor, mobile, format, badge, image }: Prop
           onMouseDown={(e) => e.preventDefault()}
         >
           {choices.map(([id, name, keys], i) => (
-            <button key={id} role="option" aria-selected={i === index} onClick={() => choose(id)}>
+            <button className="btn btn-tool" key={id} role="option" aria-selected={i === index} onClick={() => choose(id)}>
               <span className="block-sign" aria-hidden>
                 {
                   {

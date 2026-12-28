@@ -198,7 +198,7 @@ export function ScratchpadWidget({
           onClick={onToggle}
           aria-label="打开灵感便签"
           title="灵感便签 (Ctrl/Cmd+.)"
-          className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] shadow-lg transition-all active:scale-95 cursor-pointer"
+          className="btn btn-pill scratch-trigger"
         >
           <StickyNote className="w-4 h-4" />
           <span className="hidden sm:inline text-xs font-medium">灵感</span>
@@ -215,7 +215,7 @@ export function ScratchpadWidget({
       role="dialog"
       aria-label="灵感便签"
       data-state={phase}
-      className={`fixed bottom-10 inset-x-3 sm:inset-x-auto sm:bottom-11 ${rightClass} sm:w-80 md:w-96 max-view-65 z-40 flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl origin-bottom sm:origin-bottom-right ${
+      className={`scratch-panel fixed bottom-10 inset-x-3 sm:inset-x-auto sm:bottom-11 ${rightClass} sm:w-80 md:w-96 max-view-65 z-40 flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl origin-bottom sm:origin-bottom-right ${
         phase === 'closing' ? 'ink-popover-down-out pointer-events-none' : 'ink-popover-up-in'
       }`}
     >
@@ -231,7 +231,7 @@ export function ScratchpadWidget({
           onClick={onClose}
           aria-label="收起灵感便签"
           title="收起 (Esc)"
-          className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+          className="btn btn-micro"
         >
           <X className="w-4 h-4" />
         </button>
@@ -256,7 +256,7 @@ export function ScratchpadWidget({
             type="button"
             disabled={!text}
             onClick={handleCopy}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 transition-colors cursor-pointer"
+            className="btn btn-tool px-2 py-1"
           >
             {copied ? (
               <>
@@ -275,7 +275,7 @@ export function ScratchpadWidget({
             <button
               type="button"
               onClick={handleUndoClear}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
+              className="btn btn-tool px-2 py-1"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>撤销清空</span>
@@ -285,7 +285,7 @@ export function ScratchpadWidget({
               type="button"
               disabled={!text}
               onClick={handleClear}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[var(--text-secondary)] hover:text-rose-500 hover:bg-[var(--bg-hover)] disabled:opacity-40 transition-colors cursor-pointer"
+              className="btn btn-tool px-2 py-1" data-tone="danger"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>清空</span>
@@ -297,7 +297,7 @@ export function ScratchpadWidget({
           type="button"
           disabled={!text.trim()}
           onClick={handleConvert}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-40 transition-colors cursor-pointer"
+          className="btn btn-primary"
         >
           <FilePlus2 className="w-3.5 h-3.5" />
           <span>转为笔记</span>

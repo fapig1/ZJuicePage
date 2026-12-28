@@ -300,18 +300,15 @@ export function CloudAccountPanel({
                 <strong>此处是叶笺自己的笔记邮箱账号（不是 Supabase 后台的 GitHub 账号）。</strong>
                 多人共用同一个云端时各自注册自己的邮箱即可，彼此笔记严格隔离。
               </p>
-              <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
+              <div className="segmented">
                 <button
                   type="button"
                   onClick={() => {
                     setAuthTab('signin')
                     setErrorMsg(null)
                   }}
-                  className={`px-3.5 py-1.5 min-h-8 inline-flex items-center justify-center rounded-md cursor-pointer ${
-                    authTab === 'signin'
-                      ? 'bg-[var(--bg-surface)] font-medium shadow-xs'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
+                  className="min-h-8"
+                  aria-pressed={authTab === 'signin'}
                 >
                   登录账号
                 </button>
@@ -321,11 +318,8 @@ export function CloudAccountPanel({
                     setAuthTab('signup')
                     setErrorMsg(null)
                   }}
-                  className={`px-3.5 py-1.5 min-h-8 inline-flex items-center justify-center rounded-md cursor-pointer ${
-                    authTab === 'signup'
-                      ? 'bg-[var(--bg-surface)] font-medium shadow-xs'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
+                  className="min-h-8"
+                  aria-pressed={authTab === 'signup'}
                 >
                   注册新账号
                 </button>

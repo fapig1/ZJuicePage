@@ -100,7 +100,7 @@ export function ScrollTools({
           ref={button}
           title="跳转至文末"
           aria-label="跳转至文末"
-          className="jump-end"
+          className="btn btn-tool jump-end"
           onMouseDown={(ev) => ev.preventDefault()}
           onClick={() => {
             following.current = true

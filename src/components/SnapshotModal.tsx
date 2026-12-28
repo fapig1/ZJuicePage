@@ -129,7 +129,7 @@ export function SnapshotModal({
         <section>
           {current ? (
             <>
-              <div className="vbar">
+              <div className="vbar segmented">
                 {['阅读预览', '原始差异'].map((s, i) => (
                   <button key={s} aria-pressed={raw === !!i} onClick={() => toggle(!!i)}>
                     {s}

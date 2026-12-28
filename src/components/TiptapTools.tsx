@@ -653,7 +653,7 @@ export function TiptapTools({
                 打开
               </a>
             )}
-            <button
+            <button className="btn btn-secondary"
               type="button"
               onClick={() => {
                 setField()
@@ -662,7 +662,7 @@ export function TiptapTools({
             >
               取消
             </button>
-            <button>确定</button>
+            <button className="btn btn-primary">确定</button>
           </form>
         )}
         {!modal && !field && (readOnly ? hasText && !archived : mobile ? focused : bubble) && (
@@ -704,7 +704,7 @@ export function TiptapTools({
           <button
             title="插入块"
             aria-label="插入块"
-            className="ink-line-plus"
+            className="btn btn-tool ink-line-plus"
             style={{ left: plus.left, top: plus.top }}
             onMouseDown={(ev) => ev.preventDefault()}
             onClick={() => {
@@ -732,7 +732,7 @@ export function TiptapTools({
             }}
           >
             {choices.map(([action, name, keys], i) => (
-              <button
+              <button className="btn btn-tool"
                 key={action}
                 role="option"
                 aria-selected={selected === i}

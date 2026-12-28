@@ -75,15 +75,6 @@
   width: 18px;
   border-radius: 4px;
 }
-.ink-more button[aria-pressed='true'],
-.ink-tools button:hover,
-.ink-tools button[aria-expanded='true'],
-.ink-blocks button:hover,
-.ink-blocks button[aria-selected='true'],
-.ink-line-plus:hover {
-  background: var(--bg-hover);
-  color: var(--accent);
-}
 .ink-dock {
   justify-content: space-evenly;
   overflow-x: auto;
@@ -93,6 +84,9 @@
 .ink-dock i {
   bottom: 7px;
   height: 2px;
+}
+.ink-tools button.btn, .ink-blocks button.btn {
+  border-radius: 8px;
 }
 .ink-dock button {
   width: 40px;
@@ -118,8 +112,9 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.ink-more button,
-.ink-blocks button {
+.ink-more button.btn,
+.ink-blocks button.btn {
+  display: flex;
   width: 100%;
   padding: 0 12px;
   justify-content: flex-start;
@@ -133,7 +128,7 @@
   width: 250px;
   max-height: 288px;
 }
-.ink-blocks button {
+.ink-blocks button.btn {
   height: 34px;
   justify-content: space-between;
 }

@@ -70,6 +70,12 @@ export function OutlinePanel({
       /* optional */
     }
   }, [width])
+  // Keep floating writing tools inside the editor when the outline is resized.
+  useEffect(() => {
+    if (!isOpen || !wide || !allowPin) return
+    document.body.style.setProperty('--outline-inset', width + 'px')
+    return () => { document.body.style.removeProperty('--outline-inset') }
+  }, [isOpen, wide, allowPin, width])
   const resize = (dx: number) => setWidth((w) => clampNumber(w - dx, 220, 420))
   const noteKey = noteId ?? DEFAULT_NOTE_KEY
   const [collapsedByNote, setCollapsedByNote] = useState<Map<string, ReadonlySet<string>>>(
@@ -162,10 +168,9 @@ export function OutlinePanel({
   const body = (
     <aside className="w-64 max-w-[82vw] lg:w-full h-full flex flex-col bg-[var(--bg-sidebar)] lg:bg-[var(--bg-sidebar)]/70 border-l border-[var(--border-subtle)] select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:pt-0 lg:pb-0">
       <div className="outline-head h-10 px-3 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+        <div className="segmented outline-switch">
           <button
             aria-pressed={!showBadges}
-            className="aria-pressed:text-[var(--accent)]"
             onClick={() => setShowBadges(false)}
           >
             <ListTree size={14} />
@@ -173,7 +178,6 @@ export function OutlinePanel({
           </button>
           <button
             aria-pressed={showBadges}
-            className="aria-pressed:text-[var(--accent)]"
             onClick={() => setShowBadges(true)}
           >
             <Bookmark size={14} />
@@ -181,12 +185,12 @@ export function OutlinePanel({
           </button>
         </div>
         <div className="flex items-center gap-0.5">
-          {wide && allowPin && <button className="p-1 aria-pressed:text-[var(--accent)]" aria-pressed={pinned} title={pinned?'取消钉住':'钉住'} onClick={()=>pin(!pinned)}><Pin size={14}/></button>}
+          {wide && allowPin && <button className="btn btn-micro" aria-pressed={pinned} title={pinned?'取消钉住':'钉住'} onClick={()=>pin(!pinned)}><Pin size={14}/></button>}
           {!showBadges && foldableKeys.length > 0 && (
             <button
               type="button"
               onClick={handleToggleAll}
-              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              className="btn btn-micro"
               aria-label={allCollapsed ? '全部展开' : '全部折叠'}
               title={allCollapsed ? '全部展开' : '全部折叠'}
             >
@@ -200,7 +204,7 @@ export function OutlinePanel({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            className="btn btn-micro"
             aria-label="关闭大纲"
           >
             <X className="w-3.5 h-3.5" />
@@ -211,7 +215,7 @@ export function OutlinePanel({
       {showBadges && (
         <div className="outline-shapes">
           {BADGE_SHAPES.map((v) => (
-            <button
+            <button className="btn btn-tool"
               key={v}
               aria-label={v}
               aria-pressed={shape === v}
@@ -236,7 +240,7 @@ export function OutlinePanel({
         {showBadges ? (
           <>
             <div className="badge-filter">
-              <button aria-pressed={!mode} onClick={() => setMode(undefined)}>
+              <button className="btn btn-tool" aria-pressed={!mode} onClick={() => setMode(undefined)}>
                 全部 <small>{matches.length}</small>
               </button>
               {BADGE_MODES.map((v) => (
@@ -244,7 +248,7 @@ export function OutlinePanel({
                   aria-label={modeNames[v]}
                   key={v}
                   aria-pressed={mode === v}
-                  className="rounded-full px-3 py-1 hover:bg-[var(--bg-hover)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent)]"
+                  className="btn btn-tool px-2 py-1"
                   onClick={() => setMode(mode === v ? undefined : v)}
                 >
                   {modeNames[v]} <small>{matches.filter((m) => m.badge.mode === v).length}</small>
@@ -270,7 +274,7 @@ export function OutlinePanel({
                     .trim()
                     .slice(-20)
               return (
-                <button key={m.from} className="mark-entry" onClick={() => onSelectBadge?.(m)}>
+                <button key={m.from} className="btn btn-tool mark-entry" onClick={() => onSelectBadge?.(m)}>
                   {m.badge.mode === 'gloss' ? (
                     <BadgeIcon shape="dot" />
                   ) : (
@@ -327,7 +331,7 @@ export function OutlinePanel({
                     aria-expanded={!isCollapsed}
                     aria-label={isCollapsed ? `展开 ${heading.text}` : `折叠 ${heading.text}`}
                     title={isCollapsed ? '展开子标题' : '折叠子标题'}
-                    className="w-5 h-5 shrink-0 flex items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    className="btn btn-micro"
                   >
                     <ChevronRight
                       className={`w-3.5 h-3.5 transition-transform duration-150 ${
@@ -345,13 +349,7 @@ export function OutlinePanel({
                     if (currentIndex === undefined) setCurrent(originalIndex)
                     onSelectHeading(heading, originalIndex)
                   }}
-                  className={`flex-1 min-w-0 flex items-center text-left pl-0.5 pr-2 py-1.5 rounded-lg text-xs cursor-pointer ${
-                    heading.level === 1
-                      ? 'font-semibold text-[var(--text-primary)]'
-                      : heading.level === 2
-                        ? 'font-medium text-[var(--text-secondary)]'
-                        : 'text-[var(--text-muted)]'
-                  }`}
+                  className="btn btn-tool heading-link flex-1 min-w-0 pl-0.5 pr-2 py-1.5"
                   title={heading.text}
                 >
                   <span className="truncate flex-1 min-w-0">{heading.text}</span>

@@ -5,6 +5,12 @@ import { Sidebar } from '../components/Sidebar'
 import { DEFAULT_TYPOGRAPHY } from '../components/TypographyPopover'
 import library from '../styles/library.css?raw'
 import chapters from '../components/chapters.css?raw'
+import top from '../components/TopBar.tsx?raw'
+import glued from '../components/GluedReader.tsx?raw'
+import gluedCss from '../components/glued.css?raw'
+import outline from '../components/OutlinePanel.tsx?raw'
+import scratch from '../components/ScratchpadWidget.tsx?raw'
+import menus from '../components/editorMenus.css?raw'
 import css from '../styles/buttons.css?raw'
 import badge from '../components/BadgeEditorModal.tsx?raw'
 import share from '../components/ShareModal.tsx?raw'
@@ -75,4 +81,26 @@ it.each([
   expect(rule).toContain('display: flex')
   expect(rule).toContain('justify-content: flex-start')
   expect(rule).toContain('text-align: left')
+})
+
+it('分段控件只滑动纸面底片，保留每项的键盘焦点', () => {
+  expect(css).toMatch(/\.segmented:has\([^{]+\)::before\s*\{[^}]*background: var\(--bg-surface\)[^}]*translateX/)
+  expect(css).toMatch(/\.segmented > button:focus-visible\s*\{[^}]*outline: 2px solid/)
+  expect(top.match(/segmented view-switch/g)).toHaveLength(2)
+  expect(outline).toContain('segmented outline-switch')
+})
+
+it('只有轻功能胶囊抬升，导航与合卷使用语义类', () => {
+  expect(css.match(/translateY\(-1px\)/g)).toHaveLength(1)
+  expect(css).toMatch(/\.btn\.btn-pill[^{}]*:hover\s*\{[^}]*translateY\(-1px\)[^}]*box-shadow/)
+  expect(library).not.toContain('translateY(-1px)')
+  expect(gluedCss).not.toContain('nth-of-type(2)')
+  for (const source of [top, glued, outline, scratch]) expect(source).toContain('btn btn-tool')
+  expect(scratch).toContain('btn btn-pill')
+  expect(outline).toContain('btn btn-micro')
+  expect(top).toContain('btn btn-danger-solid')
+})
+
+it('更多格式与插入块菜单保持逐行排列，避免 H3 横向溢出', () => {
+  expect(menus).toMatch(/\.ink-more button\.btn,\s*\.ink-blocks button\.btn\s*\{[^}]*display: flex;[^}]*width: 100%/)
 })

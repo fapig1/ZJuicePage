@@ -130,7 +130,7 @@ export function BackupModal({
         <Archive />
         备份与导入
       </h2>
-      <div className="vbar tabs">
+      <div className="vbar tabs segmented">
         {['整库 .zip 备份与还原', 'Typora / Obsidian 文件夹导入'].map((t, i) => (
           <button
             key={t}

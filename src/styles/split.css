@@ -104,17 +104,9 @@
 .split-grip button {
   flex: none;
   padding: 7px;
-  border-radius: 7px;
+  border-radius: 8px;
   cursor: pointer;
   white-space: nowrap;
-}
-.split-pane > header button:hover,
-.split-trigger:hover,
-.split-options button:hover,
-.split-menu button:hover,
-.split-grip button:hover {
-  background: var(--bg-hover);
-  color: var(--accent);
 }
 .split-dialog,
 .split-wiki,
@@ -177,7 +169,8 @@
   max-height: 46vh;
   overflow: auto;
 }
-.split-options button {
+.split-options button.btn {
+  justify-content: flex-start;
   width: 100%;
   text-align: left;
   padding: 10px;
@@ -214,6 +207,7 @@
   padding: 5px;
 }
 .split-menu button {
+  justify-content: flex-start;
   width: 100%;
   padding: 10px;
   gap: 9px;

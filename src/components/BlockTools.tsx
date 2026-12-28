@@ -174,7 +174,7 @@ export function BlockTools({ e }: { e: Editor }) {
               ['删除列', '列−', 'deleteColumn'],
             ] as const
           ).map(([name, label, cmd]) => (
-            <button title={name} key={cmd} onClick={() => e.chain().focus()[cmd]().run()}>
+            <button className="btn btn-tool" data-tone={cmd === "deleteRow" || cmd === "deleteColumn" ? "danger" : undefined} title={name} key={cmd} onClick={() => e.chain().focus()[cmd]().run()}>
               {label}
             </button>
           ))}
@@ -185,14 +185,14 @@ export function BlockTools({ e }: { e: Editor }) {
               ['right', '右对齐', AlignRight],
             ] as const
           ).map(([align, name, Icon]) => (
-            <button title={name} key={name} onClick={() => alignColumn(e, align)}>
+            <button className="btn btn-tool" title={name} key={name} onClick={() => alignColumn(e, align)}>
               <Icon />
             </button>
           ))}
-          <button title="下方插段" onClick={() => insertParagraph(e, table.end)}>
+          <button className="btn btn-tool" title="下方插段" onClick={() => insertParagraph(e, table.end)}>
             <CornerDownLeft />
           </button>
-          <button title="删除表格" onClick={() => e.chain().focus().deleteTable().run()}>
+          <button className="btn btn-tool" data-tone="danger" title="删除表格" onClick={() => e.chain().focus().deleteTable().run()}>
             <Trash2 />
           </button>
         </div>
@@ -200,7 +200,7 @@ export function BlockTools({ e }: { e: Editor }) {
       {hover && edge !== undefined && (
         <button
           tabIndex={-1}
-          className="insert-line"
+          className="btn btn-tool insert-line"
           title="插入正文段落"
           style={{
             left: hover.rect.left,
@@ -252,7 +252,7 @@ export function BlockTools({ e }: { e: Editor }) {
                 </option>
               ))}
           </select>
-          <button
+          <button className="btn btn-tool"
             tabIndex={-1}
             title="复制代码"
             onClick={async () => {
@@ -267,7 +267,7 @@ export function BlockTools({ e }: { e: Editor }) {
           >
             {copied ? <Check /> : <Copy />}
           </button>
-          <button title="下方插段" onClick={() => insertParagraph(e, hover.end)}>
+          <button className="btn btn-tool" title="下方插段" onClick={() => insertParagraph(e, hover.end)}>
             <CornerDownLeft />
           </button>
         </div>
@@ -313,16 +313,16 @@ export function LinkTools({
       onMouseDown={(ev) => ev.preventDefault()}
     >
       <span>{field.value.replace(/^https?:\/\//, '')}</span>
-      <button
+      <button className="btn btn-tool"
         title="新标签打开"
         onClick={() => window.open(field.value, '_blank', 'noopener,noreferrer')}
       >
         <ExternalLink />
       </button>
-      <button title="编辑文本与地址" onClick={() => change({ ...field, anchor: undefined })}>
+      <button className="btn btn-tool" title="编辑文本与地址" onClick={() => change({ ...field, anchor: undefined })}>
         <Pencil />
       </button>
-      <button
+      <button className="btn btn-tool"
         title="复制链接"
         onClick={async () => {
           try {
@@ -335,7 +335,7 @@ export function LinkTools({
       >
         {copied ? <Check /> : <Copy />}
       </button>
-      <button
+      <button className="btn btn-tool"
         title="取消链接"
         onClick={() => {
           if (field.selection?.$from.doc === e.state.doc)

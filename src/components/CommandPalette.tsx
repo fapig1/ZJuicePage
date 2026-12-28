@@ -99,7 +99,7 @@ export function CommandPalette({
             setIndex(0)
           }}
         />
-        <button aria-label="关闭搜索" onClick={close}>
+        <button className="btn btn-micro" aria-label="关闭搜索" onClick={close}>
           <X size={17} />
         </button>
       </header>
@@ -110,7 +110,7 @@ export function CommandPalette({
           return (
             <div key={i} style={{ position: 'relative' }}>
               {hit.group !== hits[i - 1]?.group && <h3>{hit.group}</h3>}
-              <button
+              <button className="btn btn-tool"
                 id={'hit-' + i}
                 role="option"
                 aria-selected={selected === i}
@@ -137,7 +137,7 @@ export function CommandPalette({
               </button>
               {hit.id && subjects.get(hit.id) && openRight && (
                 <button
-                  className="dict-right"
+                  className="btn btn-micro dict-right"
                   title="右栏打开"
                   onClick={() => {
                     close()

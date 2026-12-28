@@ -2138,7 +2138,7 @@ export function App() {
   const historyButtons = (
     <nav className="nav-steps">
       {[-1, 1].map((dir) => (
-        <button
+        <button className="btn btn-tool"
           key={dir}
           title={dir < 0 ? '后退 Alt+←' : '前进 Alt+→'}
           disabled={nav.find(dir, valid) < 0}
@@ -2501,7 +2501,7 @@ export function App() {
                 resetDbConnection()
                 setBootAttempt((n) => n + 1)
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
+              className="btn btn-primary"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>重试连接本地库</span>
@@ -2509,7 +2509,7 @@ export function App() {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] cursor-pointer"
+              className="btn btn-secondary"
             >
               刷新页面
             </button>
@@ -2641,11 +2641,11 @@ export function App() {
       )}
       {help&&<ShortcutHelpModal cloud={openCloud} samples={updateSamples} hasSamples={notes.some(n=>!n.isDeleted&&registered.includes(n.id))} close={()=>setHelp(false)}/>}
       {collectionFolder&&<CollectionShare key={collectionFolder+userId} folder={collectionFolder} notes={notes} meta={meta} client={supabaseClient} userId={userId} close={()=>shareVolume(undefined)} cloud={openCloud}/>}
-      {volume&&chapters.length?<Suspense fallback={<div>打开合卷…</div>}><GluedReader actions={canShare(volume.folder)&&<button onClick={()=>shareVolume(volume.folder)}>分享合卷</button>} key={volume.folder} notes={chapters} start={volume} history={historyButtons}
+      {volume&&chapters.length?<Suspense fallback={<div>打开合卷…</div>}><GluedReader actions={canShare(volume.folder)&&<button className="btn btn-tool" onClick={()=>shareVolume(volume.folder)}>分享合卷</button>} key={volume.folder} notes={chapters} start={volume} history={historyButtons}
         save={d=>{if(nav.current?.kind==='glued')Object.assign(nav.current,d)}} client={supabaseClient} online={isOnline}
         home={()=>showLibrary(volume.folder)} edit={noteId=>openDestination({kind:'note',noteId})}
         exit={()=>activeNoteId?openDestination({kind:'note',noteId:activeNoteId}):showLibrary()}/>
-        {entry&&<aside className="glued-entry"><button onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
+        {entry&&<aside className="glued-entry"><button className="btn btn-secondary" onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
         <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
         <Library canShare={canShare} shareVolume={shareVolume} cloud={openCloud} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}

@@ -38,21 +38,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.glued > header > button,
-.shortcut-help button,
+.glued > header > .btn-tool,
 .glued-entry > button {
   padding: 6px 8px;
-  border-radius: 7px;
-}
-.glued > header button:hover:not(:disabled,.btn),
-.shortcut-help button:enabled:not(.btn):hover,
-.glued-entry > button:hover {
-  background: rgba(var(--accent-rgb), 0.1);
-  color: var(--accent);
-}
-.glued > header > button:nth-of-type(2):not(.btn) {
-  color: var(--accent);
-  font-weight: 600;
 }
 .glued > header > div {
   position: absolute;

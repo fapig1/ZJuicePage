@@ -482,7 +482,7 @@ export function Library({help,restore:restoreSamples,cloud,
             ))}
           </div>
         )}
-        <footer className="guide-actions p-3"><button onClick={help} aria-label="快捷键与上手指南">?</button><button onClick={cloud}>云同步</button></footer>
+        <footer className="guide-actions p-3"><button className="btn btn-pill" onClick={help} aria-label="快捷键与上手指南">?</button><button className="btn btn-pill" onClick={cloud}>云同步</button></footer>
       </aside>
       <main className={multi && selected.length ? 'lib-batching' : ''}>
         <header>
@@ -492,17 +492,17 @@ export function Library({help,restore:restoreSamples,cloud,
           </button>
           {path ? (
             <>
-              <button onClick={() => go(0)}>文库</button>
+              <button className="btn btn-tool" onClick={() => go(0)}>文库</button>
               <Crumbs path={path} go={(p) => go(archivedFolder(m, p) ? 3 : 0, p)} />
             </>
           ) : (
             <h1>{sections[section]}</h1>
           )}
           <div className="lib-space" />
-          {book&&canShare?.(book)&&<button onClick={()=>shareVolume?.(book)}>分享合卷</button>}
-          {book&&eligible?.(book)&&<button onClick={()=>readVolume?.(book)}><BookOpen size={15}/>合卷连读</button>}
+          {book&&canShare?.(book)&&<button className="btn btn-tool" onClick={()=>shareVolume?.(book)}>分享合卷</button>}
+          {book&&eligible?.(book)&&<button className="btn btn-tool" onClick={()=>readVolume?.(book)}><BookOpen size={15}/>合卷连读</button>}
           {current && !current.isDeleted && (
-            <button onClick={() => open(current.id)}>
+            <button className="btn btn-tool" onClick={() => open(current.id)}>
               <Undo2 size={15} />
               返回笔记
             </button>
@@ -553,20 +553,22 @@ export function Library({help,restore:restoreSamples,cloud,
             />
           </label>
           <div className="lib-space" />
-          <button
-            title="卡片网格"
-            aria-pressed={m.libraryView === 'grid'}
-            onClick={() => patch({ libraryView: 'grid' })}
-          >
-            <LayoutGrid size={16} />
-          </button>
-          <button
-            title="紧凑列表"
-            aria-pressed={m.libraryView === 'list'}
-            onClick={() => patch({ libraryView: 'list' })}
-          >
-            <List size={17} />
-          </button>
+          <div className="segmented">
+            <button
+              title="卡片网格"
+              aria-pressed={m.libraryView === 'grid'}
+              onClick={() => patch({ libraryView: 'grid' })}
+            >
+              <LayoutGrid size={16} />
+            </button>
+            <button
+              title="紧凑列表"
+              aria-pressed={m.libraryView === 'list'}
+              onClick={() => patch({ libraryView: 'list' })}
+            >
+              <List size={17} />
+            </button>
+          </div>
           <select
             aria-label="排序"
             value={sort.field}
@@ -580,13 +582,13 @@ export function Library({help,restore:restoreSamples,cloud,
             )}
             <option value="name">名称</option>
           </select>
-          <button
+          <button className="btn btn-tool"
             title={sort.dir === 'asc' ? '升序' : '降序'}
             onClick={() => changeSort(sort.field, sort.dir === 'asc' ? 'desc' : 'asc')}
           >
             {sort.dir === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
           </button>
-          <button
+          <button className="btn btn-tool"
             onClick={() => {
               setMulti(!multi)
               select([])

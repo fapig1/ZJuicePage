@@ -101,10 +101,6 @@
 .shortcut-help .help-actions {
   font-size: 13px;
 }
-.shortcut-help nav button[aria-pressed='true'] {
-  background: var(--accent);
-  color: var(--accent-fg);
-}
 .shortcut-help .guide-copy {
   line-height: 1.8;
 }

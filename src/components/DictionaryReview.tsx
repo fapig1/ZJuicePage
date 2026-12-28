@@ -52,7 +52,7 @@ export function DictionaryBar({
       />
       词典 · {review.subject}
       {[-1, 1].map((step) => (
-        <button
+        <button className="btn btn-secondary"
           key={step}
           disabled={review.items.length < 2 || review.index < 0}
           onClick={() =>
@@ -78,7 +78,7 @@ export function DictionaryReferences({
     <details className="dict-refs">
       <summary>见于 {review.links.length} 篇讲义</summary>
       {review.links.map(({ note, badgeIndex, bodyTerm }) => (
-        <button
+        <button className="btn btn-tool"
           key={note.id}
           onClick={() =>
             navigate(note.id, {
@@ -103,7 +103,7 @@ export function EmptyDictionary({ restore }: { restore?: () => void }) {
     <section className="mx-auto max-w-sm rounded-xl border border-[var(--border-subtle)] p-5 text-left space-y-3">
       <p>① 在任意笔记中划词，添加「词解」。</p>
       <p>② 点击浮窗「建入词典 ↗」，自动按学科收纳，在右侧分栏对照复习。</p>
-      <button className="text-[var(--accent)]" onClick={restore}>
+      <button className="btn btn-tool px-2 py-1" onClick={restore}>
         加载互动示例体验词典
       </button>
     </section>

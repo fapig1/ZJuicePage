@@ -25,7 +25,7 @@ export function ChapterNav({
   return (
     <nav className="chapter-nav" aria-label="章节导航">
       {[siblings[index - 1], siblings[index + 1]].map((n, i) => (
-        <button key={i} disabled={!n} onClick={() => open(n.id)}>
+        <button className="btn btn-secondary" data-direction={i ? "next" : "previous"} key={i} disabled={!n} onClick={() => open(n.id)}>
           {i ? '下一章 →' : '← 上一章'}
           <strong>{n?.title || (n ? '无标题笔记' : i ? '已是末章' : '已是首章')}</strong>
         </button>
@@ -102,10 +102,10 @@ export function SplitDialog({
       </ol>
       <p>原笔记将完整保留作为备份</p>
       <footer>
-        <button disabled={busy} onClick={close}>
+        <button className="btn btn-secondary" disabled={busy} onClick={close}>
           取消
         </button>
-        <button
+        <button className="btn btn-primary"
           disabled={!!error || busy || !parts.length}
           onClick={async () => {
             setBusy(true)

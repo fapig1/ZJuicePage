@@ -38,7 +38,7 @@ export function ToastList({ toasts, onDismiss }: ToastListProps) {
             <button
               type="button"
               onClick={() => onDismiss(t.id)}
-              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-0.5 rounded"
+              className="btn btn-micro"
               aria-label="关闭提示"
             >
               <X className="w-3.5 h-3.5" />

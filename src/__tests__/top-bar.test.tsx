@@ -115,7 +115,9 @@ describe('TopBar mobile header and action menu', () => {
     const modeLabels = Array.from(mobileHeader?.querySelectorAll('button') || [])
       .map((b) => b.textContent?.trim())
       .filter((t): t is string => Boolean(t))
-    expect(modeLabels).toEqual(['文库', '实时编辑', '纯净阅读'])
+    expect(modeLabels).toEqual(['实时编辑', '纯净阅读'])
+    expect(mobileHeader?.nextElementSibling?.querySelector('.lib-home')?.textContent).toBe('文库')
+    expect(mobileHeader?.querySelector('.segmented')?.children).toHaveLength(2)
 
     act(() => {
       sidebarBtn?.click()

@@ -218,10 +218,10 @@ export function Sidebar(props: SidebarProps) {
       className="w-[82vw] max-w-[300px] md:w-full h-full flex flex-col bg-[var(--bg-sidebar)] select-none pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:pt-0 md:pb-0"
     >
       {/* Header */}
-      <div className="h-12 px-3.5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="h-12 px-2.5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
+        <div className="flex items-center min-w-0 gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] shadow-xs" />
-          <span className="font-semibold text-sm tracking-tight text-[var(--text-primary)]">
+          <span className="truncate font-semibold text-sm tracking-tight text-[var(--text-primary)]">
             FolioTip · 叶笺
           </span>
         </div>
@@ -232,7 +232,7 @@ export function Sidebar(props: SidebarProps) {
             type="button"
             onClick={onCreateNote}
             title="新建笔记"
-            className="btn btn-primary"
+            className="btn btn-primary quick-note"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>新建</span>
@@ -245,7 +245,7 @@ export function Sidebar(props: SidebarProps) {
               onCloseMobile()
             }}
             title="收起侧边栏 (Ctrl/Cmd+\)"
-            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+            className="btn btn-tool p-1.5"
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>
@@ -263,14 +263,14 @@ export function Sidebar(props: SidebarProps) {
             placeholder="搜索标题、正文或标签"
             className="w-full pl-8 pr-14 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
           />
-          <button className="search-trigger" title="全局搜索" aria-label="全局搜索" onClick={props.onSearchAll}>
+          <button className="btn btn-tool search-trigger" title="全局搜索" aria-label="全局搜索" onClick={props.onSearchAll}>
             {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
           </button>
           {searchQuery && (
             <button
               type="button"
               onClick={() => onChangeSearch('')}
-              className="absolute right-14 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="btn btn-micro absolute right-14"
               aria-label="清空搜索"
             >
               <X className="w-3.5 h-3.5" />
@@ -278,7 +278,7 @@ export function Sidebar(props: SidebarProps) {
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
+        <div className="segmented">
           {(
             [
               { id: 'all', label: '全部' },
@@ -290,11 +290,7 @@ export function Sidebar(props: SidebarProps) {
               key={item.id}
               type="button"
               onClick={() => onChangeFilter(item.id)}
-              className={`py-1 rounded-lg font-medium transition-all duration-150 cursor-pointer ${
-                filter === item.id
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              aria-pressed={filter === item.id}
             >
               {item.label}
             </button>
@@ -308,7 +304,7 @@ export function Sidebar(props: SidebarProps) {
               <button
                 type="button"
                 onClick={() => tree ? setCreatingFolder(v => !v) : setFoldersExpanded((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="btn btn-tool gap-1"
               >
                 {tree ? <FolderOpen size={13}/> : foldersExpanded ? (
                   <ChevronDown className="w-3 h-3" />
@@ -317,7 +313,7 @@ export function Sidebar(props: SidebarProps) {
                 )}
                 <span>{tree ? '目录' : '分组'}</span>
               </button>
-              <div className="tree-switch">
+              <div className="tree-switch segmented">
                 {[List, ListTree].map((Icon, i) => (
                   <button key={i} title={i ? '目录树' : '列表'} aria-pressed={!!tree === !!i}
                     onClick={() => props.changeView?.(!!i)}>
@@ -332,7 +328,7 @@ export function Sidebar(props: SidebarProps) {
                   setCreatingFolder((v) => !v)
                 }}
                 title={tree?'新建目录':'新建分组'}
-                className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                className="btn btn-micro"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -569,7 +565,7 @@ export function Sidebar(props: SidebarProps) {
                 className={`relative w-full text-left p-2.5 pl-3 pr-7 rounded-xl transition-all duration-150 cursor-pointer border ${
                   isActive
                     ? 'bg-[var(--bg-surface)] border-[var(--accent)]/30 shadow-[var(--shadow-card)]'
-                    : 'bg-transparent border-transparent hover:bg-[var(--bg-hover)] hover:translate-x-0.5'
+                    : 'bg-transparent border-transparent hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 {isActive && (
@@ -637,11 +633,8 @@ export function Sidebar(props: SidebarProps) {
                   style={{
                     background: `linear-gradient(135deg, ${sw.bg} 55%, ${sw.accent} 55%)`,
                   }}
-                  className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
-                    active
-                      ? 'scale-110 ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-app)] border-white/60'
-                      : 'border-[var(--border-strong)] opacity-80 hover:opacity-100 hover:scale-105'
-                  }`}
+                  aria-pressed={active}
+                  className="theme-dot"
                 />
               )
             })}

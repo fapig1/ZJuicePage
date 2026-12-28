@@ -1003,14 +1003,12 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
   right: 0;
   margin-top: calc(.5lh - 12px);
   cursor: pointer;
-  transition: transform 160ms, box-shadow 160ms;
+  transition: box-shadow 160ms;
 }
 .ink-badge svg { width: 15px; height: 15px; pointer-events: none; }
 .ink-badge:hover, .ink-badge:focus-visible {
-  transform: translateY(-1px) scale(1.12);
   box-shadow: 0 3px 10px #50311d36;
 }
-.ink-badge:active { transform: scale(.9); }
 
 .badge-modal, .badge-card {
   color: var(--text-primary);
@@ -1061,26 +1059,14 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
   gap: 5px;
   padding: 12px 12px 3px;
 }
-.outline-shapes button { display: grid; place-items: center; height: 31px; border-radius: 10px; }
-.outline-head button, .outline-shapes button, .badge-shapes button {
-  transition: color 140ms, background-color 140ms, border-color 140ms, transform 140ms;
-}
-.outline-head button[aria-pressed] {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 4px;
-  border-radius: 7px;
-}
-.outline-head button, .outline-shapes button { color: var(--text-secondary); }
 .outline-shapes button {
-  background: transparent;
+  height: 31px;
   border: 1px solid var(--border-subtle);
 }
-.outline-shapes button:is(:hover,:focus-visible), .outline-head button:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
-  transform: translateY(-1px);
+.outline-row .heading-link {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 12px;
 }
 .badge-shapes button {
   color: rgba(var(--accent-rgb), 0.86);
@@ -1090,14 +1076,12 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
 .badge-shapes button:is(:hover,:focus-visible) {
   color: var(--accent);
   background: rgba(var(--accent-rgb), 0.1);
-  transform: translateY(-1px);
 }
-.outline-head button[aria-pressed=true], .outline-shapes button[aria-pressed=true], .badge-shapes button[aria-pressed=true] {
+.outline-shapes button[aria-pressed=true], .badge-shapes button[aria-pressed=true] {
   color: var(--accent);
   background: var(--accent-soft);
   border-color: var(--accent);
 }
-.outline-shapes button:active, .badge-shapes button:active { transform: scale(.95); }
 .outline-row { position: relative; transition: background-color 140ms; }
 .outline-row:hover { background: rgba(var(--accent-rgb), 0.06); }
 .outline-row[data-active=true] { background: var(--accent-soft); }
