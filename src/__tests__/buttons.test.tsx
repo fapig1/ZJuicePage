@@ -175,3 +175,38 @@ it('大纲行独占底色，内层标题链接与展开箭头不叠加重复底�
     vi.unstubAllGlobals()
   }
 })
+
+it('固定尺寸图标按钮不承载可见文案', async () => {
+  const ts = await import('typescript')
+  const sources = import.meta.glob<string>(['../**/*.tsx', '!../**/__tests__/**'], {
+    query: '?raw', import: 'default', eager: true,
+  })
+  const violations: string[] = []
+  for (const [path, source] of Object.entries(sources)) {
+    if (!/btn-micro|btn-icon|theme-dot|dict-right/.test(source)) continue
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest)
+    function visit(node: import('typescript').Node) {
+      if (ts.isJsxElement(node) && node.openingElement.tagName.getText(file) === 'button' &&
+          /\b(btn-micro|btn-icon|theme-dot|dict-right)\b/.test(node.openingElement.getText(file))) {
+        function check(child: import('typescript').Node) {
+          if (ts.isJsxElement(child) && /\bsr-only\b/.test(child.openingElement.getText(file))) return
+          if (ts.isJsxAttribute(child)) return
+          if (ts.isConditionalExpression(child)) {
+            check(child.whenTrue)
+            check(child.whenFalse)
+            return
+          }
+          if ((ts.isJsxText(child) || ts.isStringLiteral(child)) && /[\p{L}\p{N}]/u.test(child.text)) {
+            violations.push(path + ' ' + child.text)
+          }
+          ts.forEachChild(child, check)
+        }
+        node.children.forEach(check)
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(file)
+  }
+  expect(violations).toEqual([])
+  expect(css).toMatch(/button\.btn\.btn-compact\s*\{[^}]*width: auto;[^}]*white-space: nowrap;[^}]*flex: none;/)
+})

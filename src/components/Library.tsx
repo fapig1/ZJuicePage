@@ -746,7 +746,7 @@ export function Library({help,restore:restoreSamples,cloud,
                     <div className="lib-short" data-trash={trash || undefined}>
                       {trash ? (
                         <>
-                          <button className="btn btn-micro" onClick={() => restore([n])}>恢复</button>
+                          <button className="btn btn-tool btn-compact" onClick={() => restore([n])}>恢复</button>
                           <button className="btn btn-micro" data-tone="danger" title="彻底删除" aria-label="彻底删除"
                             onClick={() => confirmDeletion({ targets: [n] })}>
                             <Trash2 size={14} />

@@ -10,10 +10,9 @@ describe('older mobile viewport and styles', () => {
     expect(prose).toContain('var(--editor-line-height, 1.85) * 0.5em')
     expect(prose).toContain('rgba(var(--tone-rgb), 0.08)')
   })
-  it('keeps a viewport fallback before dynamic heights', () => {
-    for (const rule of css.split('}').filter(rule => rule.includes('100' + 'dvh'))) {
-      expect(rule).toMatch(/height: var\(--app-height, 100vh\);\s*height: 100dvh/)
-    }
+  it('uses the tracked viewport height with a legacy fallback', () => {
+    expect(css).not.toContain('100dvh')
+    expect(css).toMatch(/height: 100vh;\s*height: var\(--app-height, 100vh\);/)
   })
   it('tracks keyboard resize and scroll and releases listeners', () => {
     const vv = Object.assign(new EventTarget(), { height: 706, offsetTop: 0 })
