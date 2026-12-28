@@ -181,14 +181,14 @@ export function BadgeEditorModal({
         </div>}
         <footer className="flex justify-end gap-2">
           {initial && onDelete && (
-            <button type="button" className="mr-auto" onClick={onDelete}>
+            <button type="button" className="btn btn-secondary mr-auto" data-tone="danger" onClick={onDelete}>
               删除
             </button>
           )}
-          <button type="button" onClick={cancel}>
+          <button className="btn btn-secondary" type="button" onClick={cancel}>
             取消
           </button>
-          <button type="submit" disabled={!valid}>保存</button>
+          <button className="btn btn-primary" type="submit" disabled={!valid}>保存</button>
         </footer>
       </form>
     </dialog>

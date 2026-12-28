@@ -1,0 +1,57 @@
+import { act, type ComponentProps } from 'react'
+import { createRoot } from 'react-dom/client'
+import { expect, it, vi } from 'vitest'
+import { Sidebar } from '../components/Sidebar'
+import { DEFAULT_TYPOGRAPHY } from '../components/TypographyPopover'
+import css from '../styles/buttons.css?raw'
+import badge from '../components/BadgeEditorModal.tsx?raw'
+import share from '../components/ShareModal.tsx?raw'
+import backup from '../components/BackupModal.tsx?raw'
+
+it('选中目录的三键均可按顺序聚焦，只有删除使用危险色', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const name = '学习笔记/计算机系统基础'
+  const props = {
+    isOpen: true, width: 300, notes: [], folders: [name], folderCounts: { [name]: 1 },
+    selectedFolder: name, filter: 'all', allTags: [], theme: 'light', searchQuery: '',
+    syncSummary: { mode: 'local' }, typography: DEFAULT_TYPOGRAPHY, onExportFolder: vi.fn(),
+  } as unknown as ComponentProps<typeof Sidebar>
+  try {
+    act(() => root.render(<Sidebar {...props} />))
+    const buttons = [...host.querySelector('.folder-actions')!.querySelectorAll('button')]
+    expect(buttons.map(b => b.ariaLabel)).toEqual(['导出整目录 ', '重命名分组 ', '删除分组 '].map(s => s + name))
+    expect(buttons.map(b => b.dataset.tone)).toEqual([undefined, undefined, 'danger'])
+    for (const b of buttons) {
+      expect(b.classList.contains('btn-micro')).toBe(true)
+      expect(b.tabIndex).toBe(0)
+      b.focus()
+      expect(document.activeElement).toBe(b)
+    }
+    buttons[0].click()
+    expect(props.onExportFolder).toHaveBeenCalledWith(name)
+  } finally {
+    act(() => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('交互状态排除禁用项，键盘进入目录时显示操作', () => {
+  expect(css).toContain(':focus-visible')
+  expect(css).toContain(':not(:hover, :focus-within)')
+  expect(css).toMatch(/:is\(:disabled, \[aria-disabled="true"\]\)\s*\{[^}]*opacity: .45[^}]*cursor: default[^}]*transform: none[^}]*box-shadow: none/)
+  for (const state of ['hover', 'active']) {
+    expect(css).toContain(':not(:disabled, [aria-disabled="true"]):' + state)
+  }
+  expect(css).toContain('@media (hover: hover)')
+  expect(css).toContain('prefers-reduced-motion: reduce')
+  expect(css).not.toMatch(/brightness\(|color-mix\(|100dvh|&/)
+})
+
+it.each([['批注', badge], ['分享', share], ['备份', backup]])('%s 弹窗区分主次和风险', (_, source) => {
+  expect(source).toContain('btn btn-primary')
+  expect(source).toContain('btn btn-secondary')
+  expect(source).toMatch(/btn btn-secondary[^"]*" data-tone="danger"/)
+})

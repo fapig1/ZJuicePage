@@ -209,7 +209,7 @@ export function SharedNoteView({
               <button
                 type="button"
                 onClick={onOpenCloudSync}
-                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                className="btn btn-secondary sm:inline-flex hidden"
               >
                 <User className="w-3.5 h-3.5" />
                 <span>登录账号</span>
@@ -220,7 +220,7 @@ export function SharedNoteView({
               <button
                 type="button"
                 onClick={onOpenCloudSync}
-                className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                className="btn btn-secondary md:inline-flex hidden"
               >
                 <span>登录账号后移植</span>
               </button>
@@ -231,7 +231,7 @@ export function SharedNoteView({
                 type="button"
                 disabled={forking}
                 onClick={() => void handleForkClick()}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium shadow-xs disabled:opacity-60 transition-colors cursor-pointer"
+                className="btn btn-primary"
               >
                 {forking ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -267,7 +267,7 @@ export function SharedNoteView({
                   <button
                     type="button"
                     onClick={onOpenCloudSync}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium cursor-pointer"
+                    className="btn btn-primary"
                   >
                     <Cloud className="w-3.5 h-3.5" />
                     <span>打开云同步设置</span>
@@ -276,7 +276,7 @@ export function SharedNoteView({
                 <button
                   type="button"
                   onClick={onBackToNotes}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  className="btn btn-secondary"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>返回我的笔记</span>
@@ -299,7 +299,7 @@ export function SharedNoteView({
                   <button
                     type="button"
                     onClick={onOpenCloudSync}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="btn btn-secondary"
                   >
                     <User className="w-3.5 h-3.5" />
                     <span>登录账号后移植</span>

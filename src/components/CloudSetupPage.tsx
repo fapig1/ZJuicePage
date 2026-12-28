@@ -52,7 +52,7 @@ export function CloudSetupPage(props: Omit<CloudSyncModalProps, 'isOpen' | 'onSe
             <article className="setup-card">
               <CloudAccountPanel {...props} isOpen inline />
               {props.syncSummary.userId && !props.accountConflict && (
-                <button className="setup-finish" onClick={props.onClose}>
+                <button className="btn btn-primary setup-finish" onClick={props.onClose}>
                   完成配置，开始写作 →
                 </button>
               )}

@@ -232,7 +232,7 @@ export function Sidebar(props: SidebarProps) {
             type="button"
             onClick={onCreateNote}
             title="新建笔记"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium shadow-2xs transition-all active:scale-95 cursor-pointer"
+            className="btn btn-primary"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>新建</span>
@@ -451,9 +451,17 @@ export function Sidebar(props: SidebarProps) {
                         <span className="truncate">{folderName}</span>
                       </button>
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        <div className="flex md:hidden md:group-hover:flex items-center gap-0.5 text-[var(--text-muted)]">
-                          <button title="导出整目录 (.md)" onClick={()=>props.onExportFolder?.(folderName)}><Download size={13}/></button>
+                      <div className="folder-slot">
+                        <div className="folder-actions">
+                          <button
+                            type="button"
+                            className="btn btn-micro"
+                            aria-label={`导出整目录 ${folderName}`}
+                            title="导出整目录 (.md)"
+                            onClick={() => props.onExportFolder?.(folderName)}
+                          >
+                            <Download size={14} />
+                          </button>
                           <button
                             type="button"
                             title="重命名分组"
@@ -462,21 +470,22 @@ export function Sidebar(props: SidebarProps) {
                               setRenamingFolder(folderName)
                               setRenameInput(folderName)
                             }}
-                            className="p-1 md:p-0.5 rounded hover:text-[var(--text-primary)] cursor-pointer"
+                            className="btn btn-micro"
                           >
-                            <Pencil className="w-3 h-3" />
+                            <Pencil size={14} />
                           </button>
                           <button
                             type="button"
                             title="删除分组（组内笔记保留至未分组）"
                             aria-label={`删除分组 ${folderName}`}
                             onClick={() => onDeleteFolder(folderName)}
-                            className="p-1 md:p-0.5 rounded hover:text-rose-500 cursor-pointer"
+                            className="btn btn-micro"
+                            data-tone="danger"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Trash2 size={14} />
                           </button>
                         </div>
-                        <span className="text-[10px] opacity-70 md:group-hover:hidden">
+                        <span className="text-[10px] opacity-70">
                           {folderCounts[folderName] || 0}
                         </span>
                       </div>
@@ -528,9 +537,9 @@ export function Sidebar(props: SidebarProps) {
           <button
             type="button"
             onClick={onEmptyTrash}
-            className="inline-flex items-center gap-1 text-rose-500 hover:text-rose-600 font-medium cursor-pointer"
+            className="btn btn-secondary" data-tone="danger"
           >
-            <Trash2 className="w-3 h-3" />
+            <Trash2 size={14} />
             清空回收站
           </button>
         </div>
@@ -644,7 +653,7 @@ export function Sidebar(props: SidebarProps) {
         <button
           type="button"
           onClick={onOpenSyncModal}
-          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-primary)] bg-[var(--bg-app)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] transition-colors cursor-pointer"
+          className="btn btn-secondary w-full"
         >
           {renderSyncBadge()}
         </button>

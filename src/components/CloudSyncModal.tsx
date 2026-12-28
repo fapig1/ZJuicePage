@@ -198,14 +198,14 @@ export function CloudAccountPanel({
             <button
               type="button"
               onClick={() => void onResolveAccountConflict('cancel_switch')}
-              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              className="btn btn-secondary"
             >
               退出新号以保护原稿
             </button>
             <button
               type="button"
               onClick={() => void onResolveAccountConflict('discard_old')}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+              className="btn btn-danger-solid" data-tone="danger"
             >
               放弃旧号未同步缓存并继续
             </button>
@@ -272,7 +272,7 @@ export function CloudAccountPanel({
                   type="button"
                   disabled={syncSummary.state === 'syncing'}
                   onClick={() => void handleManualSync()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
+                  className="btn btn-primary"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${
@@ -286,7 +286,8 @@ export function CloudAccountPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleAttemptSignOut()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:text-rose-500 hover:bg-[var(--bg-hover)] cursor-pointer"
+                  className={confirmSignOutPending ? 'btn btn-danger-solid' : 'btn btn-secondary'}
+                  data-tone={confirmSignOutPending ? 'danger' : undefined}
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   {confirmSignOutPending ? '确认放弃待同步并退出' : '退出登录'}
@@ -351,7 +352,7 @@ export function CloudAccountPanel({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
+                  className="btn btn-primary w-full"
                 >
                   {busy ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -408,7 +409,7 @@ export function CloudAccountPanel({
           type="button"
           aria-label="关闭云同步设置"
           onClick={onClose}
-          className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="btn btn-micro h-9 w-9"
         >
           <X className="w-4 h-4" />
         </button>

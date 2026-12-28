@@ -59,7 +59,7 @@ export function CloudPausedDialog({
           type="button"
           aria-label="关闭休眠提醒"
           onClick={onDismiss}
-          className="h-9 w-9 shrink-0 -mr-1 -mt-1 inline-flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="btn btn-micro shrink-0 -mr-1"
         >
           <X className="w-4 h-4" />
         </button>
@@ -76,7 +76,7 @@ export function CloudPausedDialog({
             href={restoreHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium transition-colors"
+            className="btn btn-primary w-full"
           >
             <span>前往 Supabase 唤醒 (Restore) ↗</span>
           </a>
@@ -85,7 +85,7 @@ export function CloudPausedDialog({
             <button
               type="button"
               onClick={onRetrySync}
-              className="flex-[1.25] min-h-9 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] hover:bg-[var(--bg-hover)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+              className="btn btn-secondary flex-[1.25] whitespace-nowrap"
             >
               <RefreshCw className="w-3.5 h-3.5 shrink-0" />
               <span>已唤醒，重新同步</span>
@@ -93,7 +93,7 @@ export function CloudPausedDialog({
             <button
               type="button"
               onClick={onDismiss}
-              className="flex-1 min-h-9 inline-flex items-center justify-center px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] whitespace-nowrap cursor-pointer"
+              className="btn btn-secondary flex-1 whitespace-nowrap"
             >
               先继续离线写
             </button>

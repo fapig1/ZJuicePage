@@ -111,7 +111,7 @@ export function CollectionShare({
     >
       <div className="flex justify-between items-center">
         <h2 className="font-semibold text-lg">分享合卷</h2>
-        <button disabled={busy && !!userId} onClick={close} aria-label="关闭">
+        <button className="btn btn-micro" disabled={busy && !!userId} onClick={close} aria-label="关闭">
           ✕
         </button>
       </div>
@@ -120,7 +120,7 @@ export function CollectionShare({
         <>
           <p>合卷分享需要连接并登录云同步（仅云端）</p>
           <button
-            className="collection-primary"
+            className="btn btn-primary"
             onClick={() => {
               close()
               cloud()
@@ -147,7 +147,7 @@ export function CollectionShare({
                 onFocus={(e) => e.target.select()}
               />
               <button
-                className="collection-secondary"
+                className="btn btn-secondary"
                 onClick={() =>
                   Promise.resolve()
                     .then(() => navigator.clipboard.writeText(link))
@@ -163,7 +163,7 @@ export function CollectionShare({
           )}
           <div className="flex flex-wrap justify-between items-center gap-3">
             <button
-              className="collection-primary"
+              className="btn btn-primary"
               disabled={!id || busy || !draft.source}
               onClick={() => void run()}
             >
@@ -171,7 +171,7 @@ export function CollectionShare({
             </button>
             {record && (
               <button
-                className="collection-secondary collection-revoke"
+                className="btn btn-secondary" data-tone="danger"
                 disabled={busy}
                 onClick={() => void run(true)}
               >

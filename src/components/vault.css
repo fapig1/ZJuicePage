@@ -44,7 +44,7 @@
   color: var(--text-secondary);
   margin: 12px 0;
 }
-.vault button {
+.vault button:not(.btn) {
   cursor: pointer;
   justify-content: center;
   border-radius: 10px;
@@ -54,19 +54,9 @@
   color: var(--text-primary);
   line-height: 20px;
 }
-.vault button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.vault button:hover {
-  background: var(--bg-hover);
-}
-.vault button.primary {
-  background: var(--accent);
-  color: white;
-}
-.vault button.primary svg {
-  color: inherit;
+.vault .btn svg { color: inherit; }
+@media (hover: hover) {
+  .vault button:not(.btn):enabled:hover { background: var(--bg-hover); }
 }
 .vault .dismiss {
   position: absolute;
@@ -189,7 +179,7 @@
   .vault > h2 {
     font-size: 18px;
   }
-  .vault button {
+  .vault button:not(.btn) {
     padding: 7px 8px;
     font-size: 12px;
   }

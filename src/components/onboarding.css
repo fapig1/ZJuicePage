@@ -9,7 +9,8 @@
 .cloud-guide nav,
 .cloud-guide footer,
 .probe,
-.guide-actions {
+.guide-actions,
+.help-actions {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -19,31 +20,24 @@
   flex: 1;
   padding: 9px 1px;
 }
-.cloud-guide button,
-.guide-actions button {
+.cloud-guide button:not(.btn),
+.help-actions button:not(.btn) {
   border: 1px solid var(--border-subtle);
   border-radius: 9px;
   cursor: pointer;
   padding: 7px 11px;
   background: var(--bg-app);
 }
-.cloud-guide button:hover,
-.guide-actions button:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .cloud-guide button:enabled:not(.btn):hover,
+  .help-actions button:enabled:not(.btn):hover { border-color: var(--accent); }
 }
-.cloud-guide button:disabled,
-.guide-actions button:disabled {
-  opacity: 0.48;
-  cursor: default;
-}
-.cloud-guide [aria-current],
-.cloud-guide .primary {
+.cloud-guide [aria-current] {
   background: var(--accent);
   color: var(--accent-fg);
 }
 .cloud-guide a,
-.probe b,
-footer.guide-actions button:last-child {
+.probe b {
   color: var(--accent);
   font-weight: 600;
 }
@@ -104,7 +98,7 @@ footer.guide-actions button:last-child {
   }
 }
 
-.shortcut-help .guide-actions {
+.shortcut-help .help-actions {
   font-size: 13px;
 }
 .shortcut-help nav button[aria-pressed='true'] {

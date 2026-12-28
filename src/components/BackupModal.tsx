@@ -170,11 +170,11 @@ export function BackupModal({
                 onChange={(e) => root(e.target.value)}
               />
               <div className="vbar">
-                <button disabled={busy} onClick={() => multi.current?.click()}>
+                <button className="btn btn-secondary" disabled={busy} onClick={() => multi.current?.click()}>
                   选择多个文件
                 </button>
                 {'webkitdirectory' in HTMLInputElement.prototype && (
-                  <button disabled={busy} className="primary" onClick={() => dir.current?.click()}>
+                  <button disabled={busy} className="btn btn-primary primary" onClick={() => dir.current?.click()}>
                     <FolderOpen size={16} />
                     选择文件夹
                   </button>
@@ -185,14 +185,14 @@ export function BackupModal({
             <>
               <h3>整库备份</h3>
               <p>包含回收站、词典、私密原文和可用图片。请妥善保管未加密的备份。</p>
-              <button disabled={busy} onClick={() => run(download)}>
+              <button className="btn btn-secondary" disabled={busy} onClick={() => run(download)}>
                 <Download size={16} />
                 导出整库 .zip
               </button>
               <hr />
               <h3>从备份还原</h3>
               <p>支持 FolioTip 备份与普通 Markdown 压缩包，确认前可以预览。</p>
-              <button disabled={busy} className="primary" onClick={() => zip.current?.click()}>
+              <button disabled={busy} className="btn btn-primary primary" onClick={() => zip.current?.click()}>
                 <FileUp size={16} />
                 选择 .zip 文件
               </button>
@@ -242,7 +242,7 @@ export function BackupModal({
           </div>
           <footer>
             {batch ? (
-              <button
+              <button className="btn btn-secondary" data-tone="danger"
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
@@ -258,11 +258,11 @@ export function BackupModal({
               </button>
             ) : (
               <>
-                <button disabled={busy} onClick={reset}>
+                <button className="btn btn-secondary" disabled={busy} onClick={reset}>
                   重新选择
                 </button>
                 <button
-                  className="primary"
+                  className="btn btn-primary primary"
                   disabled={!list.length || busy}
                   onClick={() =>
                     run(async (signal) => {
@@ -282,7 +282,7 @@ export function BackupModal({
       )}
       {busy && (
         <p>
-          正在处理… <button onClick={() => controller.current?.abort()}>取消</button>
+          正在处理… <button className="btn btn-secondary" onClick={() => controller.current?.abort()}>取消</button>
         </p>
       )}
       {message && <p role="status">{message}</p>}

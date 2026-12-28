@@ -75,8 +75,7 @@
     color 140ms;
 }
 .tree-row:hover,
-.tree-more:hover,
-.tree-menu button:hover,
+.tree-menu button:not(.btn):hover,
 .chapter-nav button:enabled:hover {
   background: rgba(var(--accent-rgb), 0.08);
   color: var(--accent);

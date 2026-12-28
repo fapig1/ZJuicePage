@@ -38,7 +38,7 @@ function CopyPublicText({
   const [status, set] = useState('')
   return (
     <>
-      <button
+      <button className="btn btn-secondary"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(sql)
@@ -227,7 +227,7 @@ export function CloudWizard({
                       仅使用可信朋友的邀请码。项目管理员可管理云端数据，请核对域名并使用独立密码。
                     </p>
                     <button
-                      className="primary"
+                      className="btn btn-primary primary"
                       disabled={!!decoded.error}
                       onClick={() => {
                         if (document.activeElement instanceof HTMLElement) {
@@ -250,7 +250,7 @@ export function CloudWizard({
                       自己管理数据库和图片存储。使用免费套餐即可，每一步都有真实后台截图和中文红框标注。
                     </p>
                     <p>准备好 GitHub 账号，跟着图解创建项目、建表并检查连接。</p>
-                    <button className="primary" onClick={() => navigateStep(1)}>
+                    <button className="btn btn-primary primary" onClick={() => navigateStep(1)}>
                       开始图文引导 →
                     </button>
                   </article>
@@ -267,7 +267,7 @@ export function CloudWizard({
                 <p>② 填写项目名，生成并妥善保管数据库密码。不要把密码填入叶笺。</p>
                 <p>③ 选择离自己近的亚洲地区，点击 Create new project，等待约 1 分钟。</p>
                 <footer>{link('new/_', '打开 Supabase 新建项目')}</footer>
-                <button className="primary" onClick={() => navigateStep(2)}>
+                <button className="btn btn-primary primary" onClick={() => navigateStep(2)}>
                   下一步 · 初始化数据表 →
                 </button>
               </>
@@ -315,7 +315,7 @@ export function CloudWizard({
                         </footer>
                         <p>③ 点击右上角绿色 Run，底部出现 Success. No rows returned 即成功。</p>
                         <button
-                          className="primary"
+                          className="btn btn-primary primary"
                           disabled={!parsed.url}
                           onClick={() => navigateStep(3)}
                         >
@@ -344,7 +344,7 @@ export function CloudWizard({
                     )}
                   </>
                 )}
-                <button onClick={() => navigateStep(fromInvite ? 0 : step - 1)}>上一步</button>
+                <button className="btn btn-secondary" onClick={() => navigateStep(fromInvite ? 0 : step - 1)}>上一步</button>
               </>
             )}
           </>
@@ -361,8 +361,8 @@ export function CloudWizard({
             {locked && <p>由部署环境注入，如需更换请在 Vercel/构建环境中修改并重新部署。</p>}
             {!inline && (
               <footer>
-                {onSetup && <button onClick={onSetup}>打开完整图文向导 / 更换云端项目</button>}
-                {!locked && <button onClick={() => void commit(true)}>重置为本地模式</button>}
+                {onSetup && <button className="btn btn-secondary" onClick={onSetup}>打开完整图文向导 / 更换云端项目</button>}
+                {!locked && <button className="btn btn-secondary" data-tone="danger" onClick={() => void commit(true)}>重置为本地模式</button>}
               </footer>
             )}
           </>
@@ -371,12 +371,12 @@ export function CloudWizard({
         {(!draft || step === 3) && (
           <>
             <footer>
-              <button disabled={busy || !!issue} onClick={() => void run()}>
+              <button className="btn btn-secondary" disabled={busy || !!issue} onClick={() => void run()}>
                 {busy ? '正在检测…' : '运行只读自检'}
               </button>
               {draft && (
                 <button
-                  className="primary"
+                  className="btn btn-primary primary"
                   disabled={locked || busy || !!issue || results[0]?.state !== '通过'}
                   onClick={() => void commit()}
                 >
@@ -395,7 +395,7 @@ export function CloudWizard({
                     <b>
                       {r?.state || ((i >= 2 && !user) || (i >= 2 && draft) ? '待登录' : '无法确认')}
                     </b>
-                    <button
+                    <button className="btn btn-secondary"
                       disabled={busy || !!issue || (i >= 2 && (draft || !user))}
                       onClick={() => void run(i)}
                     >
