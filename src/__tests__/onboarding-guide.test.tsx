@@ -65,7 +65,7 @@ it('快捷键切换至六张功能卡并打开云同步，空词典在有内容�
   const render = (filled: boolean) =>
     act(() =>
       root.render(
-        <Library
+        <Library permanentDelete={vi.fn()}
           initial="词典"
           notes={filled ? [sampleNote(3)] : []}
           folders={[]}
@@ -111,7 +111,7 @@ it('manageSamples 返回规范化记录，且文库精准区分回收站/搜索�
   const renderLib = (notes: ReturnType<typeof sampleNote>[], initial: string | null = null) =>
     act(() =>
       root.render(
-        <Library
+        <Library permanentDelete={vi.fn()}
           initial={initial}
           notes={notes}
           folders={[]}

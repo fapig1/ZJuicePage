@@ -225,7 +225,7 @@ it.each(['folder', 'individual'])('recycles a multi-image fork during sync (%s)'
     const edit = vi.fn()
     try {
       act(() => root.render(
-        <Library
+        <Library permanentDelete={vi.fn()}
           notes={[original, ...rows]} folders={[folder, original.folder, rows[0].folder]}
           meta={meta} initial={rows[0].folder} current={rows[0]} edit={edit}
           save={vi.fn()} open={vi.fn()} create={vi.fn()} newFolder={vi.fn()}

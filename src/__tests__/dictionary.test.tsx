@@ -161,7 +161,7 @@ it('groups entries outside the main library and filters by subject', () => {
   function Harness() {
     const [m, save] = useState<ReturnType<typeof loadLibrary>>(meta)
     return (
-      <Library
+      <Library permanentDelete={vi.fn()}
         notes={notes}
         folders={['课', '术语库', '词典']}
         meta={m}

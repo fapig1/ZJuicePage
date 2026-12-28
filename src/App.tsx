@@ -66,11 +66,11 @@ import {
   getMeta,
   getPendingHardDeletes,
   hardDeleteNotes,
+  deleteAndQueueNotes,
   isLocalDbError,
   putNote,
   putNotes,
   updateLibraryNotes,
-  putPendingHardDelete,
   removeRecoveryDraft,
   resetDbConnection,
   saveCustomFolders,
@@ -86,7 +86,6 @@ import {
   uploadLocalImageIdempotent,
 } from './lib/images'
 import {
-  extractMarkdownImageRefs,
   extractOutlineHeadings,
   normalizeTag,
 } from './lib/markdown'
@@ -1853,21 +1852,14 @@ export function App() {
         removeRecoveryDraft(id)
       }
 
-      for (const target of targets) {
-        if (target.serverVersion !== null && target.ownerId) {
-          const refs = extractMarkdownImageRefs(target.content)
-          await putPendingHardDelete({
-            id: target.id,
-            ownerId: target.ownerId,
-            deletedAt: new Date().toISOString(),
-            candidateImagePaths: refs.sbPaths,
-          })
-        }
-      }
-
-      await hardDeleteNotes(ids)
+      const localImages = await deleteAndQueueNotes(targets)
       const nextList = sortNotes(notesRef.current.filter((n) => !ids.includes(n.id)))
+      notesRef.current = nextList
       setNotes(nextList)
+      setTabs((prev) => prev.filter((id) => !ids.includes(id)))
+      for (const id of localImages) {
+        void cleanupUnusedLocalImage(id, nextList).catch(console.warn)
+      }
       notifyOtherTabs()
 
       if (activeNoteIdRef.current && ids.includes(activeNoteIdRef.current)) {
@@ -1876,8 +1868,8 @@ export function App() {
       }
 
       pushToast(
-        targets.length > 1 ? `已彻底删除 ${targets.length} 篇笔记` : '已彻底删除笔记',
-        'info',
+        `已彻底删除 ${targets.length} 篇笔记`,
+        'success',
       )
 
       if (supabaseClient && userId && isOnline) {
@@ -2674,6 +2666,12 @@ export function App() {
         {entry&&<aside className="glued-entry"><button className="btn btn-secondary" onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
         <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
         <Library canShare={canShare} shareVolume={shareVolume} cloud={openCloud} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+          permanentDelete={async (targets) => {
+            const requested = new Set(targets.map((note) => note.id))
+            const current = notesRef.current.filter((note) => requested.has(note.id) && note.isDeleted)
+            if (current.length !== requested.size) throw new Error('回收站已变化')
+            await permanentlyDeleteNotes(current)
+          }}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
           forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}

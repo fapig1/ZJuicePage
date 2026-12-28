@@ -1,3 +1,5 @@
+import 'fake-indexeddb/auto'
+import { deleteAndQueueNotes, getAllNotes, getPendingHardDeletes, putNotes } from '../lib/db'
 import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -180,14 +182,14 @@ it('switches and closes tabs by button or middle click', () => {
   })
   expect(close.mock.calls).toEqual([['b'], ['a']])
 })
-function mount() {
+function mount(data = notes, permanentDelete = vi.fn()) {
   const edit = vi.fn(),
     open = vi.fn()
   function Harness() {
     const [m, save] = useState(loadLibrary)
     return (
-      <Library
-        notes={notes}
+      <Library permanentDelete={permanentDelete}
+        notes={data}
         folders={['课', '课/一', '课/二']}
         meta={m}
         save={save}
@@ -215,33 +217,33 @@ it('switches grid to list and opens the selected note', () => {
 })
 it('archives a selection, filters it out and restores it', () => {
   mount()
-  button('批量管理')
+  button('多选')
   click('.lib-card')
-  button('批量归档')
+  button('归档')
   expect(host.querySelectorAll('article')).toHaveLength(1)
   click('.lib-links button[aria-label="结课归档"]')
-  button('批量管理')
-  button('全选当前')
-  button('批量恢复')
+  button('多选')
+  button('全选')
+  button('恢复')
   expect(host.querySelectorAll('article')).toHaveLength(0)
 })
 it('confirms the exact trash count and respects cancellation', () => {
   const { edit } = mount(),
     confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
   vi.stubGlobal('confirm', confirm)
-  button('批量管理')
-  button('全选当前')
-  button('移入回收站')
+  button('多选')
+  button('全选')
+  button('删除')
   expect(confirm.mock.calls[0][0]).toContain('2 篇')
   expect(edit).not.toHaveBeenCalled()
-  button('移入回收站')
+  button('删除')
   expect(edit.mock.calls[0][1](a).isDeleted).toBe(true)
 })
-it.each(['移动', '打标签'])('applies %s to current selection', (label) => {
+it.each(['移动', '标签'])('applies %s to current selection', (label) => {
   HTMLDialogElement.prototype.showModal = vi.fn()
   const { edit } = mount()
-  button('批量管理')
-  button('全选当前')
+  button('多选')
+  button('全选')
   button(label)
   const el = host.querySelector('dialog input')!
   act(() => {
@@ -304,4 +306,43 @@ it.each([360, 767, 768, 1440])('keeps a single document interactive from 768px a
   button('文档大纲')
   act(() => { window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})) })
   expect(host.querySelector('.outline-float')).toBeNull()
+})
+
+it.each(['单篇', '批量', '清空'])('回收站%s删除仅在确认后执行', async (mode) => {
+  HTMLDialogElement.prototype.showModal = vi.fn()
+  const remove = vi.fn()
+  const trash = notes.map((n) => ({ ...n, isDeleted: true }))
+  mount([...trash, { ...a, id: 'live' }], remove)
+  expect(host.querySelector('[title="彻底删除"]')).toBeNull()
+  click('.lib-links [aria-label="回收站"]')
+  expect(host.querySelector('header [aria-label="清空回收站"]')?.textContent).toBe('清空')
+  expect(host.querySelector('header .primary')).toBeNull()
+  if (mode === '批量') {
+    button('多选')
+    button('全选')
+    expect(host.querySelector('.lib-batch [aria-label="彻底删除"]')?.textContent).toBe('删除')
+  }
+  const request = () => mode === '单篇' ? click('[title="彻底删除"]') :
+    button(mode === '批量' ? '删除' : '清空')
+  request()
+  expect(host.querySelector('dialog')?.textContent).toContain(mode === '单篇' ? '1 篇' : '2 篇')
+  expect(host.querySelector('dialog .btn-danger-solid')?.textContent).toBe('永久删除')
+  button('取消')
+  expect(remove).not.toHaveBeenCalled()
+  request()
+  await act(async () => { host.querySelector<HTMLButtonElement>('dialog .btn-danger-solid')!.click() })
+  expect(remove).toHaveBeenCalledExactlyOnceWith(mode === '单篇' ? [trash[1]] : expect.arrayContaining(trash))
+  expect(host.querySelector('.lib-batch')).toBeNull()
+})
+
+it('硬删同步笔记时保留云端删除队列与候选图片，跳过未同步笔记', async () => {
+  const synced = { ...a, ownerId: 'user', isDeleted: true, serverVersion: 0,
+    content: '![](sb-img://user/cloud.png) ![](local-img://photo)' }
+  const local = { ...b, isDeleted: true, ownerId: 'user' }
+  await putNotes([synced, local])
+  expect(await deleteAndQueueNotes([synced, local])).toEqual(new Set(['photo']))
+  expect((await getAllNotes()).filter((note) => ['a', 'b'].includes(note.id))).toEqual([])
+  expect(await getPendingHardDeletes()).toEqual([
+    expect.objectContaining({ id: 'a', ownerId: 'user', candidateImagePaths: ['user/cloud.png'] }),
+  ])
 })

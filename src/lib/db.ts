@@ -6,7 +6,7 @@ import type {
   Note,
   PendingHardDelete,
 } from '../types/note'
-import { normalizeTags } from './markdown'
+import { extractMarkdownImageRefs, normalizeTags } from './markdown'
 import { samples,sampleNote } from './onboardingSamples'
 
 const DB_NAME = 'inkflow-db'
@@ -373,12 +373,33 @@ export async function hardDeleteNote(id: string): Promise<void> {
   })
 }
 
-export async function hardDeleteNotes(ids: string[]): Promise<void> {
+// Commit cloud tombstones and local removal together, including while offline.
+export async function deleteAndQueueNotes(targets: Note[]) {
+  const localImages = new Set<string>()
+  const pending = targets.flatMap((target) => {
+    const refs = extractMarkdownImageRefs(target.content)
+    refs.localIds.forEach((id) => localImages.add(id))
+    if (target.serverVersion === null || !target.ownerId) return []
+    return [{
+      id: target.id,
+      ownerId: target.ownerId,
+      deletedAt: new Date().toISOString(),
+      candidateImagePaths: refs.sbPaths,
+    }]
+  })
+  await hardDeleteNotes(targets.map((note) => note.id), pending)
+  return localImages
+}
+
+export async function hardDeleteNotes(ids: string[], pending: PendingHardDelete[] = []): Promise<void> {
   if (ids.length === 0) return
   await withDbRetry('批量删除本地笔记', async (db) => {
-    const tx = db.transaction('notes', 'readwrite')
+    const tx = db.transaction(['notes', 'pending_hard_deletes'], 'readwrite')
+    for (const record of pending) {
+      await tx.objectStore('pending_hard_deletes').put(record)
+    }
     for (const id of ids) {
-      await tx.store.delete(id)
+      await tx.objectStore('notes').delete(id)
     }
     await tx.done
   })

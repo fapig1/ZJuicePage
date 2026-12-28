@@ -303,6 +303,12 @@
   border-radius: 9px;
   opacity: 0;
 }
+.lib-short[data-trash] {
+  gap: 8px;
+}
+.lib-short[data-trash] button.btn.btn-micro:first-child {
+  min-width: 36px;
+}
 article:hover .lib-short,
 article:focus-within .lib-short {
   opacity: 1;
@@ -417,6 +423,14 @@ article:focus-within .lib-short {
 }
 .lib-mask,
 .outline-mask,
+.lib-delete {
+  display: grid;
+  gap: 12px;
+  line-height: 1.65;
+}
+.library .lib-trash-header {
+  flex-wrap: wrap;
+}
 .lib-modal::backdrop {
   position: fixed;
   inset: 0;
@@ -613,6 +627,10 @@ article:focus-within .lib-short {
     position: static;
     margin: 0 10px 6px;
     justify-content: flex-end;
+  }
+  .lib-short[data-trash] button.btn.btn-micro {
+    width: 44px;
+    height: 44px;
   }
   .lib-short button {
     padding: 11px;
