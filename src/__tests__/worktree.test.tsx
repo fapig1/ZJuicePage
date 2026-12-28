@@ -177,7 +177,13 @@ it('toggles sidebar, expands active ancestors and persists collapse', () => {
   const host = mount(<Harness />)
   const click = (title: string) =>
     act(() => host.querySelector<HTMLButtonElement>('button[title="' + title + '"]')!.click())
+  click('按名称自然排序')
+  click('切换为降序')
+  click('切换为升序')
+  click('按最近编辑排序')
+  expect(host.querySelector('[title="切换为升序"]')).toBeTruthy()
   click('目录树')
+  expect(host.querySelector('[aria-label="列表排序"]')).toBeNull()
   expect(host.querySelector('[aria-current=true]')?.textContent).toContain('第 2 章')
   click('学习')
   expect(localStorage.getItem('inkflow_worktree_collapsed')).toContain('学习')
