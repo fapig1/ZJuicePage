@@ -6,9 +6,11 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { prepareCollection, parseCollection, forkCollection, collectionId } from '../lib/collection'
 import { loadLibrary } from '../lib/libraryMeta'
 import { sampleNote } from '../lib/onboardingSamples'
-import { getAllNotes, putNote, insertCollection } from '../lib/db'
+import { getAllNotes, putNote, insertCollection, updateLibraryNotes, hardDeleteNotes, getNote } from '../lib/db'
 import { fetchSharedNoteByToken, publishOrUpdateCloudShare, revokeCloudShare } from '../lib/share'
+import { SyncCoordinator } from '../lib/sync'
 import * as images from '../lib/images'
+import { Library } from '../components/Library'
 import { SharedCollection } from '../components/SharedCollection'
 
 const meta = loadLibrary()
@@ -178,4 +180,106 @@ it('revocation deactivates the snapshot and anonymous lookup returns no result',
     forkCount: 0,
   })
   expect(await fetchSharedNoteByToken(db, token)).toBeNull()
+})
+
+it.each(['folder', 'individual'])('recycles a multi-image fork during sync (%s)', async (mode) => {
+  const folder = 'Volume-' + mode
+  const original = make('original', 'keep', folder + '/nested')
+  await putNote(original)
+  const origin = 'https://example.org'
+  const chapters = Array.from({ length: 6 }, (_, i) => ({
+    ...draft.book.chapters[0],
+    title: 'Chapter ' + i,
+    content: Array.from({ length: 10 }, (_, j) =>
+      '![image](' + origin + '/storage/v1/object/public/shared-images/' + i + '-' + j + '.png)',
+    ).join('\n'),
+  }))
+  vi.stubGlobal('fetch', vi.fn(async () =>
+    new Response(new Blob(['image'], { type: 'image/png' }), { headers: { 'content-type': 'image/png' } }),
+  ))
+  try {
+    const rows = await forkCollection({ folder, chapters, entries: [] }, snapshot, 'reader', origin, meta)
+    expect(rows).toHaveLength(6)
+    for (const row of rows) {
+      expect(row.folder).toBe(folder + ' (2)')
+      expect(row.content.match(/local-img:/g)).toHaveLength(10)
+    }
+    // Five migrations have committed, but the library still holds the original rows.
+    for (const row of rows.slice(1)) {
+      await putNote({
+        ...row, content: row.content.replaceAll('local-img:', 'sb-img:'),
+        localRevision: 2, serverVersion: 1, syncStatus: 'synced',
+      })
+    }
+    const recycle = (items: typeof rows) => updateLibraryNotes(items, (live) => ({
+      ...live, isDeleted: true, localRevision: live.localRevision + 1, syncStatus: 'pending',
+    }))
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    const showModal = HTMLDialogElement.prototype.showModal
+    HTMLDialogElement.prototype.showModal = vi.fn()
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('confirm', () => true)
+    const edit = vi.fn()
+    try {
+      act(() => root.render(
+        <Library
+          notes={[original, ...rows]} folders={[folder, original.folder, rows[0].folder]}
+          meta={meta} initial={rows[0].folder} current={rows[0]} edit={edit}
+          save={vi.fn()} open={vi.fn()} create={vi.fn()} newFolder={vi.fn()}
+          forgetFolder={vi.fn()} rename={vi.fn()} exportBook={vi.fn()}
+        />,
+      ))
+      if (mode === 'folder') {
+        act(() => host.querySelector<HTMLButtonElement>('[title="' + rows[0].folder + ' · 更多"]')!.click())
+        act(() => host.querySelector<HTMLButtonElement>('dialog [data-tone="danger"]')!.click())
+      } else {
+        const buttons = host.querySelectorAll<HTMLButtonElement>('[title="移入回收站"]')
+        expect(buttons).toHaveLength(6)
+        buttons.forEach(button => act(() => button.click()))
+      }
+      expect(edit).toHaveBeenCalledTimes(mode === 'folder' ? 1 : 6)
+      for (const [items, patch] of edit.mock.calls) {
+        await updateLibraryNotes(items, live => ({
+          ...live, ...patch(live), localRevision: live.localRevision + 1, syncStatus: 'pending',
+        }))
+      }
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+      HTMLDialogElement.prototype.showModal = showModal
+    }
+    const deleted = await Promise.all(rows.map(async row => (await getNote(row.id))!))
+    expect(deleted.every(row => row.isDeleted && row.syncStatus === 'pending')).toBe(true)
+    expect(deleted.slice(1).every(row =>
+      row.serverVersion === 1 && row.localRevision === 3 && row.content.includes('sb-img:'),
+    )).toBe(true)
+    const restored = await updateLibraryNotes(deleted, live => ({ ...live, isDeleted: false }))
+    expect(restored.every(row => !row.isDeleted)).toBe(true)
+    await recycle(restored)
+    await hardDeleteNotes(rows.map(row => row.id))
+    expect(await getNote(original.id)).toEqual(original)
+    expect((await getAllNotes()).some(row => row.folder === folder + ' (2)')).toBe(false)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('rejects a changed folder atomically and preserves recycling across a late push', async () => {
+  const a = { ...make('a', ''), ownerId: 'reader' }
+  const b = make('b', '')
+  await putNote(a)
+  await putNote({ ...b, folder: 'moved' })
+  await expect(updateLibraryNotes([a, b], live => ({ ...live, isDeleted: true }))).rejects.toThrow('刷新')
+  expect(await getNote(a.id)).toEqual(a)
+  const single = async () => {
+    await updateLibraryNotes([a], live => ({ ...live, isDeleted: true, localRevision: live.localRevision + 1 }))
+    return { data: { version: 1, updated_at: new Date().toISOString() } }
+  }
+  const client = {
+    from: () => ({ insert: () => ({ select: () => ({ single }) }) }),
+  } as unknown as SupabaseClient
+  await new SyncCoordinator().pushSingleNoteCAS(a, client, 'reader')
+  expect(await getNote(a.id)).toMatchObject({ isDeleted: true, serverVersion: 1, syncStatus: 'pending' })
 })

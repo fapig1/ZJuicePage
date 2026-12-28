@@ -19,6 +19,7 @@ import {
   hardDeleteNotes,
   putNote,
   putNotes,
+  updateExistingNotes,
   setMeta,
 } from './db'
 import {
@@ -453,7 +454,6 @@ export class SyncCoordinator {
       return { note, blocked: false }
     }
 
-    let updatedContent = note.content
     let changed = false
     let blocked = false
 
@@ -469,7 +469,6 @@ export class SyncCoordinator {
         const storagePath = await uploadLocalImageIdempotent(localId, userId, supabase)
         const fromUrl = `local-img://${localId}`
         const toUrl = `sb-img://${storagePath}`
-        updatedContent = replaceMarkdownImageRef(updatedContent, fromUrl, toUrl)
         changed = true
         onNoteContentReplaced?.(note.id, fromUrl, toUrl)
       } catch (err) {
@@ -483,30 +482,20 @@ export class SyncCoordinator {
       return { note, blocked }
     }
 
-    // Re-read live note so we never clobber concurrent typing
-    const live = (await getNote(note.id)) || note
-    let finalContent = live.content
+    const replacements = new Map<string, string>()
     for (const localId of localIds) {
       signal?.throwIfAborted()
       const record = await getLocalImage(localId)
-      if (record?.uploadedPath) {
-        finalContent = replaceMarkdownImageRef(
-          finalContent,
-          `local-img://${localId}`,
-          `sb-img://${record.uploadedPath}`,
-        )
-      }
-    }
-
-    const nextNote: Note = {
-      ...live,
-      content: finalContent,
-      tags: live.tags,
-      localRevision: live.localRevision + 1,
-      syncStatus: 'pending',
+      if (record?.uploadedPath) replacements.set(localId, record.uploadedPath)
     }
     signal?.throwIfAborted()
-    await putNote(nextNote)
+    const [nextNote] = await updateExistingNotes([note], (live) => {
+      let content = live.content
+      for (const [id, path] of replacements) {
+        content = replaceMarkdownImageRef(content, 'local-img://' + id, 'sb-img://' + path)
+      }
+      return { ...live, content, localRevision: live.localRevision + 1, syncStatus: 'pending' }
+    })
 
     const allNotes = await getAllNotes()
     for (const localId of localIds) {
@@ -549,15 +538,10 @@ export class SyncCoordinator {
         throw new SyncFault('新增云端笔记', { status, code: error.code, message: formatPostgrestError(error, '新增云端笔记') })
       }
 
-      const live = (await getNote(note.id)) || note
-      const next = applyPushSuccessToLiveNote(
-        live,
-        pushedRevision,
-        Number(data.version),
-        data.updated_at,
-      )
       signal?.throwIfAborted()
-      await putNote(next)
+      const [next] = await updateExistingNotes([note], (live) =>
+        applyPushSuccessToLiveNote(live, pushedRevision, Number(data.version), data.updated_at),
+      )
       return { status: 'pushed', updatedNote: next }
     }
 
@@ -586,15 +570,10 @@ export class SyncCoordinator {
     }
 
     const row = data[0]
-    const live = (await getNote(note.id)) || note
-    const next = applyPushSuccessToLiveNote(
-      live,
-      pushedRevision,
-      Number(row.version),
-      row.updated_at,
-    )
     signal?.throwIfAborted()
-    await putNote(next)
+    const [next] = await updateExistingNotes([note], (live) =>
+      applyPushSuccessToLiveNote(live, pushedRevision, Number(row.version), row.updated_at),
+    )
     return { status: 'pushed', updatedNote: next }
   }
 
