@@ -124,11 +124,11 @@ export function BlockGrip({ editor: e }: { editor: Editor }) {
           className="split-menu"
           style={{ bottom: anchor.top > innerHeight - 130 ? 26 : undefined }}
         >
-          <button onClick={() => take(false)}>
+          <button className="btn btn-tool" onClick={() => take(false)}>
             <Pin size={15} />
             钉选到右侧对照
           </button>
-          <button onClick={() => take(true)}>
+          <button className="btn btn-tool" onClick={() => take(true)}>
             <ArrowUpRight size={15} />
             抽离为 [[词条笔记]]
           </button>
@@ -240,7 +240,7 @@ export function WikiAction({ open }: { open: (target: string) => void }) {
   return (
     <button
       ref={ref}
-      className="split-wiki"
+      className="btn btn-micro split-wiki"
       title="右栏打开"
       style={{ left: Math.min(innerWidth - 42, r.right - 24), top: r.top - 30 }}
       onClick={() => {

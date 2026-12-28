@@ -68,7 +68,7 @@ export function ShortcutHelpModal({
       <button className="btn btn-micro float-right" onClick={close} aria-label="关闭">
         ✕
       </button>
-      <nav className="help-actions">
+      <nav className="segmented">
         <button aria-pressed={!guide} onClick={() => set(false)}>
           快捷键速查
         </button>

@@ -59,7 +59,7 @@ function Dialog({ children, close }: { children: ReactNode; close: () => void })
       }}
     >
       <section>
-        <button title="关闭" onClick={close}>
+        <button className="btn btn-micro" title="关闭" onClick={close}>
           <X size={17} />
         </button>
         {children}
@@ -96,7 +96,7 @@ export function ChooseReference({
           .filter((n) => !n.isDeleted && matchAt([n.title, n.folder, ...n.tags].join(' '), q) >= 0)
           .sort((a, b) => Number(b.id === current) - Number(a.id === current))
           .map((n) => (
-            <button key={n.id} onClick={() => open(n.id)}>
+            <button className="btn btn-tool" key={n.id} onClick={() => open(n.id)}>
               <BookOpen size={15} />
               <span>{n.title || '无标题笔记'}</span>
               <small>{n.id === current ? '同篇对照 · 只读' : n.folder || '未分组'}</small>
@@ -176,7 +176,7 @@ export function ExtractDialog({
           </>
         )}
         {error && <p role="alert">{error}</p>}
-        <button disabled={busy} className="split-confirm">
+        <button disabled={busy} className="btn btn-primary split-confirm">
           {busy ? '正在保存…' : '确认并打开'}
         </button>
       </form>
@@ -291,19 +291,19 @@ export function SplitPane({
           {gloss ? (
             draft === undefined ? (
               <>
-                <button onClick={() => edit(gloss.badge.body)}>
+                <button className="btn btn-tool" onClick={() => edit(gloss.badge.body)}>
                   <PenLine size={14} />
                   编辑内容
                 </button>
-                <button title="升格为独立词条笔记" onClick={promote}>
+                <button className="btn btn-tool" title="升格为独立词条笔记" onClick={promote}>
                   <ExternalLink size={14} />
                   升格为词条笔记
                 </button>
               </>
             ) : (
               <>
-                <button onClick={() => edit(undefined)}>取消</button>
-                <button
+                <button className="btn btn-secondary" onClick={() => edit(undefined)}>取消</button>
+                <button className="btn btn-primary"
                   onClick={() => {
                     if (saveGloss(draft)) edit(undefined)
                   }}
@@ -319,22 +319,22 @@ export function SplitPane({
               ) : same ? (
                 <small>同篇对照 · 只读</small>
               ) : (
-                <button onClick={toggle}>
+                <button className="btn btn-tool" onClick={toggle}>
                   {editing ? <BookOpen size={15} /> : <PenLine size={15} />}
                   {editing ? '只读' : '编辑'}
                 </button>
               )}
-              <button title="在左栏主区打开" onClick={left}>
+              <button className="btn btn-micro" title="在左栏主区打开" onClick={left}>
                 <ArrowLeftToLine size={16} />
               </button>
               {!same && (
-                <button title="对调左右栏" onClick={swap}>
+                <button className="btn btn-micro" title="对调左右栏" onClick={swap}>
                   <ArrowLeftRight size={16} />
                 </button>
               )}
             </>
           )}
-          <button title="关闭对照" onClick={close}>
+          <button className="btn btn-micro" title="关闭对照" onClick={close}>
             <X size={17} />
           </button>
         </header>

@@ -13,7 +13,7 @@ export function SupabaseVisualGuides({ step, fromInvite }: { step: number; fromI
   const figure = (
     <figure>
       {step === 2 && (
-        <div className="shot-tabs">
+        <div className="shot-tabs segmented">
           {[1, 2].map((i) => (
             <button key={i} aria-pressed={sql === (i === 2)} onClick={() => setSql(i === 2)}>
               {shots[i][1]}
@@ -40,14 +40,14 @@ export function SupabaseVisualGuides({ step, fromInvite }: { step: number; fromI
           if (e.target === e.currentTarget) dialog.current?.close()
         }}
       >
-        <button
+        <button className="btn btn-micro"
           onClick={() => {
             const d = dialog.current
             if (d?.close) d.close()
             else d?.removeAttribute('open')
           }}
         >
-          关闭大图 ×
+          <span className="sr-only">关闭大图 </span>×
         </button>
         <img src={src} alt={label} />
       </dialog>

@@ -101,10 +101,11 @@
 .backlinks button {
   cursor: pointer;
   text-align: left;
-  border-radius: 9px;
+  border-radius: 8px;
 }
-.search-dialog section button,
-.wiki-suggest button {
+.search-dialog section button.btn-tool,
+.wiki-suggest button.btn-tool {
+  justify-content: flex-start;
   width: 100%;
   padding: 9px 12px;
   transition: background 140ms;

@@ -27,13 +27,13 @@ export function CloudSetupPage(props: Omit<CloudSyncModalProps, 'isOpen' | 'onSe
     <main ref={page} tabIndex={-1} className="cloud-setup app-height">
       <div className="setup-sheet">
         <header>
-          <button onClick={props.onClose}>← 返回笔记</button>
+          <button className="btn btn-tool" onClick={props.onClose}>← 返回笔记</button>
           <span>叶笺　/　云同步</span>
         </header>
         <h1>{step === 0 ? '选择云同步方式' : steps[step]}</h1>
         <nav aria-label="云同步配置步骤">
           {steps.map((label, i) => (
-            <button
+            <button className="btn btn-tool"
               key={label}
               disabled={i === 4 && !config}
               aria-current={i === step ? 'step' : undefined}

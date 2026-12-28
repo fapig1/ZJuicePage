@@ -44,7 +44,7 @@
   color: var(--text-secondary);
   margin: 12px 0;
 }
-.vault button:not(.btn) {
+.vault button:not(.btn, .segmented button) {
   cursor: pointer;
   justify-content: center;
   border-radius: 10px;
@@ -56,7 +56,7 @@
 }
 .vault .btn svg { color: inherit; }
 @media (hover: hover) {
-  .vault button:not(.btn):enabled:hover { background: var(--bg-hover); }
+  .vault button:not(.btn, .segmented button):enabled:hover { background: var(--bg-hover); }
 }
 .vault .dismiss {
   position: absolute;
@@ -64,10 +64,10 @@
   top: 17px;
   border: none;
 }
-.vault button[aria-pressed] {
+.vault .timeline aside button[aria-pressed] {
   border: 0;
 }
-.vault button[aria-pressed='true'],
+.vault .timeline aside button[aria-pressed='true'],
 .vault small {
   color: var(--accent);
   background: rgba(var(--accent-rgb), 0.11);
@@ -179,7 +179,7 @@
   .vault > h2 {
     font-size: 18px;
   }
-  .vault button:not(.btn) {
+  .vault button:not(.btn, .segmented button) {
     padding: 7px 8px;
     font-size: 12px;
   }

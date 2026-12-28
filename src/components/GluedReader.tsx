@@ -272,15 +272,15 @@ export function GluedReader({
   return (
     <main className="glued" style={edit ? undefined : {minHeight:0}}>
       <header>
-        <button onClick={home}>返回文库</button>
+        <button className="btn btn-tool" onClick={home}>返回文库</button>
         {history}
         <span>
           {start.folder || '未分组'} · {notes[active].title}（第 {active + 1} / {notes.length} 章）
         </span>
         {actions}
-        {edit && <button onClick={() => edit(notes[active].id)}>编辑本章</button>}
-        <button onClick={() => toggle(!outline)}>目录大纲</button>
-        {edit && <button onClick={exit}>退出合卷</button>}
+        {edit && <button className="btn btn-tool" onClick={() => edit(notes[active].id)}>编辑本章</button>}
+        <button className="btn btn-tool" aria-pressed={outline} onClick={() => toggle(!outline)}>目录大纲</button>
+        {edit && <button className="btn btn-tool" onClick={exit}>退出合卷</button>}
         <div ref={bar} />
       </header>
       <div className="flex min-h-0 flex-1 relative">

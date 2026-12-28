@@ -81,11 +81,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
         aria-expanded={open}
         aria-label="排版微调"
         title="排版微调（字体 / 字号 / 行距 / 版宽）"
-        className={`inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-xs border transition-colors cursor-pointer ${
-          open
-            ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]'
-            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border-[var(--border-subtle)]'
-        }`}
+        className="btn btn-tool px-2 py-1"
       >
         <Type className="w-3.5 h-3.5" />
         <span>排版</span>
@@ -105,7 +101,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
               <button
                 type="button"
                 onClick={() => onChange(DEFAULT_TYPOGRAPHY)}
-                className="inline-flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
+                className="btn btn-tool px-2 py-1"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>恢复默认</span>
@@ -116,7 +112,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
           {/* Font Family */}
           <div className="space-y-1">
             <span className="block text-[11px] text-[var(--text-muted)]">字体</span>
-            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
+            <div className="segmented w-full">
               {FONT_OPTIONS.map((opt) => {
                 const active = typography.font === opt.id
                 return (
@@ -125,11 +121,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
                     type="button"
                     style={{ fontFamily: opt.styleFamily }}
                     onClick={() => onChange({ ...typography, font: opt.id })}
-                    className={`py-1 rounded-md transition-all cursor-pointer ${
-                      active
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    aria-pressed={active}
                   >
                     {opt.label}
                   </button>
@@ -141,7 +133,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
           {/* Font Size */}
           <div className="space-y-1">
             <span className="block text-[11px] text-[var(--text-muted)]">字号</span>
-            <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
+            <div className="segmented w-full">
               {FONT_SIZE_OPTIONS.map((opt) => {
                 const active = typography.fontSize === opt.id
                 return (
@@ -149,11 +141,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
                     key={opt.id}
                     type="button"
                     onClick={() => onChange({ ...typography, fontSize: opt.id })}
-                    className={`py-1 rounded-md transition-all cursor-pointer ${
-                      active
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    aria-pressed={active}
                   >
                     {opt.label}
                   </button>
@@ -165,7 +153,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
           {/* Line Height */}
           <div className="space-y-1">
             <span className="block text-[11px] text-[var(--text-muted)]">行距</span>
-            <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
+            <div className="segmented w-full">
               {LINE_HEIGHT_OPTIONS.map((opt) => {
                 const active = typography.lineHeight === opt.id
                 return (
@@ -173,11 +161,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
                     key={opt.id}
                     type="button"
                     onClick={() => onChange({ ...typography, lineHeight: opt.id })}
-                    className={`py-1 rounded-md transition-all cursor-pointer ${
-                      active
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    aria-pressed={active}
                   >
                     {opt.label}
                   </button>
@@ -189,7 +173,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
           {/* Content Width */}
           <div className="space-y-1">
             <span className="block text-[11px] text-[var(--text-muted)]">版宽</span>
-            <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-xs">
+            <div className="segmented w-full">
               {WIDTH_OPTIONS.map((opt) => {
                 const active = typography.contentWidth === opt.id
                 return (
@@ -197,11 +181,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
                     key={opt.id}
                     type="button"
                     onClick={() => onChange({ ...typography, contentWidth: opt.id })}
-                    className={`py-1 rounded-md transition-all cursor-pointer ${
-                      active
-                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    aria-pressed={active}
                   >
                     {opt.label}
                   </button>

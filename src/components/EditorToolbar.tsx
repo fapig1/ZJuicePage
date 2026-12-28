@@ -229,7 +229,7 @@ export function EditorToolbar({
         {(reading || tablet) && (
           <>
             {HIGHLIGHT_PALETTE.map((p) => (
-              <button
+              <button className="btn btn-tool"
                 key={p.id}
                 aria-label={'高亮 ' + p.label}
                 aria-pressed={activeHighlightColor === p.id}
@@ -238,22 +238,22 @@ export function EditorToolbar({
                 <span className="ink-dot" style={{ background: p.swatch }} />
               </button>
             ))}
-            <button aria-label="清除高亮" onClick={() => onHighlight('clear')}>
+            <button className="btn btn-tool" aria-label="清除高亮" onClick={() => onHighlight('clear')}>
               <Eraser />
             </button>
             <span className="ink-divider" />
           </>
         )}
-        <button aria-label="加粗" title="加粗" onClick={() => onFormat('bold')}>
+        <button className="btn btn-tool" aria-label="加粗" title="加粗" onClick={() => onFormat('bold')}>
           <Bold />
         </button>
         {!reading && (
-          <button aria-label="斜体" title="斜体" onClick={() => onFormat('italic')}>
+          <button className="btn btn-tool" aria-label="斜体" title="斜体" onClick={() => onFormat('italic')}>
             <Italic />
           </button>
         )}
         {!reading && !tablet && (
-          <button
+          <button className="btn btn-tool"
             aria-label="高亮颜色"
             title="荧光笔"
             aria-expanded={menu === 'colors'}
@@ -264,7 +264,7 @@ export function EditorToolbar({
             <i style={{ background: tint?.swatch }} />
           </button>
         )}{' '}
-        <button
+        <button className="btn btn-tool"
           data-gloss-active={hasGloss || undefined}
           aria-label="词解/标记"
           title="词解/标记"
@@ -277,11 +277,11 @@ export function EditorToolbar({
             {mobile && (
               <>
                 {!tablet && (
-                  <button aria-label="插图" onClick={() => file.current?.click()}>
+                  <button className="btn btn-tool" aria-label="插图" onClick={() => file.current?.click()}>
                     <ImagePlus />
                   </button>
                 )}
-                <button
+                <button className="btn btn-tool"
                   aria-label="插入块"
                   onClick={() => {
                     updateMenu(undefined)
@@ -292,7 +292,7 @@ export function EditorToolbar({
                 </button>
               </>
             )}
-            <button
+            <button className="btn btn-tool"
               aria-label="清除格式"
               title="清除格式"
               onClick={() => {
@@ -302,7 +302,7 @@ export function EditorToolbar({
             >
               <Eraser />
             </button>
-            <button
+            <button className="btn btn-tool"
               aria-label="更多格式"
               title="更多格式"
               aria-expanded={menu === 'more'}
@@ -345,7 +345,7 @@ export function EditorToolbar({
           {menu === 'colors' ? (
             <>
               {HIGHLIGHT_PALETTE.map((p) => (
-                <button
+                <button className="btn btn-tool"
                   key={p.id}
                   aria-label={'高亮 ' + p.label}
                   title={p.label + ' · ' + p.hint}
@@ -355,14 +355,14 @@ export function EditorToolbar({
                   <span style={{ background: p.swatch }} />
                 </button>
               ))}
-              <button aria-label="清除高亮" title="清除高亮" onClick={() => onHighlight('clear')}>
+              <button className="btn btn-tool" aria-label="清除高亮" title="清除高亮" onClick={() => onHighlight('clear')}>
                 <Eraser />
               </button>
             </>
           ) : (
             <>
               {mobile && (
-                <button onClick={onUndo}>
+                <button className="btn btn-tool" onClick={onUndo}>
                   <Undo2 />
                   撤销
                 </button>
@@ -377,7 +377,7 @@ export function EditorToolbar({
                   ).map(([direction, label, key, Icon]) => {
                     const run = listAction(direction)
                     return (
-                      <button
+                      <button className="btn btn-tool"
                         key={direction}
                         data-action={direction}
                         disabled={!run}
@@ -394,7 +394,7 @@ export function EditorToolbar({
                 </div>
               )}
               {more.map(([action, label]) => (
-                <button
+                <button className="btn btn-tool"
                   data-action={action}
                   key={action}
                   aria-pressed={action === 'code' || action === 'math' ? inlineActive?.[action] : undefined}

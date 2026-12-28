@@ -117,7 +117,6 @@
 .badge-format,
 .block-tools,
 .raw-stats,
-.raw-copy,
 .import-md {
   display: flex;
   align-items: center;
@@ -152,16 +151,9 @@
   border-radius: 13px;
   margin-bottom: 9px;
   font-size: 13px;
-  transition: all 140ms;
+  transition: background-color 140ms, color 140ms;
 }
-.mark-entry:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-card);
-  border-color: var(--border-strong);
-}
-.mark-entry:active {
-  transform: scale(0.98);
-}
+.btn.mark-entry { justify-content: flex-start; }
 .mark-entry small {
   color: var(--text-secondary);
   margin-top: 5px;
@@ -195,12 +187,6 @@
   padding: 18px;
   scrollbar-width: thin;
 }
-.raw-copy {
-  background: var(--accent);
-  color: var(--accent-fg);
-  padding: 8px 14px;
-  border-radius: 10px;
-}
 .badge-format {
   gap: 3px;
   margin-top: 6px;
@@ -227,30 +213,29 @@
 .import-md:hover {
   background: var(--bg-hover);
 }
-.ink-more [data-action='link'] {
+.ink-more button[data-action='link'] {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.ink-more [data-action='strike'] {
+.ink-more button[data-action='strike'] {
   text-decoration: line-through;
 }
-.ink-more [data-action='h1'] {
+.ink-more button[data-action='h1'] {
   font-size: 16px;
   font-weight: 700;
 }
-.ink-more [data-action='h2'] {
+.ink-more button[data-action='h2'] {
   font-size: 15px;
   font-weight: 600;
 }
-.ink-more [data-action='h3'] {
+.ink-more button[data-action='h3'] {
   font-size: 14px;
   font-weight: 550;
 }
-.ink-more [data-action='paragraph'] {
+.ink-more button[data-action='paragraph'] {
   border-top: 1px solid var(--border-subtle);
   margin-top: 4px;
-  border-radius: 0;
 }
 .block-sign {
   font-size: 12px;
@@ -272,7 +257,7 @@
   pointer-events: none;
   transition: transform 80ms linear;
 }
-.jump-end {
+.btn.jump-end {
   position: fixed;
   bottom: calc(115px + var(--jump-inset, 0px));
   transition: opacity 160ms, visibility 160ms;
@@ -304,7 +289,7 @@
   place-items: center;
   min-width: 31px;
   height: 28px;
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 12px;
   white-space: nowrap;
 }
@@ -312,11 +297,6 @@
   width: 15px;
   height: 15px;
   stroke-width: 1.7;
-}
-.block-tools button:hover,
-.jump-end:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 .block-tools button:nth-child(3n) {
   border-right: 1px solid var(--border-subtle);

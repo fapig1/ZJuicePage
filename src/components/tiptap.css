@@ -327,7 +327,7 @@
   gap: 0;
 }
 :is(.ink-study, .ink-tablet) .ink-dock button {
-  width: min(34px, 9.5vw);
+  width: min(36px, 9.5vw);
   height: 36px;
 }
 .ink-divider {

@@ -138,8 +138,7 @@ export function TopBar({
     { id: 'preview', label: '纯净阅读', icon: <Eye size={14} /> },
   ]
 
-  const menuActionClass =
-    'w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer'
+  const menuActionClass = 'btn btn-tool menu-row'
   const menuIconClass = 'size-[15px] shrink-0 text-[var(--text-secondary)]'
   const vaultActions = onVault && <>
     {readVolume&&<button className={menuActionClass+' h-8'} onClick={()=>{closeMobileMenu();setExportOpen(false);readVolume()}}><BookOpen size={15} className={menuIconClass}/>合卷连读本目录</button>}
@@ -166,23 +165,22 @@ export function TopBar({
   }
 
   return (
-    <div className="shrink-0 z-20 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass)] backdrop-blur-md">
+    <div className="topbar-shell shrink-0 z-20 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass)] backdrop-blur-md">
       {raw && note && <RawMarkdown title={note.title} content={note.content} close={() => {
         setRaw(false)
         requestAnimationFrame(() => restore.current?.focus({preventScroll:true}))
       }}/>}
       {/* Mobile Header (< md) */}
-      <header className="grid md:hidden h-12 px-2 grid-cols-[1fr_auto_1fr] items-center gap-1 border-b border-[var(--border-subtle)] select-none">
+      <header className="mobile-tools grid md:hidden h-12 px-2 grid-cols-[1fr_auto_1fr] items-center gap-1 border-b border-[var(--border-subtle)] select-none">
         {/* Left cell: Sidebar + Quick Create */}
         <div className="justify-self-start flex items-center gap-0.5 min-w-0">
-          {onLibrary && <Home go={() => onLibrary()} />}{historyButtons}
           {(!sidebarOpen || focusMode) && (
             <button
               type="button"
               onClick={onToggleSidebar}
               aria-label="展开侧边栏"
               title="展开侧边栏"
-              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+              className="btn btn-tool p-2"
             >
               <PanelLeftOpen className="w-4 h-4" />
             </button>
@@ -192,7 +190,7 @@ export function TopBar({
             onClick={onCreateNote}
             aria-label="新建笔记"
             title="新建笔记"
-            className="mobile-quick-create p-2 rounded-lg text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer shrink-0"
+            className="btn btn-tool mobile-quick-create p-2"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -200,7 +198,7 @@ export function TopBar({
 
         {/* Center cell: Compact switcher */}
         <div className="justify-self-center">
-          <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-2xs shrink-0">
+          <div className="segmented view-switch">
             {viewModes.map((m) => {
               const active = viewMode === m.id
               return (
@@ -208,11 +206,6 @@ export function TopBar({
                   key={m.id} aria-pressed={active}
                   type="button"
                   onClick={() => onChangeViewMode(m.id)}
-                  className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
-                    active
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
                 >
                   <span className="hidden sm:inline-flex">{m.icon}</span>
                   <span>{m.label}</span>
@@ -225,7 +218,7 @@ export function TopBar({
         {/* Right cell: More Actions */}
         <div className="justify-self-end flex items-center gap-0.5 min-w-0">
           {split && (
-            <button className="split-trigger" onClick={split.picker} title="双栏对照">
+            <button className="btn btn-tool split-trigger" onClick={split.picker} title="双栏对照">
               <Columns2 size={16} />
             </button>
           )}
@@ -242,11 +235,7 @@ export function TopBar({
                 aria-label="更多操作"
                 aria-expanded={mobileMenuOpen}
                 title="更多操作"
-                className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                  mobileMenuOpen
-                    ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                }`}
+                className="btn btn-tool p-2"
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
@@ -262,7 +251,7 @@ export function TopBar({
                           onTogglePin()
                           closeMobileMenu()
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                        className="btn btn-tool menu-row"
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <Pin
@@ -281,7 +270,7 @@ export function TopBar({
                           type="button"
                           aria-label="移动到目录…"
                           onClick={() => setMobileFolderExpanded((v) => !v)}
-                          className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                          className="btn btn-tool menu-row"
                         >
                           <span className="inline-flex items-center gap-2.5 min-w-0">
                             <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
@@ -305,7 +294,7 @@ export function TopBar({
                                 onMoveNoteToFolder('')
                                 closeMobileMenu()
                               }}
-                              className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer"
+                              className="btn btn-tool menu-row"
                             >
                               <span>未分组</span>
                               {!note.folder && (
@@ -321,7 +310,7 @@ export function TopBar({
                                   onMoveNoteToFolder(f)
                                   closeMobileMenu()
                                 }}
-                                className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                                className="btn btn-tool menu-row"
                               >
                                 <span className="truncate">{f}</span>
                                 {note.folder === f && (
@@ -345,7 +334,7 @@ export function TopBar({
                                 type="submit"
                                 title="新建并移入"
                                 aria-label="新建并移入"
-                                className="p-1.5 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] cursor-pointer shrink-0"
+                                className="btn btn-primary folder-create"
                               >
                                 <FolderPlus className="w-3.5 h-3.5" />
                               </button>
@@ -363,7 +352,7 @@ export function TopBar({
                         onToggleOutline()
                         closeMobileMenu()
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                      className="btn btn-tool menu-row"
                     >
                       <span className="inline-flex items-center gap-2.5">
                         <ListTree
@@ -470,7 +459,7 @@ export function TopBar({
                           closeMobileMenu()
                           onMoveToTrash()
                         }}
-                        className="w-full px-3.5 py-2 text-left text-xs text-rose-500 hover:bg-[var(--bg-hover)] flex items-center gap-2.5 cursor-pointer"
+                        className="btn btn-tool menu-row" data-tone="danger"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>移入回收站</span>
@@ -483,18 +472,25 @@ export function TopBar({
           )}
         </div>
       </header>
-      {onLibrary && <div className="md:hidden flex items-center justify-between">{note&&<Crumbs path={note.folder} go={onLibrary} />}{shortcuts&&<button className="lib-help h-8 w-8 shrink-0" aria-label="快捷键与上手指南" onClick={shortcuts}>?</button>}</div>}
+      {(onLibrary || historyButtons) && (
+        <div className="md:hidden flex items-center gap-1 px-2">
+          {onLibrary && <Home go={() => onLibrary()} />}
+          {historyButtons}
+          {onLibrary && note && <Crumbs path={note.folder} go={onLibrary} />}
+          {shortcuts && <button className="btn btn-tool lib-help ml-auto h-8 w-8 shrink-0" aria-label="快捷键与上手指南" onClick={shortcuts}>?</button>}
+        </div>
+      )}
 
       {/* Desktop Header (>= md) */}
-      <header className="hidden md:flex h-12 px-3 lg:px-4 border-b border-[var(--border-subtle)] items-center justify-between gap-2 select-none">
+      <header className="desktop-tools hidden md:flex h-12 px-3 lg:px-4 border-b border-[var(--border-subtle)] items-center justify-between gap-2 select-none">
         {/* Left controls: Sidebar + Pin + Folder */}
-        <div className="flex items-center gap-1 min-w-0">
-          {onLibrary && <Home go={() => onLibrary()} />}{historyButtons}{shortcuts&&<button className="lib-help h-8 w-8 shrink-0" aria-label="快捷键与上手指南" onClick={shortcuts}>?</button>}
+        <div className="desktop-nav flex items-center gap-1 min-w-0">
+          {onLibrary && <Home go={() => onLibrary()} />}{historyButtons}{shortcuts&&<button className="btn btn-tool lib-help h-8 w-8 shrink-0" aria-label="快捷键与上手指南" onClick={shortcuts}>?</button>}
           <button
               type="button"
               onClick={onToggleSidebar}
               title={sidebarOpen?"收起常驻左栏":"展开侧边栏 (Ctrl/Cmd+\\)"}
-              className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+              className="btn btn-tool p-1.5"
             >
               <PanelLeftOpen className="w-4 h-4" />
             </button>
@@ -505,23 +501,20 @@ export function TopBar({
                 type="button"
                 onClick={onTogglePin}
                 title={note.isPinned ? '取消置顶' : '置顶笔记'}
-                className={`p-1.5 rounded-lg transition-all duration-150 cursor-pointer shrink-0 ${
-                  note.isPinned
-                    ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                }`}
+                className="btn btn-tool p-1.5" aria-pressed={note.isPinned}
               >
                 <Pin className="w-4 h-4" />
               </button>
 
               {onLibrary && <Crumbs path={note.folder} go={onLibrary} />}
               {/* Folder picker dropdown */}
-              <div ref={folderRef} className="relative min-w-0">
+              <div ref={folderRef} className="relative shrink-0">
                 <button
                   type="button"
                   onClick={() => setFolderOpen((v) => !v)}
+                  aria-expanded={folderOpen}
                   title="移动到目录…"
-                  className="inline-flex items-center gap-1.5 px-2 lg:px-2.5 py-1 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent hover:border-[var(--border-subtle)] transition-all cursor-pointer max-w-[100px] lg:max-w-[140px]"
+                  className="btn btn-tool px-2 py-1 max-w-[100px]"
                 >
                   <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
 
@@ -529,7 +522,7 @@ export function TopBar({
                 </button>
 
                 {folderOpen && (
-                  <div className="absolute left-0 mt-1.5 w-52 max-w-[calc(100vw-1.5rem)] py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
+                  <div className="absolute right-0 mt-1.5 w-52 max-w-[calc(100vw-1.5rem)] py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
                     <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       选择分组
                     </div>
@@ -539,7 +532,7 @@ export function TopBar({
                         onMoveNoteToFolder('')
                         setFolderOpen(false)
                       }}
-                      className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer"
+                      className="btn btn-tool menu-row"
                     >
                       <span>未分组</span>
                       {!note.folder && <Check className="w-3.5 h-3.5 text-[var(--accent)]" />}
@@ -553,7 +546,7 @@ export function TopBar({
                           onMoveNoteToFolder(f)
                           setFolderOpen(false)
                         }}
-                        className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                        className="btn btn-tool menu-row"
                       >
                         <span className="truncate">{f}</span>
                         {note.folder === f && (
@@ -576,7 +569,7 @@ export function TopBar({
                       <button
                         type="submit"
                         title="新建并移入"
-                        className="p-1 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                        className="btn btn-primary folder-create"
                       >
                         <FolderPlus className="w-3.5 h-3.5" />
                       </button>
@@ -589,7 +582,7 @@ export function TopBar({
         </div>
 
         {/* Center View Segmented Control */}
-        <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-2xs shrink-0">
+        <div className="segmented view-switch">
           {viewModes.map((m) => {
             const active = viewMode === m.id
             return (
@@ -597,11 +590,6 @@ export function TopBar({
                 key={m.id} aria-pressed={active}
                 type="button"
                 onClick={() => onChangeViewMode(m.id)}
-                className={`inline-flex items-center gap-1 px-2 lg:px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
-                  active
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs scale-[1.01]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
               >
                 <span className="hidden lg:inline-flex">{m.icon}</span>
                 <span>{m.label}</span>
@@ -613,7 +601,7 @@ export function TopBar({
         {/* Right controls */}
         <div className="flex items-center gap-1 shrink-0">
           {split && (
-            <button className="split-trigger" onClick={split.picker} title="双栏对照">
+            <button className="btn btn-tool split-trigger" onClick={split.picker} title="双栏对照">
               <Columns2 size={16} />
             </button>
           )}
@@ -622,11 +610,7 @@ export function TopBar({
               type="button"
               onClick={onToggleOutline}
               title="文档大纲"
-              className={`relative p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
-                outlineOpen
-                  ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-              }`}
+              className="btn btn-tool relative p-1.5" aria-pressed={outlineOpen}
             >
               <ListTree className="w-4 h-4" />
               {headingCount > 0 && !outlineOpen && (
@@ -645,11 +629,7 @@ export function TopBar({
                 ? '退出专注模式 (Ctrl/Cmd+Shift+F)'
                 : '专注模式 (Ctrl/Cmd+Shift+F)'
             }
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
-              focusMode
-                ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-            }`}
+            className="btn btn-tool p-1.5" aria-pressed={focusMode}
           >
             {focusMode ? (
               <Minimize2 className="w-4 h-4" />
@@ -663,7 +643,7 @@ export function TopBar({
               type="button"
               onClick={onOpenShare}
               title="分享笔记"
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+              className="btn btn-tool px-2 py-1.5"
             >
               <Share2 className="w-4 h-4" />
               <span className="hidden lg:inline">分享</span>
@@ -676,7 +656,7 @@ export function TopBar({
                 type="button"
                 onClick={() => setExportOpen((v) => !v)}
                 title="更多操作" aria-label="更多操作"
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                className="btn btn-tool px-2 py-1.5" aria-expanded={exportOpen}
               >
                 <MoreHorizontal size={16}/> 更多
               </button>
@@ -732,7 +712,7 @@ export function TopBar({
               type="button"
               onClick={onMoveToTrash}
               title="移入回收站"
-              className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-rose-500 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+              className="btn btn-tool p-1.5" data-tone="danger"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -749,7 +729,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onRestoreFromTrash}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              className="btn btn-secondary"
             >
               <RotateCcw className="w-3 h-3" />
               恢复笔记
@@ -757,7 +737,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onPermanentDelete}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+              className="btn btn-danger-solid" data-tone="danger"
             >
               <Trash2 className="w-3 h-3" />
               彻底删除
@@ -792,9 +772,9 @@ export function RawMarkdown({content, close,title}: {title?:string;content: stri
     <header className="flex justify-between items-center flex-wrap"><h2 className="font-semibold">原始 Markdown</h2><small className="raw-stats">{content.replace(/\s/g,'').length} 字 · {content.split('\n').length} 行 · {new Blob([content]).size} B</small></header>
     <p className="text-sm my-3">原文可能含折叠答案、批注与私图引用。复制不会触发保存或发布。</p>
     <textarea ref={area} readOnly value={content} aria-label="原文" className="w-full view-50 resize-none outline-none border border-[var(--border-subtle)] focus:border-[var(--border-strong)] focus:ring-2 focus:ring-[var(--accent-soft)] font-mono text-sm p-3 rounded-lg bg-[var(--bg-app)]"/>
-    <div className="flex justify-end items-center gap-4 mt-3 text-sm">
-      <span role="status">{status}</span><button onClick={select}>全选</button>
-      <button onClick={()=>{const a=document.createElement('a');a.download=(title||'笔记').replace(/[\\/:*?"<>|]/g,'_')+'.md';a.href=URL.createObjectURL(new Blob([content],{type:'text/markdown'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>下载 .md</button><button onClick={copy} className="raw-copy">{status==='已复制'?'✓ 已复制':'复制全部 Markdown'}</button><button onClick={close}>关闭</button>
+    <div className="flex flex-wrap justify-end items-center gap-2 mt-3 text-sm">
+      <span role="status">{status}</span><button className="btn btn-tool" onClick={select}>全选</button>
+      <button className="btn btn-secondary" onClick={()=>{const a=document.createElement('a');a.download=(title||'笔记').replace(/[\\/:*?"<>|]/g,'_')+'.md';a.href=URL.createObjectURL(new Blob([content],{type:'text/markdown'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>下载 .md</button><button onClick={copy} className="btn btn-primary">{status==='已复制'?'✓ 已复制':'复制全部 Markdown'}</button><button className="btn btn-secondary" onClick={close}>关闭</button>
     </div>
   </dialog>
 }
