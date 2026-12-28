@@ -2,6 +2,7 @@ import { act, type ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { Sidebar } from '../components/Sidebar'
+import { OutlinePanel } from '../components/OutlinePanel'
 import { DEFAULT_TYPOGRAPHY } from '../components/TypographyPopover'
 import library from '../styles/library.css?raw'
 import chapters from '../components/chapters.css?raw'
@@ -12,6 +13,7 @@ import outline from '../components/OutlinePanel.tsx?raw'
 import scratch from '../components/ScratchpadWidget.tsx?raw'
 import menus from '../components/editorMenus.css?raw'
 import css from '../styles/buttons.css?raw'
+import indexCss from '../styles/index.css?raw'
 import badge from '../components/BadgeEditorModal.tsx?raw'
 import share from '../components/ShareModal.tsx?raw'
 import backup from '../components/BackupModal.tsx?raw'
@@ -103,4 +105,73 @@ it('只有轻功能胶囊抬升，导航与合卷使用语义类', () => {
 
 it('更多格式与插入块菜单保持逐行排列，避免 H3 横向溢出', () => {
   expect(menus).toMatch(/\.ink-more button\.btn,\s*\.ink-blocks button\.btn\s*\{[^}]*display: flex;[^}]*width: 100%/)
+})
+
+it('大纲行独占底色，内层标题链接与展开箭头不叠加重复底色', () => {
+  const linkRule = indexCss.split('.outline-row .heading-link {')[1].split('}')[0]
+  expect(linkRule).toContain('--btn-over: transparent')
+  expect(linkRule).toContain('--btn-down: transparent')
+  expect(linkRule).toContain('--btn-ink: var(--accent)')
+
+  const activeLinkRule = indexCss
+    .split('.outline-row .heading-link.btn[aria-current="location"] {')[1]
+    .split('}')[0]
+  expect(activeLinkRule).toContain('background: transparent')
+  expect(activeLinkRule).toContain('color: var(--accent)')
+  expect(activeLinkRule).toContain('--btn-over: transparent')
+  expect(activeLinkRule).toContain('--btn-down: transparent')
+
+  const arrowRule = indexCss
+    .split('.outline-row .btn.btn-micro[aria-expanded] {')[1]
+    .split('}')[0]
+  expect(arrowRule).toContain('color: var(--text-muted)')
+  expect(arrowRule).toContain('--btn-over: var(--btn-neutral)')
+  expect(arrowRule).toContain('--btn-down: var(--btn-neutral)')
+
+  const expandedArrowRule = indexCss
+    .split('.outline-row .btn.btn-micro[aria-expanded="true"]:not(:hover, :active) {')[1]
+    .split('}')[0]
+  expect(expandedArrowRule).toContain('background: transparent')
+
+  // 下拉菜单与浮层触发键仍保留展开态强调底色。
+  expect(css).toContain('[aria-expanded="true"]')
+
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  try {
+    act(() =>
+      root.render(
+        <OutlinePanel
+          isOpen
+          noteId="n1"
+          currentIndex={0}
+          headings={[
+            { id: 'h1', level: 1, text: '第一章', line: 1 },
+            { id: 'h2', level: 2, text: '第一节', line: 3 },
+            { id: 'h3', level: 1, text: '第二章', line: 5 },
+            { id: 'h4', level: 2, text: '第二节', line: 7 },
+          ]}
+          onSelectHeading={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      ),
+    )
+    const activeRow = host.querySelector('.outline-row[data-active="true"]')!
+    expect(activeRow).not.toBeNull()
+    expect(activeRow.querySelector('.heading-link.btn.btn-tool[aria-current="location"]')).not.toBeNull()
+    const firstArrow = activeRow.querySelector('.btn.btn-micro[aria-expanded="true"]')!
+    expect(firstArrow).not.toBeNull()
+
+    const collapseSecond = host.querySelector<HTMLButtonElement>('button[aria-label="折叠 第二章"]')!
+    act(() => collapseSecond.click())
+    const collapsedArrow = host.querySelector('button[aria-label="展开 第二章"]')!
+    expect(collapsedArrow.classList.contains('btn')).toBe(true)
+    expect(collapsedArrow.classList.contains('btn-micro')).toBe(true)
+    expect(collapsedArrow.getAttribute('aria-expanded')).toBe('false')
+  } finally {
+    act(() => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
 })
