@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest'
+import { createMedia } from '../lib/tiptap/mediaViews'
+import { expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { folioExtensions } from '../lib/tiptap/extensions'
 import { imageRow, changeRow, combine } from '../lib/tiptap/imageRowView'
@@ -111,4 +112,83 @@ it('previews pointer moves locally and records a single undoable resize', async 
   e.commands.undo()
   expect(e.state.doc.firstChild?.attrs.mode).toBe('auto')
   e.destroy()
+})
+
+it.each([
+  ['40:60', '60:40', 1],
+  ['30:50:20', '20:50:30', 2],
+] as const)('moves manual widths with images and undoes both for %s', (mode, swapped, other) => {
+  const e = new Editor({
+    extensions: folioExtensions(),
+    content: markdownToTiptap(writeRow(mode, images.slice(0, other + 1))),
+  })
+  const before = e.state.doc
+  if (other === 1) changeRow(e, 1, 'swap')
+  else combine(e, other + 1, 1)
+  const row = e.state.doc.firstChild!
+  expect(row.attrs.mode).toBe(swapped)
+  expect(row.child(other).attrs.alt).toBe('a')
+  expect(row.child(0).attrs.alt).toBe(before.firstChild!.child(other).attrs.alt)
+  expect(tiptapToMarkdown(e.getJSON())).toContain('folio:row ' + swapped)
+  e.commands.undo()
+  expect(e.state.doc.eq(before)).toBe(true)
+  e.destroy()
+})
+
+it('accepts center drops only on empty slots and pastes image items without files', () => {
+  const host = document.createElement('div')
+  const upload = vi.fn()
+  const media = createMedia(host, () => ({
+    supabase: null,
+    isOnline: false,
+    lightbox: vi.fn(),
+    math: vi.fn(),
+    upload,
+  }))
+  const picture = (src = '') => ({ type: 'figureImage', attrs: { src } })
+  const e = new Editor({
+    element: host,
+    extensions: folioExtensions(media.views),
+    content: {
+      type: 'doc',
+      content: [picture('/a.jpg'), { type: 'imageRow', content: [picture('/b.jpg'), picture()] }],
+    },
+  })
+  try {
+    const [source, occupied, slot] = host.querySelectorAll<HTMLButtonElement>('.folio-frame')
+    const file = new File(['png'], 'capture.png', { type: 'image/png' })
+    const paste = new Event('paste', { cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', {
+      value: {
+        files: [],
+        items: [{ type: 'text/plain' }, { type: file.type, getAsFile: () => file }],
+      },
+    })
+    slot.onpaste!.call(slot, paste as ClipboardEvent)
+    expect(upload).toHaveBeenCalledWith(file, expect.any(Function))
+    const drag = (type: string) =>
+      new MouseEvent(type, { clientX: 50, cancelable: true }) as DragEvent
+    source.ondragstart!.call(source, drag('dragstart'))
+    for (const frame of [occupied, slot]) {
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 100, 80)
+      const over = drag('dragover')
+      frame.ondragover!.call(frame, over)
+      expect(over.defaultPrevented).toBe(frame === slot)
+    }
+    expect(slot.dataset.edge).toBe('fill')
+    slot.ondragleave!.call(slot, drag('dragleave'))
+    expect(slot.dataset.edge).toBeUndefined()
+    slot.ondragover!.call(slot, drag('dragover'))
+    source.ondragend!.call(source, drag('dragend'))
+    expect(slot.dataset.edge).toBeUndefined()
+    source.ondragstart!.call(source, drag('dragstart'))
+    slot.ondragover!.call(slot, drag('dragover'))
+    slot.ondrop!.call(slot, drag('drop'))
+    expect(slot.dataset.edge).toBeUndefined()
+    expect(e.state.doc.childCount).toBe(1)
+    expect(e.state.doc.firstChild!.children.map((n) => n.attrs.src)).toEqual(['/b.jpg', '/a.jpg'])
+  } finally {
+    e.destroy()
+    media.destroy()
+  }
 })

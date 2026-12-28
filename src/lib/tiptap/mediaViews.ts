@@ -253,7 +253,10 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         if (current.attrs.src || !editor.isEditable) return
         e.preventDefault()
         e.stopPropagation()
-        upload(e.clipboardData?.files[0])
+        const data = e.clipboardData
+        const file = data?.files[0] ?? Array.from(data?.items ?? [])
+          .find(item => item.type.startsWith('image/'))?.getAsFile()
+        upload(file ?? undefined)
       }
       frame.ondragstart = e => {
         if (!editor.isEditable || !current.attrs.src) { e.preventDefault(); return }
@@ -273,14 +276,20 @@ export function createMedia(root: HTMLElement, options: () => Options) {
         if (!editor.isEditable || pos === undefined) return
         e.stopPropagation()
         delete frame.dataset.edge
-        if (!current.attrs.src && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); return }
-        if (from === undefined || from === pos) return
-        const target = rowAt(view.state.doc,pos), source = rowAt(view.state.doc,from)
-        if (source ? source.start !== target?.start : target?.row.childCount === 3) return
-        const box = frame.getBoundingClientRect()
-        const x = (e.clientX-box.left)/box.width
-        if (!source && x>.28 && x<.72) return
-        frame.dataset.edge = x<.5 ? 'left' : 'right'
+        const empty = !current.attrs.src
+        if (from === pos) return
+        if (from === undefined && (!empty || !e.dataTransfer?.types.includes('Files'))) return
+        const target = rowAt(view.state.doc, pos)
+        const source = from === undefined ? undefined : rowAt(view.state.doc, from)
+        if (source && source.start !== target?.start) return
+        if (empty) frame.dataset.edge = 'fill'
+        else {
+          if (!source && target?.row.childCount === 3) return
+          const box = frame.getBoundingClientRect()
+          const x = (e.clientX - box.left) / box.width
+          if (!source && x > 0.28 && x < 0.72) return
+          frame.dataset.edge = x < 0.5 ? 'left' : 'right'
+        }
         e.preventDefault()
       }
       frame.ondrop = e => {

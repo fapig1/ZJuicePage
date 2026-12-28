@@ -21,15 +21,23 @@ export function changeRow(
   const { row, start, index } = group
   const cells = [...row.children]
   const cell = cells[index]
+  let mode = 'auto'
   if (action === 'swap') {
     const other = target ?? (index + 1) % row.childCount
     cells[index] = cells[other]
     cells[other] = cell
+    if (row.attrs.mode !== 'auto') {
+      const weights = row.attrs.mode.split(':')
+      const weight = weights[index]
+      weights[index] = weights[other]
+      weights[other] = weight
+      mode = weights.join(':')
+    }
   } else cells.splice(index, 1)
   const result =
     cells.length === 1
       ? cells.filter((n) => n.attrs.src)
-      : [row.type.create(action === 'swap' ? row.attrs : null, cells)]
+      : [row.type.create({ mode }, cells)]
   if (action === 'detach' && cell.attrs.src) result.push(cell)
   editor.view.dispatch(closeHistory(tr).replaceWith(start, start + row.nodeSize, result))
   editor.view.focus()
@@ -45,7 +53,8 @@ export function combine(editor: Editor, pos: number, source?: number, left = fal
     if (at && rowAt(doc, source)?.start === start) changeRow(editor, source, 'swap', at.index)
     return
   }
-  if (at && at.row.childCount >= 3) return
+  const fill = at && !at.row.child(at.index).attrs.src
+  if (at && !fill && at.row.childCount >= 3) return
   if (
     source === undefined &&
     doc.nodeAt(pos + 1)?.type.name === 'figureImage' &&
@@ -55,7 +64,7 @@ export function combine(editor: Editor, pos: number, source?: number, left = fal
   const cell = source === undefined ? schema.nodes.figureImage.create() : doc.nodeAt(source)
   if (cell?.type.name !== 'figureImage') return
   const cells = at ? [...at.row.children] : [target]
-  if (at && !cells[at.index].attrs.src) cells[at.index] = cell
+  if (fill) cells[at.index] = cell
   else cells.splice((at?.index ?? 0) + (left ? 0 : 1), 0, cell)
   if (source !== undefined) tr.delete(source, source + 1)
   const mapped = tr.mapping.map(start)
@@ -63,7 +72,7 @@ export function combine(editor: Editor, pos: number, source?: number, left = fal
     closeHistory(tr).replaceWith(
       mapped,
       mapped + target.nodeSize,
-      schema.nodes.imageRow.create(null, cells),
+      schema.nodes.imageRow.create(fill ? at.row.attrs : null, cells),
     ),
   )
 }

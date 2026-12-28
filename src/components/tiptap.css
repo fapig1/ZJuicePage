@@ -442,7 +442,12 @@
 .folio-slot .folio-frame:empty:after { content: '+  选择图片'; }
 .folio-slot .folio-frame:focus { outline: 2px solid var(--accent); }
 .folio-slot textarea, .folio-slot .folio-figure-tools button:not(:last-child) { display: none; }
-.folio-frame[data-edge]:before {
+.folio-slot .folio-frame[data-edge=fill] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.folio-frame:is([data-edge=left], [data-edge=right]):before {
   content: ''; position: absolute; inset-block: 0; width: 3px;
   background: var(--accent); z-index: 1;
 }
