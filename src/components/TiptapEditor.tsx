@@ -21,7 +21,7 @@ import type { Note, ImageDimensions } from '../types/note'
 import { flashBadge } from '../lib/badges'
 import { folioExtensions, safeLink, type FigureAttrs } from '../lib/tiptap/extensions'
 import { chapterExtension, reveal } from '../lib/tiptap/chapters'
-import { createMedia, replaceFigure, type LightboxImage } from '../lib/tiptap/mediaViews'
+import { pasteIntoRow, createMedia, replaceFigure, type LightboxImage } from '../lib/tiptap/mediaViews'
 import {
   diagnoseMarkdown,
   fallbackReason,
@@ -312,6 +312,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           const literal = pastePlain
           pastePlain = false
           if (!e.isEditable) return true
+          if (pasteIntoRow(view, event)) return true
           const data = event.clipboardData
           const files = Array.from(data?.files ?? []).filter((f) => f.type.startsWith('image/'))
           if (files.length) {
