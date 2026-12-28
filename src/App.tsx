@@ -69,6 +69,7 @@ import {
   isLocalDbError,
   putNote,
   putNotes,
+  updateLibraryNotes,
   putPendingHardDelete,
   removeRecoveryDraft,
   resetDbConnection,
@@ -1284,8 +1285,8 @@ export function App() {
       await flushAllDirtyNotes()
       if (userId !== userIdRef.current) throw new Error()
       await run()
-    } catch {
-      pushToast('操作未完成，请检查保存状态后重试', 'error')
+    } catch (error) {
+      pushToast(isLocalDbError(error) ? error.message : '操作未完成，请检查保存状态后重试', 'error')
     } finally {
       batchBusy.current = false
     }
@@ -1314,7 +1315,7 @@ export function App() {
     void batch(async () => {
       const before = notesRef.current.filter((n) => rewrite(n.folder) !== n.folder)
       if (accountConflictRef.current) throw new Error()
-      const updated = before.map((n) =>
+      const updated = await updateLibraryNotes(before, (n) =>
         claimSeedOwnership(
           n,
           {
@@ -1329,7 +1330,6 @@ export function App() {
         ),
       )
       before.forEach(n=>void takeSnapshot(n,'before-batch'))
-      await putNotes(updated, before)
       if (userId !== userIdRef.current) return
       // Preserve edits typed while IndexedDB was committing the folder change.
       const byId = new Map(
@@ -1380,7 +1380,7 @@ export function App() {
       if (accountConflictRef.current) throw new Error()
       const ids = new Set(items.map((n) => n.id))
       const before = notesRef.current.filter((n) => ids.has(n.id))
-      const updated = before.map((n) =>
+      const updated = await updateLibraryNotes(before, (n) =>
         claimSeedOwnership(
           n,
           {
@@ -1395,7 +1395,6 @@ export function App() {
         ),
       )
       before.forEach(n=>void takeSnapshot(n,'before-batch'))
-      await putNotes(updated, before)
       if (userId !== userIdRef.current) return
       const byId = new Map(updated.map((n) => [n.id, n]))
       setNotes((prev) => sortNotes(prev.map((n) => byId.get(n.id) ?? n)))
