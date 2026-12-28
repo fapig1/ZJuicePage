@@ -213,6 +213,9 @@ it.each([true, false])('opens or creates from an intact gloss, exists=%s', (exis
         <BadgePopover
           external
           word={word}
+          onExpand={vi.fn()}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
           onToggleReveal={vi.fn()}
           badge={{ mode: 'gloss', shape: 'dot', body: '速记' }}
         />
@@ -221,6 +224,11 @@ it.each([true, false])('opens or creates from an intact gloss, exists=%s', (exis
   )
   const button = host.querySelector<HTMLButtonElement>('.dict-link')!
   expect(button.textContent).toContain(exists ? '词典详情' : '建入词典')
+  const header = button.parentElement!
+  expect(header.firstElementChild?.textContent).toBe(word)
+  expect(button.matches('.btn.btn-compact:not(.btn-micro)')).toBe(true)
+  expect([...header.querySelectorAll('button.btn.btn-micro')].map(b => b.getAttribute('aria-label')))
+    .toEqual(['右侧分栏展开', '编辑', '删除'])
   act(() => button.click())
   expect(run.mock.results[0].value).toEqual(
     exists ? { id: 'cpu' } : { title: 'RAM', folder: '词典/课', content: '速记' },

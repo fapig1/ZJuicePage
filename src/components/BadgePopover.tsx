@@ -68,10 +68,10 @@ export function BadgePopover({ noteId,index,dismiss,word, external, badge, color
       style={{ borderLeftColor: HIGHLIGHT_PALETTE.find(p => p.id === color)?.swatch ?? 'var(--accent)' }}
       className={`badge-card ${external ? '' : 'absolute top-full left-0'} ${gloss ? 'dictionary' : ''}`}>
       <span className="flex items-center gap-1 mb-2">
-        {gloss ? <strong className="mr-auto truncate">{word}</strong> :
+        {gloss ? <strong className="mr-auto min-w-0 break-all">{word}</strong> :
           <span className="badge-sample mr-auto"><BadgeIcon shape={badge.shape} color={color} /></span>}
         {answer && <button className="btn btn-micro" aria-label="收起答案" onClick={onToggleReveal}><ChevronUp size={16} /></button>}
-        {gloss&&word&&actions?.dictionary&&(!actions.readingVolume||entry)&&<button className="dict-link" onClick={()=>{dismiss?.();actions.dictionary?.(word,badge.body,noteId && index !== undefined ? {mode:'gloss',id:noteId,index,word,badge} : undefined)}}>{entry || actions.hasEntry?.(word)?'词典详情':'建入词典'} ↗</button>}
+        {gloss&&word&&actions?.dictionary&&(!actions.readingVolume||entry)&&<button className="btn btn-tool btn-compact dict-link" onClick={()=>{dismiss?.();actions.dictionary?.(word,badge.body,noteId && index !== undefined ? {mode:'gloss',id:noteId,index,word,badge} : undefined)}}>{entry || actions.hasEntry?.(word)?'词典详情':'建入词典'} ↗</button>}
         {onExpand && !answer && !live && <button className="btn btn-micro" title="右侧分栏展开" aria-label="右侧分栏展开" onClick={onExpand}><Columns2 size={15}/></button>}
         {onEdit && <button className="btn btn-micro" aria-label="编辑" onClick={onEdit}><Pencil size={14} /><span className="sr-only">编辑</span></button>}
         {onDelete && <button className="btn btn-micro" data-tone="danger" aria-label="删除" onClick={onDelete}><Trash2 size={14} /></button>}
@@ -80,7 +80,7 @@ export function BadgePopover({ noteId,index,dismiss,word, external, badge, color
       <span className="markdown-prose badge-body"
         onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}
         onClick={e => e.stopPropagation()} dangerouslySetInnerHTML={{ __html: html }} />
-      {entry && !live && actions?.append && <button className="dict-link mt-2" onClick={()=>actions.append?.(entry.id,badge.body)}>追加到词典</button>}
+      {entry && !live && actions?.append && <button className="btn btn-tool btn-compact dict-link mt-2" onClick={()=>actions.append?.(entry.id,badge.body)}>追加到词典</button>}
     </span>}
   </span>
 }

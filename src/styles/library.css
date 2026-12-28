@@ -306,7 +306,7 @@
 .lib-short[data-trash] {
   gap: 8px;
 }
-.lib-short[data-trash] button.btn.btn-micro:first-child {
+.lib-short[data-trash] button.btn.btn-compact {
   min-width: 36px;
 }
 article:hover .lib-short,
@@ -628,6 +628,7 @@ article:focus-within .lib-short {
     margin: 0 10px 6px;
     justify-content: flex-end;
   }
+  .lib-short[data-trash] button.btn.btn-compact { min-width: 44px; min-height: 44px; }
   .lib-short[data-trash] button.btn.btn-micro {
     width: 44px;
     height: 44px;
@@ -761,15 +762,6 @@ body .library .lib-themes button[aria-pressed='true'] {
 .dict-refs button {
   display: block;
   text-align: left;
-}
-.badge-card button.dict-link,
-.folio-sheet .badge-card button.dict-link {
-  width: auto;
-  white-space: nowrap;
-  color: var(--accent);
-  font-size: 12px;
-  padding: 0 5px;
-  border-radius: 6px;
 }
 .search-dialog section button.dict-right {
   position: absolute;
