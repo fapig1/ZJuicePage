@@ -1,3 +1,4 @@
+import { classify, type FailureInfo } from './syncResilience'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { SupabaseConfig } from '../types/note'
 import { validateSupabaseUrl } from './supabaseEnv'
@@ -17,7 +18,6 @@ export function isUnreachableSyncFailure(input: {
   message?: string
 }) {
   const text = input.message || ''
-  if (isPausedErrorText(text)) return true
   if (
     input.code === 'OFFLINE' ||
     input.code === '401' ||
@@ -25,6 +25,7 @@ export function isUnreachableSyncFailure(input: {
     input.code === '429'
   )
     return false
+  if (isPausedErrorText(text)) return true
   if (
     input.state === '通过' ||
     input.state === '待登录' ||
@@ -81,9 +82,9 @@ function result(state: string, hint = '', code = '') {
 }
 export type Health = ReturnType<typeof result>
 export function failure(status: number, message = '', raw = '') {
-  const code = /^(PGRST\d+|[A-Z0-9]{5})$/.test(raw) ? raw : String(status || 'NETWORK')
+  const code = [401,403,429,502,503,504,520,522,524].includes(status) ? String(status) : /^(PGRST\d+|[A-Z0-9]{5})$/.test(raw) ? raw : String(status || 'NETWORK')
   const unknown = (hint: string) => result('无法确认', hint, code)
-  if (/paused|inactive/i.test(message))
+  if (![401,403,429].includes(status) && /paused|inactive/i.test(message))
     return unknown('项目可能因 7 天不活跃暂停，请在 Dashboard 点击 Restore')
   if (status === 401) return result('无权限', 'Key 无效，请核对 API Keys 或重新登录', code)
   if (status === 403 || raw === '42501') return result('无权限', '请核对角色授权与 RLS 策略', code)
@@ -110,13 +111,21 @@ export async function timed(run: (signal: AbortSignal) => Promise<Health>, paren
         ctl.signal.addEventListener('abort', () => reject(Error('abort'))),
       ),
     ])
-  } catch {
+  } catch (err) {
     parent.throwIfAborted()
+    if (!ctl.signal.aborted && err && typeof err === 'object' && 'status' in err && typeof err.status === 'number')
+      return failure(err.status, err instanceof Error ? err.message : '')
     return ctl.signal.aborted ? result('无法确认', '8 秒超时，请重试', 'TIMEOUT') : failure(0)
   } finally {
     clearTimeout(timer)
     parent.removeEventListener('abort', abort)
   }
+}
+function authFailure(error: FailureInfo) {
+  const kind = classify(error)
+  if (kind === 'network_transient' || kind === 'limited' || kind === 'schema')
+    return failure(error.status || 0, error.message)
+  return result('待登录', '会话已过期，请重新登录', 'EXPIRED')
 }
 export function probe(
   i: number,
@@ -154,17 +163,17 @@ export function probe(
     }
     if (!client) return result('待登录')
     const session = await client.auth.getSession()
-    if (session.error) return result('待登录', '会话已过期，请重新登录', 'EXPIRED')
+    if (session.error) return authFailure(session.error)
     if (!session.data.session) return result('待登录')
     if (i === 2) {
       let auth = await client.auth.getUser()
-      if (auth.error && [401, 403].includes(auth.error.status || 0)) {
+      if (auth.error && auth.error.status === 401) {
         signal.throwIfAborted()
         const refreshed = await client.auth.refreshSession()
         if (!refreshed.error) auth = await client.auth.getUser()
-        else return result('待登录', '会话过期，请重新登录', 'EXPIRED')
+        else return authFailure(refreshed.error)
       }
-      if (auth.error) return failure(auth.error.status || 0)
+      if (auth.error) return authFailure(auth.error)
       return auth.data.user.email && !auth.data.user.email_confirmed_at
         ? result('待登录', '请查收确认邮件或查看 Authentication → Users', 'EMAIL')
         : ok

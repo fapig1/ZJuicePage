@@ -81,10 +81,10 @@ export function StatusBar({
               <CloudOff className="w-3 h-3" />
               仅本地
             </span>
-          ) : syncSummary.state === 'syncing' ? (
+          ) : (syncSummary.state === 'syncing' || syncSummary.state === 'retrying') ? (
             <span className="inline-flex items-center gap-1 text-[var(--accent)]">
               <Loader2 className="w-3 h-3 animate-spin" />
-              同步中
+              {syncSummary.state === 'retrying' ? '网络波动，重试中…' : '同步中'}
             </span>
           ) : syncSummary.state === 'expired' ? (
             <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
@@ -97,7 +97,7 @@ export function StatusBar({
               className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400"
             >
               <AlertTriangle className="w-3 h-3" />
-              同步异常
+              {syncSummary.errorMessage?.startsWith('网络暂不可达') ? '网络暂不可达，已存本地' : '同步异常'}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1">

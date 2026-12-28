@@ -1,3 +1,4 @@
+import { boundedFetch } from './syncResilience'
 import schemaSql from '../../supabase/schema.sql?raw'
 import { publicConfig, validateSupabaseUrl, validateSupabasePublicKey } from './supabaseEnv'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -67,6 +68,7 @@ export function getSupabaseClient(): SupabaseClient | null {
   }
 
   cachedClient = createClient(config.url, config.anonKey, {
+    global: { fetch: boundedFetch },
     auth: {
       persistSession: true,
       autoRefreshToken: true,

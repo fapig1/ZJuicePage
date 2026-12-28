@@ -90,6 +90,7 @@ export interface PendingHardDelete {
 export type SyncConnectionState =
   | 'local'
   | 'syncing'
+  | 'retrying'
   | 'synced'
   | 'offline'
   | 'expired'

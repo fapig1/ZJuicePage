@@ -1,3 +1,4 @@
+import { SyncFault, SyncFlight, classify } from './lib/syncResilience'
 import { CloudSetupPage } from './components/CloudSetupPage'
 import {BackupModal} from './components/BackupModal'
 import {SnapshotModal} from './components/SnapshotModal'
@@ -337,12 +338,12 @@ export function App() {
     }
   }, [])
   const maybeShowPausedHint = useCallback(
-    async (explicitPaused: boolean, unreachable: boolean) => {
+    async (explicitPaused: boolean, unreachable: boolean, valid: () => boolean = () => true) => {
       const cfg = getSupabaseConfig()
       if (!cfg || !navigator.onLine || hasShownPausedHint()) return
       const last = explicitPaused ? null : await getMeta('lastSyncedAt').catch(() => null)
       if (
-        shouldShowPausedHint({
+        valid() && shouldShowPausedHint({
           hasConfig: Boolean(cfg),
           isOnline: navigator.onLine,
           alreadyShown: hasShownPausedHint(),
@@ -613,8 +614,9 @@ export function App() {
     }
   }, [flushDirtyNoteNow])
 
-  const reloadNotesFromDb = useCallback(async () => {
+  const reloadNotesFromDb = useCallback(async (valid: () => boolean = () => true) => {
     const fresh = await getAllNotes()
+    if (!valid()) return
     const all = sortNotes(mergeReloadedNotesWithDirty(fresh, dirtyNotesRef.current))
     notesRef.current = all
     setNotes(all)
@@ -625,131 +627,140 @@ export function App() {
     })
   }, [])
 
+  const flightRef = useRef(new SyncFlight())
+  useEffect(() => {
+    flightRef.current = new SyncFlight()
+    const cancel = () => flightRef.current.cancel()
+    const resume = () => {
+      if (flightRef.current.cancelled) flightRef.current = new SyncFlight()
+    }
+    window.addEventListener('pageshow', resume)
+    window.addEventListener('online', resume)
+    window.addEventListener('pagehide', cancel)
+    window.addEventListener('offline', cancel)
+    return () => {
+      cancel()
+      window.removeEventListener('pageshow', resume)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('pagehide', cancel)
+      window.removeEventListener('offline', cancel)
+      if (cloudPushTimerRef.current !== null) window.clearTimeout(cloudPushTimerRef.current)
+    }
+  }, [supabaseClient, userId, accountConflict, isOnline])
+
   const triggerFullSync = useCallback(
     async (opts?: { silent?: boolean }) => {
       const client = supabaseClient
       if (!client || !userId || !isOnline || accountConflict) return
-
-      setSyncError(null)
-      setSyncState('syncing')
-
-      try {
-        await flushAllDirtyNotes()
-        const config = getSupabaseConfig()
-        if (!config) {
-          setSyncState('local')
-          return
-        }
-        const signal = new AbortController().signal
-        const session = await probe(2, config, client, signal)
-        const core = session.state === '通过' ? await probe(3, config, client, signal) : session
-        if (client !== getSupabaseClient() || userIdRef.current !== userId) return
-        if (core.state !== '通过') {
-          setSyncState(
-            !navigator.onLine
-              ? 'offline'
-              : core.code === '401' || core.state === '待登录'
-                ? 'expired'
-                : 'error',
-          )
-          setSyncError(
-            (session.state === '通过'
-              ? '同步暂停，请检查 notes 表和 folder 列。'
-              : '同步暂停，请检查登录状态。') + core.hint,
-          )
-          void maybeShowPausedHint(
-            isPausedErrorText(core.hint),
-            isUnreachableSyncFailure({ state: core.state, code: core.code, message: core.hint }),
-          )
-          return
-        }
-        const outcome = await coordinatorRef.current.fullSync({
-          supabase: client,
-          userId,
-          onNoteContentReplaced: (noteId, fromUrl, toUrl) => {
-            if (rightBridge.current?.id === noteId && activeNoteIdRef.current !== noteId) rightBridge.current.replace(fromUrl,toUrl)
-            if (activeNoteIdRef.current === noteId) {
-              if(bridge.current)bridge.current.replace(fromUrl,toUrl)
-              else editorReplaceCursorRef.current?.(fromUrl, toUrl)
-            }
-            const dirty = dirtyNotesRef.current.get(noteId)
-            if (dirty) {
-              dirtyNotesRef.current.set(noteId, {
-                ...dirty,
-                content: replaceMarkdownImageRef(dirty.content, fromUrl, toUrl),
+      const flight = flightRef.current
+      const valid = () => flight === flightRef.current && !flight.cancelled &&
+        client === getSupabaseClient() && userIdRef.current === userId && !accountConflictRef.current
+      return flight.request(!!opts?.silent, {
+        valid,
+        pending: () => notesRef.current.some(n => !n.isSeed && n.syncStatus === 'pending' && n.ownerId === userId),
+        retrying: () => setSyncState('retrying'),
+        run: async (signal, silent) => {
+          setSyncError(null)
+          setSyncState('syncing')
+          await flushAllDirtyNotes()
+          if (!valid()) return
+          const config = getSupabaseConfig()
+          if (!config) { setSyncState('local'); return }
+          for (const i of [2, 3]) {
+            const core = await probe(i, config, client, signal)
+            if (!valid()) return
+            if (core.state !== '通过') {
+              throw new SyncFault(i === 2 ? '会话校验' : '笔记表校验', {
+                code: core.state === '待登录' ? 'EXPIRED' : core.code,
+                message: core.hint || '请重新登录',
               })
             }
-            setNotes((prev) =>
-              prev.map((n) => {
-                if (n.id !== noteId) return n
-                const nextContent = replaceMarkdownImageRef(n.content, fromUrl, toUrl)
-                return {
-                  ...n,
-                  content: nextContent,
-                }
-              }),
+          }
+          const outcome = await coordinatorRef.current.fullSync({
+            supabase: client, signal,
+            userId,
+            onNoteContentReplaced: (noteId, fromUrl, toUrl) => {
+              if (!valid()) return
+              if (rightBridge.current?.id === noteId && activeNoteIdRef.current !== noteId) rightBridge.current.replace(fromUrl,toUrl)
+              if (activeNoteIdRef.current === noteId) {
+                if(bridge.current)bridge.current.replace(fromUrl,toUrl)
+                else editorReplaceCursorRef.current?.(fromUrl, toUrl)
+              }
+              const dirty = dirtyNotesRef.current.get(noteId)
+              if (dirty) {
+                dirtyNotesRef.current.set(noteId, {
+                  ...dirty,
+                  content: replaceMarkdownImageRef(dirty.content, fromUrl, toUrl),
+                })
+              }
+              setNotes((prev) =>
+                prev.map((n) => {
+                  if (n.id !== noteId) return n
+                  const nextContent = replaceMarkdownImageRef(n.content, fromUrl, toUrl)
+                  return {
+                    ...n,
+                    content: nextContent,
+                  }
+                }),
+              )
+            },
+            onNotePushed: (noteId, serverVersion, serverUpdatedAt) => {
+              if (!valid()) return
+              const dirty = dirtyNotesRef.current.get(noteId)
+              if (dirty) {
+                dirtyNotesRef.current.set(noteId, {
+                  ...dirty,
+                  serverVersion,
+                  serverUpdatedAt,
+                })
+              }
+            },
+          })
+
+          if (!valid()) return
+          await reloadNotesFromDb(valid)
+          if (!valid()) return
+          notifyOtherTabs()
+          const syncedTime = await getMeta('lastSyncedAt')
+          if (!valid()) return
+          setLastSyncedAt(syncedTime)
+          setSyncState(outcome.blockedImageNoteIds.length?'error':'synced')
+
+          if (outcome.conflictCopiesCount > 0) {
+            pushToast(
+              `检测到并发修改，已生成 ${outcome.conflictCopiesCount} 篇「冲突副本」以保护双方内容`,
+              'warning',
             )
-          },
-          onNotePushed: (noteId, serverVersion, serverUpdatedAt) => {
-            const dirty = dirtyNotesRef.current.get(noteId)
-            if (dirty) {
-              dirtyNotesRef.current.set(noteId, {
-                ...dirty,
-                serverVersion,
-                serverUpdatedAt,
-              })
-            }
-          },
-        })
-
-        await reloadNotesFromDb()
-        notifyOtherTabs()
-        const syncedTime = await getMeta('lastSyncedAt')
-        setLastSyncedAt(syncedTime)
-        setSyncState(outcome.blockedImageNoteIds.length?'error':'synced')
-
-        if (outcome.conflictCopiesCount > 0) {
-          pushToast(
-            `检测到并发修改，已生成 ${outcome.conflictCopiesCount} 篇「冲突副本」以保护双方内容`,
-            'warning',
-          )
-        }
-        if (outcome.blockedImageNoteIds.length > 0) {
-          pushToast(
-            `有 ${outcome.blockedImageNoteIds.length} 篇笔记的本地图片暂未上传成功，已跳过云端推送并在本地保留`,
-            'warning',
-          )
-        }
-        if (
-          !opts?.silent &&
-          outcome.conflictCopiesCount === 0 &&
-          outcome.blockedImageNoteIds.length === 0
-        ) {
-          pushToast('云端同步完成', 'success')
-        }
-      } catch (err) {
-        const isLocal = isLocalDbError(err)
-        const rawMsg = err instanceof Error ? err.message : '同步失败，请稍后重试'
-        const displayMsg = isLocal
-          ? rawMsg
-          : /云端|同步/.test(rawMsg)
-            ? rawMsg
-            : `云端同步失败：${rawMsg}`
-        if (isLocal) {
-          setLocalSaveError(rawMsg)
-        }
-        setSyncError(displayMsg)
-        setSyncState('error')
-        if (!isLocal) {
-          void maybeShowPausedHint(
-            isPausedErrorText(rawMsg),
-            isUnreachableSyncFailure({ message: rawMsg }),
-          )
-        }
-        if (!opts?.silent) {
-          pushToast(isLocal ? displayMsg : `同步失败：${displayMsg}`, 'error')
-        }
-      }
+          }
+          if (outcome.blockedImageNoteIds.length > 0) {
+            pushToast(
+              `有 ${outcome.blockedImageNoteIds.length} 篇笔记的本地图片暂未上传成功，已跳过云端推送并在本地保留`,
+              'warning',
+            )
+          }
+          if (
+            !silent &&
+            outcome.conflictCopiesCount === 0 &&
+            outcome.blockedImageNoteIds.length === 0
+          ) {
+            pushToast('云端同步完成', 'success')
+          }
+        },
+        failed: (err, silent) => {
+          const local = isLocalDbError(err)
+          const message = err instanceof Error ? err.message : '同步失败，请稍后重试'
+          const fault = err instanceof SyncFault ? err : new SyncFault('同步', { message })
+          const kind = local ? 'other' : fault.kind
+          const detail = local || kind === 'other' && !(err instanceof SyncFault) ? message : fault.detail
+          if (local) setLocalSaveError(message)
+          setSyncError(detail)
+          setSyncState(!navigator.onLine || kind === 'offline' ? 'offline' : kind === 'expired' ? 'expired' : 'error')
+          if (!local && (kind === 'network_transient' || kind === 'other')) {
+            void maybeShowPausedHint(isPausedErrorText(message), isUnreachableSyncFailure(fault.info), valid)
+          }
+          if (!silent) pushToast(detail, 'error')
+        },
+      })
     },
     [
       accountConflict,
@@ -766,6 +777,7 @@ export function App() {
 
   const handleAccountSessionDetected = useCallback(
     async (uid: string, email: string | null) => {
+      if (userIdRef.current && uid !== userIdRef.current) flightRef.current.cancel()
       await flushAllDirtyNotes()
       const lastOwner = await getMeta('lastOwnerId')
       const localNotes = await getAllNotes()
@@ -861,7 +873,7 @@ export function App() {
               const lastOwner = await getMeta('lastOwnerId')
               if (!mounted) return
               setSyncState(lastOwner ? 'expired' : navigator.onLine ? 'local' : 'offline')
-              if (lastOwner && navigator.onLine) {
+              if (lastOwner && navigator.onLine && !['expired','schema','limited'].includes(classify(error))) {
                 void maybeShowPausedHint(isPausedErrorText(error.message || ''), true)
               }
             } else if (mounted && session?.user) {
@@ -881,7 +893,7 @@ export function App() {
             const lastOwner = await getMeta('lastOwnerId').catch(() => null)
             if (mounted) {
               setSyncState(lastOwner ? 'expired' : navigator.onLine ? 'local' : 'offline')
-              if (lastOwner && navigator.onLine) {
+              if (lastOwner && navigator.onLine && !['expired','schema','limited'].includes(classify(err instanceof Error ? err : {}))) {
                 const msg = err instanceof Error ? err.message : String(err ?? '')
                 void maybeShowPausedHint(isPausedErrorText(msg), true)
               }
@@ -909,7 +921,11 @@ export function App() {
     const {
       data: { subscription },
     } = supabaseClient.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) {
+      if (event === 'SIGNED_OUT') {
+        flightRef.current.cancel()
+        setUserId(null)
+        setSyncState('expired')
+      } else if (event === 'SIGNED_IN' && session?.user) {
         if (userIdRef.current === session.user.id && !accountConflictRef.current) {
           setUserEmail(session.user.email ?? null)
           return
@@ -2338,6 +2354,7 @@ export function App() {
   }, [handleAccountSessionDetected])
 
   const handleSignOut = useCallback(async () => {
+    flightRef.current.cancel()
     const oldUid = userId
     if (supabaseClient) {
       try {

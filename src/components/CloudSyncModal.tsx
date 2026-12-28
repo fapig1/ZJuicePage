@@ -65,7 +65,7 @@ export function CloudAccountPanel({
   }, [isOpen])
 
   useEffect(() => {
-    if (!isOpen || !awaitingSyncRef.current || syncSummary.state === 'syncing') return
+    if (!isOpen || !awaitingSyncRef.current || (syncSummary.state === 'syncing' || syncSummary.state === 'retrying')) return
     awaitingSyncRef.current = false
     if (syncSummary.state === 'synced') {
       setErrorMsg(null)
@@ -270,13 +270,13 @@ export function CloudAccountPanel({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={syncSummary.state === 'syncing'}
+                  disabled={(syncSummary.state === 'syncing' || syncSummary.state === 'retrying')}
                   onClick={() => void handleManualSync()}
                   className="btn btn-primary"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${
-                      syncSummary.state === 'syncing' ? 'animate-spin' : ''
+                      (syncSummary.state === 'syncing' || syncSummary.state === 'retrying') ? 'animate-spin' : ''
                     }`}
                   />
                   立即双向同步
