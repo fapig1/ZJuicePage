@@ -1,0 +1,36 @@
+.folio-row {
+  display: grid;
+  gap: var(--row-gap, 12px);
+  align-items: start;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.folio-row > figure {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.markdown-prose .folio-row figure p {
+  margin: 0;
+  text-align: center;
+}
+.markdown-prose .folio-row figure img {
+  width: 100%;
+  margin: 0;
+  max-height: none;
+}
+.markdown-prose .folio-row figure em {
+  font-size: 0.85em;
+  color: var(--text-secondary);
+}
+.markdown-prose .folio-row {
+  margin-block: 1.3em;
+  break-inside: avoid;
+}
+@media (max-width: 640px) {
+  .folio-row {
+    gap: 8px;
+  }
+}

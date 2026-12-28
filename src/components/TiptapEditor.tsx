@@ -648,6 +648,10 @@ function Lightbox({ image, close }: { image: LightboxImage; close: () => void })
       ref={ref}
       className="folio-lightbox"
       aria-label="图片预览"
+      onKeyDown={ev => {
+        if (ev.key === 'ArrowLeft') image.step?.(-1)
+        if (ev.key === 'ArrowRight') image.step?.(1)
+      }}
       onCancel={close}
       onClick={(ev) => {
         if (ev.target === ref.current) close()
@@ -656,6 +660,10 @@ function Lightbox({ image, close }: { image: LightboxImage; close: () => void })
       <button aria-label="关闭预览" onClick={close}>
         ×
       </button>
+      {image.step && <>
+        <button aria-label="上一张" className="folio-prev" onClick={() => image.step?.(-1)}>‹</button>
+        <button aria-label="下一张" className="folio-next" onClick={() => image.step?.(1)}>›</button>
+      </>}
       <img
         decoding="async"
         alt={image.alt}

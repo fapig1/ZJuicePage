@@ -1,3 +1,4 @@
+import { rowTokenizer, writeRow, rowWeights } from '../imageRow'
 import { wikiExtension } from '../wikilinks'
 import { calloutPrefix } from '../callouts'
 import { emphasisTokenizer } from '../markdown'
@@ -40,6 +41,7 @@ const lexer = new Marked({
   gfm: true,
   tokenizer: emphasisTokenizer,
   extensions: [
+    rowTokenizer,
     wikiExtension,
     {
       name: 'blockMath',
@@ -211,6 +213,14 @@ function readBlock(tokens: Token[], i: number, consume?: (raw: string) => void) 
 
 function block(t: Token): J {
   switch (t.type) {
+    case 'imageRow': {
+      const content = t.cells.map((cell: string) => {
+        const items = blocks(lexer.lexer(cell))
+        if (items.length !== 1 || items[0].type !== 'figureImage') unsafe('Invalid image row')
+        return items[0]
+      })
+      return content.length === 1 ? content[0] : { type: 'imageRow', attrs: { mode: t.mode }, content }
+    }
     case 'html':
       if (/^<br\s*\/?>$/i.test(t.raw.trim())) return paragraph([{ type: 'hardBreak' }])
       if (t.raw.trim() === '<!--foliotip-empty:v1-->') return paragraph()
@@ -315,6 +325,7 @@ export function markdownToTiptap(markdown: string): J {
     const normalized = markdown.replace(/\r\n?/g, '\n')
     const tokens = lexer.lexer(normalized)
     const content: J[] = []
+    const unwrapped = new Set<number>()
     let offset = 0
     let rawOffset = 0
     function consume(raw: string) {
@@ -331,6 +342,7 @@ export function markdownToTiptap(markdown: string): J {
       if (token.type === 'space') continue
       const { node: n, last } = readBlock(tokens, i, consume)
       i = last
+      if (token.type === 'imageRow' && n.type === 'figureImage') unwrapped.add(content.length)
       content.push(n)
       let to = rawOffset
       while (to > from && /[\r\n]/.test(markdown[to - 1])) to--
@@ -343,7 +355,7 @@ export function markdownToTiptap(markdown: string): J {
     }
     const doc = canonical({ content })
     doc.content!.forEach((node, i) => {
-      source.parts[i].fingerprint = fingerprint(node)
+      if (!unwrapped.has(i)) source.parts[i].fingerprint = fingerprint(node)
     })
     // The static export scanner must recognize every private anchor.
     const anchors: string[] = []
@@ -565,6 +577,8 @@ function writeBlock(n: J): string {
     }
     case 'blockMath':
       return '$$\n' + a.tex + '\n$$'
+    case 'imageRow':
+      return writeRow(a.mode, children.map(writeBlock))
     case 'figureImage':
       return writeFigure(a)
     case 'orderedList':
@@ -699,7 +713,24 @@ function normalizeWhitespace(node: J): J {
 // Never persist a candidate until its parsed ProseMirror document is equivalent.
 export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): string {
   const source: Snapshot | undefined = doc.attrs?.source
-  const rawNodes = canonical(doc).content!
+  function prune(nodes: J[]): J[] {
+    return nodes.flatMap((node): J[] => {
+      if (node.type === 'imageRow') {
+        const content = node.content?.filter(child => child.attrs?.src) ?? []
+        if (content.length < 2) return content
+        const mode = content.length === node.content?.length ? node.attrs?.mode : 'auto'
+        const ratio = mode && mode !== 'auto' ? rowWeights(mode, content.map(() => 1)).join(':') : 'auto'
+        return [{ ...node, content, attrs: { mode: ratio } }]
+      }
+      return [node.content ? { ...node, content: prune(node.content) } : node]
+    })
+  }
+  const saved = prune(doc.content ?? [])
+  if (!saved.length && doc.content?.length) {
+    verified?.(markdownToTiptap(''))
+    return ''
+  }
+  const rawNodes = canonical({ content: saved.length ? saved : [paragraph()] }).content!
   function normalizeFigure(node: J) {
     if (node.type === 'figureImage' && node.attrs?.caption)
       node.attrs = { ...node.attrs, caption: normalizeCaption(node.attrs.caption) }

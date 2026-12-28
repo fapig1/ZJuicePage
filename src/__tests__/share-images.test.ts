@@ -128,3 +128,10 @@ it('infers unknown extensions once and never publishes an untrusted suffix', asy
   expect(download).toHaveBeenCalledTimes(1)
   expect(upload).toHaveBeenCalledTimes(1)
 })
+it('deduplicates equal local row images while rewriting the remote cell', async () => {
+  const {publish,upload} = setup()
+  const {data}=await publish(['<!-- folio:row auto -->\n![a](local-img://one)\n![b](local-img://two)\n'+remote(1)+'\n<!-- /folio:row -->'])
+  expect(upload).toHaveBeenCalledTimes(2)
+  expect(data.bodies[0].match(/https:\/\/public.test/g)).toHaveLength(3)
+  expect(data.bodies[0]).toContain('<!-- folio:row auto -->')
+})
