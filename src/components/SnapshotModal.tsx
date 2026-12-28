@@ -32,7 +32,7 @@ export function VaultDialog({
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      <button className="dismiss" aria-label="关闭" onClick={close}>
+      <button className="btn btn-micro dismiss" aria-label="关闭" onClick={close}>
         <X size={18} />
       </button>
       {children}
@@ -95,7 +95,7 @@ export function SnapshotModal({
       </h2>
       <p>快照仅保存 Markdown 文本，极旧的本地图片缓存可能已被清理</p>
       <div className="vbar">
-        <button onClick={save}>
+        <button className="btn btn-secondary" onClick={save}>
           <Camera size={16} />
           立即保存快照
         </button>
@@ -161,13 +161,13 @@ export function SnapshotModal({
         </section>
       </div>
       <footer>
-        <button
+        <button className="btn btn-secondary" data-tone="danger"
           disabled={!current}
           onClick={() => confirm('覆盖当前笔记？恢复前将先保存当前稿。') && restore(current, false)}
         >
           覆盖恢复当前笔记
         </button>
-        <button className="primary" disabled={!current} onClick={() => restore(current, true)}>
+        <button className="btn btn-primary primary" disabled={!current} onClick={() => restore(current, true)}>
           <CopyPlus size={16} />
           恢复为新副本
         </button>

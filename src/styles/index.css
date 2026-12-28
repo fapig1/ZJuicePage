@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./prose.css";
 @import "./polish.css";
+@import "./buttons.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="nord"], [data-theme="nord"] *));
 
@@ -1029,9 +1030,6 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
   cursor: pointer;
   transition: transform 160ms, color 160ms, background-color 160ms;
 }
-.badge-modal button:hover { transform: translateY(-2px); }
-.badge-modal button:active, .badge-card button:active { transform: scale(.93); }
-.badge-modal button:focus-visible, .badge-card button:focus-visible { outline: 2px solid var(--accent); }
 .badge-modal .badge-sample { width: 32px; height: 32px; }
 .badge-modes {
   display: grid;
@@ -1173,9 +1171,6 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
   width: 100%;
 }
 .badge-modal .badge-editor .tiptap:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.badge-modal footer button { padding: 8px 20px; border-radius: 12px; background: var(--bg-hover); }
-.badge-modal footer .mr-auto { background: transparent; color: var(--text-muted); padding-left: 0; }
-.badge-modal footer button[type=submit] { background: var(--accent); color: white; }
 .badge-card {
   display: block;
   width: min(288px, 90vw);
@@ -1185,7 +1180,6 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
   font-size: 14px;
   line-height: 1.65;
 }
-.badge-modal footer button:disabled { opacity: .45; cursor: not-allowed; }
 .badge-modal .dict-link { color: var(--accent); margin-top: 6px; }
 .badge-card.dictionary { width: min(276px, 90vw); border-left-width: 1px; font-size: 13px; padding: 10px 12px; }
 .badge-body.markdown-prose {
@@ -1207,8 +1201,8 @@ body:has(.ink-dock) .ink-fab-in { bottom: calc(56px + env(safe-area-inset-bottom
 .badge-body.markdown-prose > :first-child { margin-top: 0; }
 .badge-body.markdown-prose > :last-child { margin-bottom: 0; }
 .dictionary > span:first-child strong { background: var(--accent-soft); padding: 0 4px; border-radius: 4px; color: var(--accent); }
-.badge-card button { width: 26px; height: 26px; border-radius: 50%; color: var(--text-muted); }
-.badge-card button:hover { background: var(--bg-hover); color: var(--accent); }
+.badge-card button:not(.btn) { width: 26px; height: 26px; border-radius: 50%; color: var(--text-muted); }
+.badge-card button:not(.btn):hover { background: var(--bg-hover); color: var(--accent); }
 @keyframes badge-in {
   from { opacity: 0; transform: translateY(5px) scale(.98); }
   to { opacity: 1; transform: none; }

@@ -267,7 +267,7 @@ export function ShareModal({
             type="button"
             onClick={onClose}
             aria-label="关闭分享窗口"
-            className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+            className="btn btn-micro shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -312,7 +312,7 @@ export function ShareModal({
                 <button
                   type="button"
                   onClick={handleGoCloudSync}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  className="btn btn-secondary"
                 >
                   <Cloud className="w-3.5 h-3.5 text-[var(--accent)]" />
                   <span>{isCloudConfigured ? '去登录云同步' : '去配置云同步'}</span>
@@ -369,14 +369,14 @@ export function ShareModal({
                     <button
                       type="button"
                       onClick={handleSwitchToLocalFallback}
-                      className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] font-medium cursor-pointer"
+                      className="btn btn-primary"
                     >
                       改用免云端快照链接
                     </button>
                     <button
                       type="button"
                       onClick={handleGoCloudSync}
-                      className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="btn btn-secondary"
                     >
                       前往云同步设置
                     </button>
@@ -395,7 +395,7 @@ export function ShareModal({
                       type="button"
                       disabled={busy || !isOnline}
                       onClick={() => void handlePublishOrUpdateCloud()}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
+                      className="btn btn-primary"
                     >
                       {busy ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -407,7 +407,7 @@ export function ShareModal({
                     <button
                       type="button"
                       onClick={handleSwitchToLocalFallback}
-                      className="px-3 py-2 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="btn btn-secondary"
                     >
                       改用免云端快照链接
                     </button>
@@ -428,7 +428,7 @@ export function ShareModal({
                     <button
                       type="button"
                       onClick={() => void handleCopyUrl(activeUrl)}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium shrink-0 cursor-pointer"
+                      className="btn btn-secondary shrink-0"
                     >
                       {copied ? (
                         <>
@@ -446,7 +446,7 @@ export function ShareModal({
                       type="button"
                       onClick={() => handleOpenPreview(activeUrl)}
                       title="打开预览"
-                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 cursor-pointer"
+                      className="btn btn-secondary shrink-0"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">打开预览</span>
@@ -485,7 +485,7 @@ export function ShareModal({
                           type="button"
                           disabled={busy}
                           onClick={() => setConfirmRevoke(false)}
-                          className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                          className="btn btn-secondary"
                         >
                           取消
                         </button>
@@ -493,7 +493,7 @@ export function ShareModal({
                           type="button"
                           disabled={busy || !isOnline}
                           onClick={() => void handleRevokeCloud()}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium disabled:opacity-50 cursor-pointer"
+                          className="btn btn-danger-solid" data-tone="danger"
                         >
                           {busy ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -510,7 +510,7 @@ export function ShareModal({
                         type="button"
                         disabled={busy || !isOnline}
                         onClick={() => void handlePublishOrUpdateCloud()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
+                        className="btn btn-primary"
                       >
                         {busy ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -524,7 +524,7 @@ export function ShareModal({
                         type="button"
                         disabled={busy || !isOnline}
                         onClick={() => setConfirmRevoke(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-rose-500 hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
+                        className="btn btn-secondary" data-tone="danger"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>停止分享</span>
@@ -548,7 +548,7 @@ export function ShareModal({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleGenerateLocalShare()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-50 cursor-pointer"
+                  className="btn btn-primary"
                 >
                   {busy ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -566,7 +566,7 @@ export function ShareModal({
                       setErrorMsg(null)
                       setInfoMsg(null)
                     }}
-                    className="px-3 py-2 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="btn btn-secondary"
                   >
                     切回云端分享
                   </button>
@@ -574,7 +574,7 @@ export function ShareModal({
                   <button
                     type="button"
                     onClick={handleGoCloudSync}
-                    className="px-3 py-2 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="btn btn-secondary"
                   >
                     {isCloudConfigured ? '去登录云同步' : '配置云同步'}
                   </button>
@@ -595,7 +595,7 @@ export function ShareModal({
                     <button
                       type="button"
                       onClick={() => void handleCopyUrl(localShareUrl)}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium shrink-0 cursor-pointer"
+                      className="btn btn-secondary shrink-0"
                     >
                       {copied ? (
                         <>
@@ -613,7 +613,7 @@ export function ShareModal({
                       type="button"
                       onClick={() => handleOpenPreview(localShareUrl)}
                       title="打开预览"
-                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 cursor-pointer"
+                      className="btn btn-secondary shrink-0"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">打开预览</span>

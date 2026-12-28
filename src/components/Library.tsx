@@ -102,7 +102,7 @@ function Modal({ children, close }: { children: ReactNode; close: () => void }) 
       }}
     >
       <div>
-        <button className="lib-close" onClick={close} aria-label="关闭">
+        <button className="btn btn-micro lib-close" onClick={close} aria-label="关闭">
           <X size={17} />
         </button>
         {children}
@@ -301,7 +301,7 @@ export function Library({help,restore:restoreSamples,cloud,
               }}
               {...target(p)}
             >
-              <button
+              <button className="btn btn-micro"
                 aria-label={(fold ? '展开' : '折叠') + p}
                 disabled={!child.children.length}
                 onClick={() => patch({ collapsedFolders: toggle(m.collapsedFolders, p) })}
@@ -320,7 +320,7 @@ export function Library({help,restore:restoreSamples,cloud,
                 {m.pinnedFolders.includes(p) && <Pin size={12} />}
                 <small>{child.count}</small>
               </button>
-              <button title={p + ' · 更多'} onClick={() => setMenu(p)}>
+              <button className="btn btn-micro" title={p + ' · 更多'} onClick={() => setMenu(p)}>
                 <Ellipsis size={15} />
               </button>
             </div>
@@ -426,13 +426,13 @@ export function Library({help,restore:restoreSamples,cloud,
         <div className="lib-links">{quick()}</div>
         <div className="lib-tools">
           <strong>目录</strong>
-          <button title="全部展开" onClick={() => patch({ collapsedFolders: [] })}>
+          <button className="btn btn-micro" title="全部展开" onClick={() => patch({ collapsedFolders: [] })}>
             <ChevronsUpDown size={16} />
           </button>
-          <button title="全部折叠" onClick={() => patch({ collapsedFolders: folders })}>
+          <button className="btn btn-micro" title="全部折叠" onClick={() => patch({ collapsedFolders: folders })}>
             <ChevronsDownUp size={16} />
           </button>
-          <button title="新建文件夹" onClick={() => ask('新建文件夹')}>
+          <button className="btn btn-micro" title="新建文件夹" onClick={() => ask('新建文件夹')}>
             <FolderPlus size={17} />
           </button>
           {drag && (
@@ -451,7 +451,7 @@ export function Library({help,restore:restoreSamples,cloud,
                   {dot(p)}
                   <span>{p}</span>
                 </button>
-                <button
+                <button className="btn btn-micro"
                   title="取消归档"
                   onClick={() => {
                     patch({ archivedFolders: toggle(m.archivedFolders, p) })
@@ -508,7 +508,7 @@ export function Library({help,restore:restoreSamples,cloud,
             </button>
           )}
           <button
-            className="primary"
+            className="btn btn-primary primary"
             onClick={() => create(dict ? '词典/' + (subject || '未分类') : path)}
           >
             <Plus size={16} />
@@ -607,12 +607,12 @@ export function Library({help,restore:restoreSamples,cloud,
               e.target.value = ''
             }}
           />
-          <button title="备份与导入" onClick={backup}><VaultIcon size={16}/>备份与导入</button>
-          <button title="导入 .md" onClick={() => file.current?.click()}>
+          <button className="btn btn-tool" title="备份与导入" onClick={backup}><VaultIcon size={16}/>备份与导入</button>
+          <button className="btn btn-tool" title="导入 .md" onClick={() => file.current?.click()}>
             <Upload size={16} />
             导入
           </button>
-          <button
+          <button className="btn btn-tool"
             title="导出当前目录"
             disabled={!items.length}
             onClick={() =>
@@ -647,7 +647,7 @@ export function Library({help,restore:restoreSamples,cloud,
                     {colorDot(s)}
                     <strong>{s}</strong>
                     <small>{subjects.get(s)?.length} 词</small>
-                    <button onClick={() => download(s)}>导出 .md ↓</button>
+                    <button className="btn btn-secondary" onClick={() => download(s)}>导出 .md ↓</button>
                   </div>
                 )}
                 <article
@@ -711,20 +711,20 @@ export function Library({help,restore:restoreSamples,cloud,
                       ) : (
                         <>
                           {split && (
-                            <button title="在右侧分栏打开" onClick={() => split.note(n.id)}>
+                            <button className="btn btn-micro" title="在右侧分栏打开" onClick={() => split.note(n.id)}>
                               <Columns2 size={14} />
                             </button>
                           )}
-                          <button
+                          <button className="btn btn-micro"
                             title={n.isPinned ? '取消置顶' : '置顶'}
                             onClick={() => edit([n], (v) => ({ isPinned: !v.isPinned }))}
                           >
                             <Pin size={14} />
                           </button>
-                          <button title={archive ? '恢复' : '归档'} onClick={() => store([n])}>
+                          <button className="btn btn-micro" title={archive ? '恢复' : '归档'} onClick={() => store([n])}>
                             {archive ? <ArchiveRestore size={14} /> : <Archive size={14} />}
                           </button>
-                          <button title="移入回收站" onClick={() => recycle([n])}>
+                          <button className="btn btn-micro" data-tone="danger" title="移入回收站" onClick={() => recycle([n])}>
                             <Trash2 size={14} />
                           </button>
                         </>
@@ -746,8 +746,11 @@ export function Library({help,restore:restoreSamples,cloud,
               '没有匹配的笔记'
             ) : (
               <>
-                这里还没有笔记 · <button onClick={() => create(path)}>新建笔记</button> /{' '}
-                <button onClick={restoreSamples}>恢复互动示例</button>
+                <p>这里还没有笔记</p>
+                <div className="lib-empty-actions">
+                  <button className="btn btn-primary" onClick={() => create(path)}>新建笔记</button>
+                  <button className="btn btn-secondary" onClick={restoreSamples}>恢复互动示例</button>
+                </div>
               </>
             )}
           </div>
@@ -756,20 +759,20 @@ export function Library({help,restore:restoreSamples,cloud,
           <div className="lib-batch">
             <strong>已选 {selected.length}</strong>
             {trash ? (
-              <button onClick={() => restore(selected)}>批量恢复</button>
+              <button className="btn btn-secondary" onClick={() => restore(selected)}>批量恢复</button>
             ) : (
               <>
-                {dict && <button onClick={() => ask('更改学科')}>更改学科</button>}
-                <button onClick={() => ask('移动笔记')}>
+                {dict && <button className="btn btn-secondary" onClick={() => ask('更改学科')}>更改学科</button>}
+                <button className="btn btn-secondary" onClick={() => ask('移动笔记')}>
                   <Folder size={16} />
                   移动
                 </button>
-                <button onClick={() => ask('打标签')}>打标签</button>
-                <button onClick={() => store(selected)}>
+                <button className="btn btn-secondary" onClick={() => ask('打标签')}>打标签</button>
+                <button className="btn btn-secondary" onClick={() => store(selected)}>
                   <Archive size={16} />
                   {archive ? '批量恢复' : '批量归档'}
                 </button>
-                <button onClick={() => recycle(selected)}>
+                <button className="btn btn-secondary" data-tone="danger" onClick={() => recycle(selected)}>
                   <Trash2 size={16} />
                   移入回收站
                 </button>
@@ -819,7 +822,7 @@ export function Library({help,restore:restoreSamples,cloud,
                 {action === '移动笔记' ? '未分组' : '根目录'}
               </button>
             )}
-            <button className="primary">确认</button>
+            <button className="btn btn-primary primary">确认</button>
           </form>
         </Modal>
       ) : (
@@ -886,7 +889,7 @@ export function Library({help,restore:restoreSamples,cloud,
             >
               整目录导出 .md
             </button>
-            <button
+            <button className="btn btn-tool" data-tone="danger"
               onClick={() =>
                 recycle(
                   notes.filter((n) => !n.isDeleted && containsPath(menu, normalizePath(n.folder))),

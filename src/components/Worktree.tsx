@@ -24,7 +24,7 @@ export function Actions({ item, actions: a }: { item: Note | Branch; actions: Tr
   return (
     <>
       <button
-        className="tree-more"
+        className="btn btn-micro tree-more"
         aria-label={label + ' 的操作'}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect()
@@ -69,7 +69,7 @@ export function Actions({ item, actions: a }: { item: Note | Branch; actions: Tr
                     重命名目录
                   </button>
                   <button onClick={() => a.onExportFolder?.(item.path)}>导出整目录 (.md)</button>
-                  <button onClick={() => a.onDeleteFolder(item.path)}>删除目录</button>
+                  <button className="btn btn-tool" data-tone="danger" onClick={() => a.onDeleteFolder(item.path)}>删除目录</button>
                 </>
               ) : (
                 <>

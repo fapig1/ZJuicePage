@@ -113,13 +113,6 @@
   margin-top: auto;
   align-self: start;
 }
-.cloud-setup .cloud-guide .primary,
-.setup-finish {
-  background: var(--accent);
-  color: var(--accent-fg);
-  padding: 10px 18px;
-  border-radius: 10px;
-}
 .cloud-setup .setup-links {
   margin-top: 22px;
   justify-content: center;

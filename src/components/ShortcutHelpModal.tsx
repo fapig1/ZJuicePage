@@ -65,10 +65,10 @@ export function ShortcutHelpModal({
         if (e.target === ref.current) close()
       }}
     >
-      <button className="float-right" onClick={close} aria-label="关闭">
+      <button className="btn btn-micro float-right" onClick={close} aria-label="关闭">
         ✕
       </button>
-      <nav className="guide-actions">
+      <nav className="help-actions">
         <button aria-pressed={!guide} onClick={() => set(false)}>
           快捷键速查
         </button>
@@ -87,12 +87,12 @@ export function ShortcutHelpModal({
               </section>
             ))}
           </div>
-          <footer className="guide-actions">
-            <button onClick={() => samples(false)}>重建互动示例</button>
-            <button disabled={!hasSamples} onClick={() => samples(true)}>
+          <footer className="help-actions">
+            <button className="btn btn-secondary" onClick={() => samples(false)}>重建互动示例</button>
+            <button className="btn btn-secondary" data-tone="danger" disabled={!hasSamples} onClick={() => samples(true)}>
               清空示例笔记
             </button>
-            <button
+            <button className="btn btn-primary"
               onClick={() => {
                 close()
                 cloud()

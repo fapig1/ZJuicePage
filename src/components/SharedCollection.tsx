@@ -93,7 +93,7 @@ export function SharedCollection({
           client={null}
           online
           actions={
-            <button className="collection-primary" disabled={busy} onClick={() => void fork()}>
+            <button className="btn btn-primary" disabled={busy} onClick={() => void fork()}>
               {busy ? '正在保存整卷…' : '整卷 Fork 到我的文库'}
             </button>
           }
@@ -107,7 +107,7 @@ export function SharedCollection({
             aria-label="词典详情"
             onClick={(e) => e.stopPropagation()}
           >
-            <button className="collection-secondary float-right" onClick={() => open(undefined)}>
+            <button className="btn btn-secondary float-right" onClick={() => open(undefined)}>
               关闭
             </button>
             <h2 className="text-xl font-semibold mb-5">{entry.title}</h2>
@@ -116,7 +116,7 @@ export function SharedCollection({
         </div>
       )}
       {error && (
-        <button role="alert" className="p-3" onClick={() => setError('')}>
+        <button role="alert" className="btn btn-tool" onClick={() => setError('')}>
           {error} ×
         </button>
       )}
