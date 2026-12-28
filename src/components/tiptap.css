@@ -439,8 +439,29 @@
   cursor: pointer;
   color: var(--text-muted);
 }
-.folio-slot .folio-frame:empty:after { content: '+  选择图片'; }
-.folio-slot .folio-frame:focus { outline: 2px solid var(--accent); }
+.folio-slot { position: relative; min-width: 0; }
+.folio-slot .folio-frame { min-height: 112px; padding: 8px 6px 42px; font-size: 13px; line-height: 1.6; }
+.folio-slot .folio-pick {
+  position: absolute; top: calc(50% + 4px); left: 50%; transform: translateX(-50%);
+  white-space: nowrap; font-size: 12px;
+}
+.folio-paste-hint:before { content: '点此聚焦 · '; }
+.folio-slot .folio-frame:focus {
+  outline: none; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent);
+}
+.folio-frame:focus .folio-paste-hint:before { content: '已就绪，直接 '; }
+.folio-frame:focus .folio-paste-hint:after {
+  content: ''; display: inline-block; height: 1em; width: 2px; margin-left: 4px;
+  vertical-align: -0.12em; background: var(--accent); animation: folio-caret 1s steps(1) infinite;
+}
+@keyframes folio-caret { 50% { opacity: 0; } }
+@media (hover: none), (pointer: coarse) {
+  .folio-slot .folio-frame { min-height: 144px; padding: 40px 6px 46px; }
+  .folio-slot .folio-pick { top: calc(50% + 14px); }
+  .folio-paste-hint { font-size: 0; }
+  .folio-slot .folio-frame .folio-paste-hint:before { content: '轻点添加图片'; font-size: 13px; }
+  .folio-frame:focus .folio-paste-hint:after { display: none; }
+}
 .folio-slot textarea, .folio-slot .folio-figure-tools button:not(:last-child) { display: none; }
 .folio-slot .folio-frame[data-edge=fill] {
   border-color: var(--accent);

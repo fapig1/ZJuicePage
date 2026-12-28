@@ -1,3 +1,4 @@
+import { insertImageRow } from '../lib/tiptap/imageRowView'
 import {trimHeading} from '../lib/tiptap/blockKeys'
 import { changeIndent } from '../lib/tiptap/changeIndent'
 import { useToolbarSelection } from './useToolbarSelection'
@@ -315,9 +316,7 @@ export function TiptapTools({
       return true
     }
     if (action === 'imageRow') {
-      if (clean()) e.chain().focus().insertContent({
-        type: 'imageRow', content: [{type:'figureImage'}, {type:'figureImage'}],
-      }).run()
+      if (clean()) insertImageRow(e)
       return
     }
     if (action === 'image') {

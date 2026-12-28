@@ -9,6 +9,31 @@ export function rowAt(doc: PMNode, pos: number) {
     return { row: at.parent, start: at.before(), index: at.index() }
 }
 
+export function focusSlot(editor: Editor, start: number) {
+  const row = editor.view.nodeDOM(start)
+  const slot = row instanceof HTMLElement && row.querySelector<HTMLElement>('.folio-slot .folio-frame')
+  if (slot) slot.focus()
+  else editor.view.focus()
+}
+
+export function insertImageRow(editor: Editor) {
+  const before = editor.state.doc
+  if (!editor.commands.insertContent({
+    type: 'imageRow', content: [{ type: 'figureImage' }, { type: 'figureImage' }],
+  })) return
+  // Inserting a block may split or replace the current paragraph.
+  const { doc } = editor.state
+  const from = before.content.findDiffStart(doc.content)
+  const end = before.content.findDiffEnd(doc.content)
+  if (from === null || !end) return
+  doc.nodesBetween(from, end.b, (node, pos) => {
+    if (node.type.name === 'imageRow') {
+      focusSlot(editor, pos)
+      return false
+    }
+  })
+}
+
 export function changeRow(
   editor: Editor,
   pos: number,
@@ -75,6 +100,7 @@ export function combine(editor: Editor, pos: number, source?: number, left = fal
       schema.nodes.imageRow.create(fill ? at.row.attrs : null, cells),
     ),
   )
+  if (source === undefined || fill) focusSlot(editor, mapped)
 }
 
 export function icon(title: string, path: string, run: () => void) {

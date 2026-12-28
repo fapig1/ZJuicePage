@@ -1,8 +1,8 @@
-import { createMedia } from '../lib/tiptap/mediaViews'
+import { pasteIntoRow, createMedia } from '../lib/tiptap/mediaViews'
 import { expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { folioExtensions } from '../lib/tiptap/extensions'
-import { imageRow, changeRow, combine } from '../lib/tiptap/imageRowView'
+import { insertImageRow, imageRow, changeRow, combine } from '../lib/tiptap/imageRowView'
 import { markdownToTiptap, tiptapToMarkdown, fallbackReason } from '../lib/tiptap/markdownCodec'
 import { renderMarkdown, extractMarkdownImageRefs } from '../lib/markdown'
 import { percentages, resizePair, rowWeights, writeRow } from '../lib/imageRow'
@@ -190,5 +190,54 @@ it('accepts center drops only on empty slots and pastes image items without file
   } finally {
     e.destroy()
     media.destroy()
+  }
+})
+
+
+it.each(['frame', 'row', 'cell'])('routes paste through %s and advances focus', route => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const picker = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+  const media = createMedia(host, () => ({
+    supabase: null, isOnline: false, lightbox: vi.fn(), math: vi.fn(),
+    upload: (file, done) => done({ src: '/' + file.name, alt: '', naturalWidth: 80, naturalHeight: 40 }),
+  }))
+  const e = new Editor({
+    element: host, extensions: folioExtensions(media.views),
+    editorProps: { handlePaste: pasteIntoRow },
+  })
+  try {
+    insertImageRow(e)
+    const [left, right] = host.querySelectorAll<HTMLButtonElement>('.folio-slot .folio-frame')
+    expect(document.activeElement).toBe(left)
+    right.click()
+    expect(document.activeElement).toBe(right)
+    expect(picker).not.toHaveBeenCalled()
+    host.querySelector<HTMLButtonElement>('.folio-pick')!.click()
+    expect(picker).toHaveBeenCalledTimes(1)
+    left.click()
+    const paste = (name: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      const files = name ? [new File(['png'], name, { type: 'image/png' })] : []
+      Object.defineProperty(event, 'clipboardData', { value: { files, getData: () => 'https://example.org' } })
+      document.activeElement!.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+    }
+    paste('')
+    expect(host.querySelectorAll('.folio-slot')).toHaveLength(2)
+    if (route !== 'frame') {
+      e.commands.setNodeSelection(route === 'row' ? 0 : 1)
+      e.view.focus()
+    }
+    paste('left.png')
+    expect(document.activeElement).toBe(right)
+    paste('right.png')
+    expect(document.activeElement).toBe(e.view.dom)
+    expect(e.state.doc.firstChild!.children.map(n => n.attrs.src)).toEqual(['/left.png', '/right.png'])
+    expect(host.querySelectorAll('.folio-figure')).toHaveLength(2)
+  } finally {
+    picker.mockRestore()
+    e.destroy()
+    media.destroy()
+    host.remove()
   }
 })

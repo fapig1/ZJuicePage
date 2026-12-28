@@ -1,4 +1,4 @@
-import { combine, rowAt, imageRow, changeRow, icon } from './imageRowView'
+import { focusSlot, combine, rowAt, imageRow, changeRow, icon } from './imageRowView'
 import { tiptapToMarkdown, UnsafeMarkdownError } from './markdownCodec'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { normalizeCaption } from '../imageMarkdown'
@@ -12,6 +12,35 @@ import { badgeButton } from '../badges'
 import type { Badge } from '../highlight'
 import { chapters, hiddenAt } from './chapters'
 import type { FigureAttrs } from './extensions'
+
+const slotUploads = new WeakMap<Element, (file?: File) => void>()
+
+function pasteSlot(frame: Element, event: ClipboardEvent) {
+  event.preventDefault()
+  event.stopPropagation()
+  const data = event.clipboardData
+  const file = data?.files[0]
+  slotUploads.get(frame)?.(file?.type.startsWith('image/') ? file :
+    Array.from(data?.items ?? []).find(item => item.type.startsWith('image/'))?.getAsFile() ?? undefined)
+}
+
+export function pasteIntoRow(view: EditorView, event: ClipboardEvent) {
+  const { $from, from, to } = view.state.selection
+  const active = view.dom.contains(document.activeElement)
+    ? document.activeElement?.closest('.folio-slot')?.querySelector('.folio-frame')
+    : null
+  const row = to <= $from.end() && rowAt(view.state.doc, from) || undefined
+  const selected = $from.nodeAfter
+  const start = row?.start ?? (selected?.type.name === 'imageRow' && to === from + selected.nodeSize ? from : undefined)
+  const container = start === undefined ? null : view.nodeDOM(start)
+  const target = row && view.nodeDOM(from)
+  const frame = active ?? (target instanceof HTMLElement && target.matches('.folio-slot')
+    ? target.querySelector('.folio-frame')
+    : container instanceof HTMLElement && container.querySelector('.folio-slot .folio-frame'))
+  if (!frame) return false
+  pasteSlot(frame, event)
+  return true
+}
 
 export interface LightboxImage {
   step?: (direction: number) => void
@@ -246,17 +275,18 @@ export function createMedia(root: HTMLElement, options: () => Options) {
     function upload(file?: File) {
       const old = current.attrs.src
       if (file?.type.startsWith('image/') && editor.isEditable)
-        options().upload(file, a => { if (alive && old === current.attrs.src) patch(a) })
+        options().upload(file, a => {
+          if (!alive || old !== current.attrs.src) return
+          const pos = getPos()
+          const row = pos === undefined ? undefined : rowAt(view.state.doc, pos)
+          patch(a)
+          if (!old && row && a.src) focusSlot(editor, row.start)
+        })
     }
     if (!inline) {
       frame.onpaste = e => {
         if (current.attrs.src || !editor.isEditable) return
-        e.preventDefault()
-        e.stopPropagation()
-        const data = e.clipboardData
-        const file = data?.files[0] ?? Array.from(data?.items ?? [])
-          .find(item => item.type.startsWith('image/'))?.getAsFile()
-        upload(file ?? undefined)
+        pasteSlot(frame, e)
       }
       frame.ondragstart = e => {
         if (!editor.isEditable || !current.attrs.src) { e.preventDefault(); return }
@@ -303,7 +333,13 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       }
     }
     frame.onclick = () => {
-      if (!current.attrs.src) { if (editor.isEditable) chooseFile(); return }
+      if (!current.attrs.src) {
+        if (editor.isEditable) {
+          frame.focus()
+          if (window.matchMedia?.('(hover: none), (pointer: coarse)').matches) chooseFile()
+        }
+        return
+      }
       if (!img.parentElement) {
         void activate(true, true)
         return
@@ -412,8 +448,35 @@ export function createMedia(root: HTMLElement, options: () => Options) {
       })
       toggles.forEach((fn) => fn())
     }
+    function mountSlot() {
+      slotUploads.set(frame, upload)
+      frame.tabIndex = 0
+      const hint = document.createElement('span')
+      hint.className = 'folio-paste-hint'
+      hint.textContent = /Mac/.test(navigator.platform) ? '⌘V 粘贴图片' : 'Ctrl+V 粘贴图片'
+      frame.replaceChildren(hint)
+      const pick = document.createElement('button')
+      pick.type = 'button'
+      pick.className = 'btn btn-tool btn-compact folio-pick'
+      pick.textContent = '选择文件'
+      pick.onclick = e => {
+        e.stopPropagation()
+        if (editor.isEditable) chooseFile()
+      }
+      pick.onpaste = frame.onpaste
+      pick.ondragover = frame.ondragover
+      pick.ondragleave = frame.ondragleave
+      pick.ondrop = frame.ondrop
+      frame.after(pick)
+    }
     function sync() {
       const a = current.attrs
+      if (!a.src && !dom.classList.contains('folio-slot')) mountSlot()
+      if (a.src && dom.classList.contains('folio-slot')) {
+        frame.replaceChildren()
+        dom.querySelector('.folio-pick')?.remove()
+        slotUploads.delete(frame)
+      }
       dom.classList.toggle('folio-slot', !a.src)
       if (!inline) frame.draggable = !!a.src
       frame.setAttribute('aria-label', a.src ? '查看大图' : '选择图片或粘贴截图')
