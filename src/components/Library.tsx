@@ -529,8 +529,8 @@ export function Library({help,restore:restoreSamples,cloud,
           {book&&eligible?.(book)&&<button className="btn btn-tool" onClick={()=>readVolume?.(book)}><BookOpen size={15}/>合卷连读</button>}
           {trash && groups[4].length > 0 && (
             <button className="btn btn-secondary" data-tone="danger"
-              onClick={() => confirmDeletion({ targets: groups[4], empty: true })}>
-              <Trash2 size={15} />清空回收站
+              title="清空回收站" aria-label="清空回收站" onClick={() => confirmDeletion({ targets: groups[4], empty: true })}>
+              <Trash2 size={15} />清空
             </button>
           )}
           {current && !current.isDeleted && (
@@ -539,13 +539,15 @@ export function Library({help,restore:restoreSamples,cloud,
               返回笔记
             </button>
           )}
-          <button
-            className="btn btn-primary primary"
-            onClick={() => create(dict ? '词典/' + (subject || '未分类') : path)}
-          >
-            <Plus size={16} />
-            {dict ? '新建词条' : '新建笔记'}
-          </button>
+          {!trash && (
+            <button
+              className="btn btn-primary primary"
+              onClick={() => create(dict ? '词典/' + (subject || '未分类') : path)}
+            >
+              <Plus size={16} />
+              {dict ? '新建词条' : '新建笔记'}
+            </button>
+          )}
         </header>
         <div className="lib-quick">{quick(true)}</div>
         {dict && (
@@ -621,13 +623,14 @@ export function Library({help,restore:restoreSamples,cloud,
             {sort.dir === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
           </button>
           <button className="btn btn-tool"
+            title="多选管理" aria-label={multi ? "完成多选" : "多选管理"}
             onClick={() => {
               setMulti(!multi)
               select([])
             }}
           >
             <CheckSquare size={15} />
-            {multi ? '退出多选' : '批量管理'}
+            {multi ? '完成' : '多选'}
           </button>
           <input
             hidden
@@ -641,7 +644,7 @@ export function Library({help,restore:restoreSamples,cloud,
               e.target.value = ''
             }}
           />
-          <button className="btn btn-tool" title="备份与导入" onClick={backup}><VaultIcon size={16}/>备份与导入</button>
+          <button className="btn btn-tool" title="备份与导入" aria-label="备份与导入" onClick={backup}><VaultIcon size={16}/>备份</button>
           <button className="btn btn-tool" title="导入 .md" onClick={() => file.current?.click()}>
             <Upload size={16} />
             导入
@@ -663,9 +666,10 @@ export function Library({help,restore:restoreSamples,cloud,
           <div className="lib-count">
             已选 {selected.length} 篇
             <button
+              title={selected.length === items.length ? "取消全选" : "全选当前"}
               onClick={() => select(selected.length === items.length ? [] : items.map((n) => n.id))}
             >
-              {selected.length === items.length ? '取消全选' : '全选当前'}
+              {selected.length === items.length ? '取消全选' : '全选'}
             </button>
           </div>
         )}
@@ -800,26 +804,26 @@ export function Library({help,restore:restoreSamples,cloud,
             <strong>已选 {selected.length}</strong>
             {trash ? (
               <>
-                <button className="btn btn-secondary" onClick={() => restore(selected)}>批量恢复</button>
-                <button className="btn btn-secondary" data-tone="danger" onClick={() => confirmDeletion({ targets: selected })}>
-                  <Trash2 size={15} />批量彻底删除
+                <button className="btn btn-secondary" title="恢复所选笔记" aria-label="恢复所选笔记" onClick={() => restore(selected)}>恢复</button>
+                <button className="btn btn-secondary" data-tone="danger" title="彻底删除" aria-label="彻底删除" onClick={() => confirmDeletion({ targets: selected })}>
+                  <Trash2 size={15} />删除
                 </button>
               </>
             ) : (
               <>
-                {dict && <button className="btn btn-secondary" onClick={() => ask('更改学科')}>更改学科</button>}
+                {dict && <button className="btn btn-secondary" title="更改学科" aria-label="更改学科" onClick={() => ask('更改学科')}>改学科</button>}
                 <button className="btn btn-secondary" onClick={() => ask('移动笔记')}>
                   <Folder size={16} />
                   移动
                 </button>
-                <button className="btn btn-secondary" onClick={() => ask('打标签')}>打标签</button>
-                <button className="btn btn-secondary" onClick={() => store(selected)}>
+                <button className="btn btn-secondary" title="打标签" aria-label="打标签" onClick={() => ask('打标签')}>标签</button>
+                <button className="btn btn-secondary" title={archive ? '恢复所选笔记' : '归档所选笔记'} onClick={() => store(selected)}>
                   <Archive size={16} />
-                  {archive ? '批量恢复' : '批量归档'}
+                  {archive ? '恢复' : '归档'}
                 </button>
-                <button className="btn btn-secondary" data-tone="danger" onClick={() => recycle(selected)}>
+                <button className="btn btn-secondary" data-tone="danger" title="移入回收站" aria-label="移入回收站" onClick={() => recycle(selected)}>
                   <Trash2 size={16} />
-                  移入回收站
+                  删除
                 </button>
               </>
             )}
@@ -828,13 +832,13 @@ export function Library({help,restore:restoreSamples,cloud,
       </main>
       {deletion && (
         <Modal close={dismissDeletion}>
-          <h3>{deletion.empty ? '清空回收站？' : '彻底删除笔记？'}</h3>
+          <h3>{deletion.empty ? '清空回收站？' : '彻底删除？'}</h3>
           <div className="lib-delete">
-            <p>将彻底删除 {deletion.targets.length} 篇笔记，包含已同步的云端副本。此操作不可撤销。</p>
+            <p>永久删除这 {deletion.targets.length} 篇笔记（含云端副本），无法恢复。</p>
             {failed && <p role="alert">删除失败，请刷新文库后重试。</p>}
             <button className="btn btn-secondary" disabled={deleting} onClick={dismissDeletion}>取消</button>
             <button className="btn btn-danger-solid" data-tone="danger" disabled={deleting} onClick={deleteConfirmed}>
-              彻底删除
+              永久删除
             </button>
           </div>
         </Modal>
