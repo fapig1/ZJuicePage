@@ -6,7 +6,6 @@ export const BUBBLE_GAP_TOUCH_BELOW = 28
 export const BUBBLE_GAP_TOUCH_ABOVE = 56
 export const BUBBLE_VIEWPORT_MARGIN = 8
 export const SUBMENU_GAP = 6
-export const SUBMENU_MIN_BELOW_HEIGHT = 120
 
 export interface ViewportBounds {
   left: number
@@ -148,18 +147,16 @@ export function calculateSubmenuPlacement(params: {
     (bubbleTop + BUBBLE_HEIGHT + SUBMENU_GAP + BUBBLE_VIEWPORT_MARGIN)
   const availableAbove =
     bubbleTop - viewport.top - SUBMENU_GAP - BUBBLE_VIEWPORT_MARGIN
-  const threshold = Math.min(menuHeight, SUBMENU_MIN_BELOW_HEIGHT)
-
-  // Match the bubble's side so opening a submenu below the word does not
-  // expand back upward over the selected text or native Copy/Paste menu.
+  // Prefer the bubble's side when the entire menu fits. If neither side
+  // fits, maximize the scrollable area.
   const openAbove =
     bubblePlacement === 'below'
-      ? availableBelow < threshold && availableAbove > availableBelow
-      : availableAbove >= threshold || availableAbove >= availableBelow
+      ? availableBelow < menuHeight && availableAbove > availableBelow
+      : availableAbove >= menuHeight || availableAbove >= availableBelow
 
   return {
     openAbove,
-    maxHeight: Math.max(48, openAbove ? availableAbove : availableBelow),
+    maxHeight: Math.max(0, openAbove ? availableAbove : availableBelow),
   }
 }
 

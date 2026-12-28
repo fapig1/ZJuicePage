@@ -685,6 +685,7 @@ export function TiptapTools({
             placement={bubble?.placement}
             left={(bubble?.left ?? BUBBLE_HALF_WIDTH) - BUBBLE_HALF_WIDTH}
             lastHighlightColor={last}
+            inlineActive={{ code: e.isActive('code'), math: e.isActive('inlineMath') }}
             activeHighlightColor={e.getAttributes('mildlinerHighlight').color ?? null}
             onFormat={readOnly ? () => annotate('bold') : format}
             onHighlight={readOnly ? annotate : highlight}

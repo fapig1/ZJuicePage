@@ -152,6 +152,23 @@ describe('overlayPosition helpers', () => {
     expect(moreWhenBubbleAbove.openAbove).toBe(true)
   })
 
+  it('flips More to fit the entire H3 row and scrolls on the larger side in short views', () => {
+    const params = {
+      bubbleTop: 485.5,
+      bubblePlacement: 'below' as const,
+      menuHeight: 325,
+      viewport: { left: 0, top: 0, right: 1280, bottom: 840, width: 1280, height: 840 },
+    }
+    const placement = calculateSubmenuPlacement(params)
+    expect(placement.openAbove).toBe(true)
+    expect(placement.maxHeight).toBeGreaterThanOrEqual(params.menuHeight)
+    expect(calculateSubmenuPlacement({
+      ...params,
+      bubbleTop: 170,
+      viewport: { ...params.viewport, bottom: 360, height: 360 },
+    })).toEqual({ openAbove: true, maxHeight: 156 })
+  })
+
   it('keeps gloss badge popovers below unless the viewport bottom forces a flip', () => {
     const below = calculateBadgePopoverPos({
       rect: { left: 100, right: 160, top: 400, bottom: 424 },
