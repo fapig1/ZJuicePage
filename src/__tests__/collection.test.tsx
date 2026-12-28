@@ -1,3 +1,4 @@
+import './shareWebApis.js'
 import 'fake-indexeddb/auto'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -107,6 +108,10 @@ it('deduplicates across chapters before uploading and encodes after replacement'
       collection: { ...media, progress: vi.fn() },
     })
     expect(upload).toHaveBeenCalledTimes(2)
+    expect(record.sharedImagePaths).toHaveLength(2)
+    for (const path of record.sharedImagePaths) {
+      expect(path).toMatch(/^u\/[A-Za-z0-9_-]{24}\/[a-f0-9]{24}\.png$/)
+    }
     const pages = parseCollection(record.content)!.chapters
     expect(pages[0].content).toContain(' "图"')
     expect(pages[1].content.match(/https:/g)).toHaveLength(2)

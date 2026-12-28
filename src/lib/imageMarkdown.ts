@@ -25,3 +25,57 @@ export function normalizeCaption(value: string) {
     .replace(/\n(?:[ \t]*\n)+/g, ' ')
     .replace(/\n(?=[ \t]*(?:[=#>*_~+-]|\d+[.)]|\x60|<|\|| {4}))/g, ' ')
 }
+
+interface FenceState {
+  char: '`' | '~'
+  length: number
+}
+
+function parseFenceOpen(line: string): FenceState | null {
+  const match = line.match(/^\s{0,3}(`{3,}|~{3,})/)
+  if (!match) return null
+  const seq = match[1]
+  const char = seq[0] as '`' | '~'
+  if (char === '`' && line.slice(match[0].length).includes('`')) {
+    return null
+  }
+  return { char, length: seq.length }
+}
+
+function isFenceClose(line: string, fence: FenceState): boolean {
+  const match = line.match(/^\s{0,3}(`{3,}|~{3,})\s*$/)
+  if (!match) return false
+  const seq = match[1]
+  return seq[0] === fence.char && seq.length >= fence.length
+}
+
+export function transformOutsideFences(
+  content: string,
+  transformLine: (line: string) => string,
+): string {
+  const lines = (content || '').split('\n')
+  let fence: FenceState | null = null
+
+  const out = lines.map((rawLine) => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const cr = rawLine.endsWith('\r') ? '\r' : ''
+    const strippedForFence = line.replace(/^(?:\s*>\s?)+/, '')
+
+    if (fence) {
+      if (isFenceClose(strippedForFence, fence)) {
+        fence = null
+      }
+      return rawLine
+    }
+
+    const openFence = parseFenceOpen(strippedForFence)
+    if (openFence) {
+      fence = openFence
+      return rawLine
+    }
+
+    return `${transformLine(line)}${cr}`
+  })
+
+  return out.join('\n')
+}
