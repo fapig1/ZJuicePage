@@ -449,26 +449,16 @@ export async function revokeCloudShare(
   userId: string,
   share: OwnedShareRecord,
 ): Promise<void> {
-  const { error } = await supabase
-    .from('shared_notes')
-    .update({
-      is_active: false,
-      shared_image_paths: [],
-    })
-    .eq('id', share.id)
-    .eq('owner_id', userId)
-
-  if (error) {
-    throw toShareError(error)
-  }
-
-  if (share.sharedImagePaths.length > 0) {
+  // DELETE RETURNING reads the actual snapshot atomically, even after a concurrent update.
+  const { data, error } = await supabase.from('shared_notes').delete()
+    .eq('id', share.id).eq('owner_id', userId).select('shared_image_paths').single()
+  if (error || !data) throw toShareError(error ?? Error('未能撤销分享'))
+  const paths: string[] = data.shared_image_paths ?? share.sharedImagePaths
+  for (let i = 0; i < paths.length; i += 50) {
     try {
-      await supabase.storage
-        .from(SHARED_IMAGES_BUCKET)
-        .remove(share.sharedImagePaths)
+      await supabase.storage.from(SHARED_IMAGES_BUCKET).remove(paths.slice(i, i + 50))
     } catch {
-      // Best-effort snapshot image cleanup
+      // Leftovers can be removed by the manual cloud scan.
     }
   }
 }

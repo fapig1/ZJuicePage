@@ -9,6 +9,7 @@ import type { Note } from '../types/note'
 import { VaultDialog } from './SnapshotModal'
 
 export function BackupModal({
+  online, sync,
   serialize,
   notes,
   owner,
@@ -17,6 +18,8 @@ export function BackupModal({
   close,
   changed,
 }: {
+  online?: boolean
+  sync?: () => Promise<boolean>
   serialize: <T>(task: () => Promise<T>) => Promise<T>
   notes: Note[]
   owner: string | null
@@ -198,7 +201,7 @@ export function BackupModal({
                 选择 .zip 文件
               </button>
               <hr />
-              <StoragePanel />
+              <StoragePanel client={client} owner={owner} online={online} sync={sync} />
             </>
           )}
         </div>

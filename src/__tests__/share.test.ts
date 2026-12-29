@@ -326,6 +326,10 @@ describe('cloud share CRUD and schema detection', () => {
         })),
       },
       from: vi.fn(() => ({
+        delete: () => {
+          const chain = { eq: () => chain, select: () => chain, single: () => ({ data: {} }) }
+          return chain
+        },
         insert: vi.fn((payload: Record<string, unknown>) => {
           lastInsertedPayload = payload
           return {
@@ -474,13 +478,10 @@ describe('cloud share CRUD and schema detection', () => {
       await fetchSharedNoteByToken(mockSupabase, 'tok_EXISTING_123456789012'),
     ).toBeNull()
 
-    // 4. revokeCloudShare marks inactive and deletes snapshot images
+    // 4. revokeCloudShare deletes the row and deletes snapshot images
     removedCalls.length = 0
     await revokeCloudShare(mockSupabase, 'owner-uid-1', updated.record)
-    expect(lastUpdatedPayload).toEqual({
-      is_active: false,
-      shared_image_paths: [],
-    })
+    expect(lastUpdatedPayload).not.toHaveProperty('is_active', false)
     expect(removedCalls).toEqual([
       {
         bucket: SHARED_IMAGES_BUCKET,
@@ -834,6 +835,10 @@ describe('SharedNoteView and ShareModal DOM behavior', () => {
 
     const mockSupabase = {
       from: vi.fn(() => ({
+        delete: () => {
+          const chain = { eq: () => chain, select: () => chain, single: () => ({ data: {} }) }
+          return chain
+        },
         select: () => {
           const chain = {
             eq: () => chain,
