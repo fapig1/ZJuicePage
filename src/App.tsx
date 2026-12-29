@@ -1,3 +1,5 @@
+import { collectRefs, protectEditedImages, scheduleStorageCleanup, trySilentPersistence } from './lib/storageHealth'
+
 import { SyncFault, SyncFlight, classify } from './lib/syncResilience'
 import { CloudSetupPage } from './components/CloudSetupPage'
 import {BackupModal} from './components/BackupModal'
@@ -548,7 +550,7 @@ export function App() {
   const perNoteWrites=useRef(new Map<string,Promise<void>>())
   const persistNoteToDb = useCallback((note: Note): Promise<void> => {
     const previous=perNoteWrites.current.get(note.id)
-    const writePromise = (previous?previous.catch(()=>{}).then(()=>putNote(note)):putNote(note)).finally(() => {
+    const writePromise = (previous?previous.catch(()=>{}).then(()=>putNote(note)):putNote(note)).then(trySilentPersistence).finally(() => {
       if(perNoteWrites.current.get(note.id)===writePromise)perNoteWrites.current.delete(note.id)
       pendingWritesRef.current.delete(writePromise)
     })
@@ -858,6 +860,7 @@ export function App() {
         if (!mounted) return
 
         setNotes(initial)
+        scheduleStorageCleanup()
         const restored = restoreTabs(initial, loadLibrary())
         setTabs(restored.ids)
         setActiveNoteId(restored.active)
@@ -1063,6 +1066,7 @@ export function App() {
       const snapshot = claimSeedOwnership(baseNote, updater(baseNote), userIdRef.current)
       if (snapshot === baseNote) return
 
+      if (baseNote.content !== snapshot.content) protectEditedImages(baseNote.content)
       dirtyNotesRef.current.set(noteId, snapshot)
       notesRef.current = sortNotes(
         notesRef.current.map((n) => (n.id === noteId ? snapshot : n)),
@@ -1857,8 +1861,9 @@ export function App() {
       notesRef.current = nextList
       setNotes(nextList)
       setTabs((prev) => prev.filter((id) => !ids.includes(id)))
+      for (const target of targets) collectRefs(target.content, localImages)
       for (const id of localImages) {
-        void cleanupUnusedLocalImage(id, nextList).catch(console.warn)
+        await cleanupUnusedLocalImage(id, nextList).catch(console.warn)
       }
       notifyOtherTabs()
 
@@ -1927,7 +1932,10 @@ export function App() {
               }
             })
 
-            await cleanupUnusedLocalImage(localSaved.id, notesRef.current)
+            if (notesRef.current.some(n => n.id === targetNoteId && n.content.includes(toUrl))) {
+              await flushDirtyNoteNow(targetNoteId)
+              await cleanupUnusedLocalImage(localSaved.id, notesRef.current).catch(console.warn)
+            }
           } catch {
             pushToast('图片已暂存本地，将在联网同步时自动上传至私有云端', 'warning')
           } finally {
@@ -1940,7 +1948,7 @@ export function App() {
         pushToast(err instanceof Error ? err.message : '插入图片失败', 'error')
       }
     },
-    [isOnline, pushToast, supabaseClient, updateNoteWithDebounce, userId],
+    [flushDirtyNoteNow, isOnline, pushToast, supabaseClient, updateNoteWithDebounce, userId],
   )
 
   const handleOpenShare = useCallback(() => {

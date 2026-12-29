@@ -1,3 +1,4 @@
+import { StoragePanel } from './StoragePanel'
 import { useRef, useState, useEffect } from 'react'
 import { Archive, Download, FolderOpen, FileUp, Undo2, CheckCircle2 } from 'lucide-react'
 import { commitPlan, folderPlan, undoPlan, type Plan, type Batch } from '../lib/folderImport'
@@ -196,6 +197,8 @@ export function BackupModal({
                 <FileUp size={16} />
                 选择 .zip 文件
               </button>
+              <hr />
+              <StoragePanel />
             </>
           )}
         </div>

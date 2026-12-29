@@ -30,6 +30,16 @@ function open() {
     },
   })
 }
+export async function snapshotBytes(): Promise<number> {
+  const db = await open()
+  try {
+    const totals = await db.getAll('totals')
+    return totals.reduce((sum, entry) => sum + entry.bytes, 0)
+  } finally {
+    db.close()
+  }
+}
+
 function noteRange(scope: string, id: string) {
   return IDBKeyRange.bound([scope, id, 0], [scope, id, Number.MAX_SAFE_INTEGER])
 }

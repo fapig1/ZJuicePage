@@ -217,3 +217,12 @@
     flex: 1;
   }
 }
+.storage-panel { display: grid; gap: 10px; font-size: 13px; }
+.storage-panel > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.storage-panel small { padding: 3px 8px; border-radius: 99px; font-size: 12px;
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), .09);
+  border: 1px solid rgba(var(--accent-rgb), .24); }
+.storage-panel strong { font-variant-numeric: tabular-nums; }
+.storage-summary, .storage-panel [role="status"] { color: var(--text-secondary); }
+.storage-panel > .storage-summary { column-gap: 16px; }

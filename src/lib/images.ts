@@ -1,3 +1,4 @@
+import { markSessionLocalImage, protectedIds } from './storageHealth'
 import { imageAtUrl } from './imageMarkdown'
 import { dimensionsOf, measureImage } from './imageDimensions'
 import type { ImageDimensions } from '../types/note'
@@ -5,8 +6,8 @@ import { ImageDownloadQueue, type ImagePriority } from './imageViewportManager'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Note } from '../types/note'
 import {
-  deleteLocalImage,
   getCachedImage,
+  getDb,
   getLocalImage,
   markLocalImageUploaded,
   putCachedImage,
@@ -164,6 +165,7 @@ export async function saveImageLocally(file: File): Promise<ImageDimensions & {
 }> {
   const { blob, mimeType, ext, ...dimensions } = await validateAndCompressImage(file)
   const id = generateId()
+  markSessionLocalImage(id)
   await saveLocalImage({
     ...dimensions,
     id,
@@ -188,6 +190,7 @@ export async function uploadLocalImageIdempotent(
   userId: string,
   supabase: SupabaseClient,
 ): Promise<string> {
+  markSessionLocalImage(localId)
   const dedupKey = `${userId}:${localId}`
   const existingPromise = inFlightImageUploads.get(dedupKey)
   if (existingPromise) {
@@ -257,17 +260,14 @@ export function replaceMarkdownImageRef(
   })
 }
 
-export async function cleanupUnusedLocalImage(
-  localId: string,
-  allNotes: Note[],
-): Promise<void> {
-  const stillReferenced = allNotes.some((note) => {
-    const refs = extractMarkdownImageRefs(note.content)
-    return refs.localIds.includes(localId)
-  })
-  if (!stillReferenced) {
-    await deleteLocalImage(localId)
-  }
+// Explicit deletion and completed uploads bypass the age and undo grace period.
+// Check both unsaved in-memory edits and committed changes from other tabs.
+export async function cleanupUnusedLocalImage(localId: string, allNotes: Note[]) {
+  const tx = (await getDb()).transaction(['notes', 'local_images'], 'readwrite')
+  const stored = await tx.objectStore('notes').getAll()
+  const stillReferenced = protectedIds([...allNotes, ...stored]).has(localId)
+  if (!stillReferenced) await tx.objectStore('local_images').delete(localId)
+  await tx.done
 }
 
 async function resolveStorageBlob(
@@ -334,6 +334,7 @@ export async function resolveNoteImageBlob(
 ): Promise<ImageDimensions & { blob: Blob; mimeType: string; ext: string } | null> {
   if (ref.kind === 'local') {
     try {
+      markSessionLocalImage(ref.value)
       const record = await getLocalImage(ref.value)
       if (!record) return null
       const mimeType = inferImageMime(
@@ -375,6 +376,7 @@ export async function resolveImageUrlMap(
     Promise.all(
       localIds.map(async (id) => {
         try {
+          markSessionLocalImage(id)
           const record = await getLocalImage(id)
           return record ? ([`local-img://${id}`, record.blob] as const) : null
         } catch {
@@ -453,6 +455,7 @@ export async function resolveExportImages(
 
   for (const id of localIds) {
     const ref = `local-img://${id}`
+    markSessionLocalImage(id)
     const record = await getLocalImage(id)
     if (record) {
       const dataUri = await blobToDataUri(record.blob)
