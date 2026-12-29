@@ -12,8 +12,9 @@ export async function migrateCollectionShareSources(
 ) {
   async function active(source: string) {
     const { data, error } = await client.from('shared_notes').select('id')
-      .eq('owner_id', owner).eq('source_note_id', source).eq('is_active', true).maybeSingle()
-    if (error) throw error
+      .eq('owner_id', owner).eq('source_note_id', source).eq('is_active', true)
+      .order('updated_at', { ascending: false })
+    if (error || !data) throw error ?? Error('无法读取分享')
     return data
   }
   for (const { from, to } of pairs) {
@@ -21,14 +22,14 @@ export async function migrateCollectionShareSources(
       const previous = await collectionId(from)
       const next = await collectionId(to)
       if (previous === next) continue
-      const row = await active(previous)
-      if (!row) continue
-      if (await active(next)) {
+      const rows = await active(previous)
+      if (!rows.length) continue
+      if ((await active(next)).length) {
         console.warn('目标目录已有分享，跳过迁移', from, to)
         continue
       }
       const { error } = await client.from('shared_notes').update({ source_note_id: next })
-        .eq('id', row.id).eq('owner_id', owner).eq('source_note_id', previous).eq('is_active', true)
+        .eq('owner_id', owner).eq('source_note_id', previous).eq('is_active', true)
       if (error) throw error
     } catch (error) {
       console.warn('合卷分享迁移失败', from, error)
@@ -85,7 +86,7 @@ export async function scanCloudRedundancy(client: Client, owner: string) {
     for (const match of text.matchAll(/sb-img:\/\/([^\s"'<>\\)\]}#,?]+)/g)) notes.add(match[1])
     for (const match of text.matchAll(/shared-images\/([^\s"'<>\\)\]}#,?]+)/g)) {
       shared.add(match[1])
-      shared.add(decodeURIComponent(match[1]))
+      try { shared.add(decodeURIComponent(match[1])) } catch { /* Keep the raw path. */ }
     }
   }
   for await (const row of pages(client, owner, 'notes')) protect(row.content)

@@ -10,6 +10,15 @@ function size(bytes: number) {
   return bytes < 1024 ** 2 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1024 ** 2).toFixed(1) + ' MB'
 }
 
+function summary(images: number, bytes: number, shares: number, cleaned = false) {
+  const parts = []
+  if (images) parts.push(cleaned
+    ? `${images} 张云端冗余图（释放 ${size(bytes)}）`
+    : `${images} 张超 24 小时冗余云图（${size(bytes)}）`)
+  if (shares) parts.push(`${shares} 条失效分享`)
+  return parts.length ? (cleaned ? '已清理 ' : '发现 ') + parts.join('、') : '未清理任何项目'
+}
+
 type CloudProps = {
   client?: SupabaseClient | null
   owner?: string | null
@@ -34,7 +43,7 @@ function CloudCleanup({ client, owner, online, sync }: CloudProps) {
       if (!synced) throw Error()
       if (scan) {
         const r = await cleanupCloudRedundancy(client, owner, scan)
-        setStatus(`已清理 ${r.removedNoteImages + r.removedSharedImages} 张云端冗余图（释放 ${size(r.removedBytes)}）、${r.removedInactiveShares} 条失效分享` +
+        setStatus(summary(r.removedNoteImages + r.removedSharedImages, r.removedBytes, r.removedInactiveShares, true) +
           (r.failedCount ? `，${r.failedCount} 项失败` : ''))
       } else {
         setStatus('正在扫描…')
@@ -42,7 +51,7 @@ function CloudCleanup({ client, owner, online, sync }: CloudProps) {
         const count = result.noteImages.length + result.sharedImages.length
         if (count || result.inactive.length) {
           setScan(result)
-          setStatus(`发现 ${count} 张超 24 小时冗余云图（${size(result.bytes)}）、${result.inactive.length} 条失效分享`)
+          setStatus(summary(count, result.bytes, result.inactive.length))
         } else setStatus('云端很干净，无超 24 小时冗余图或失效分享')
       }
     } catch {
@@ -53,7 +62,7 @@ function CloudCleanup({ client, owner, online, sync }: CloudProps) {
     <h3>云端清理</h3>
     {!online && <span>需联网</span>}
     {status && <span role="status">{status}</span>}
-    <button className={scan ? 'btn btn-primary btn-compact' : 'btn btn-secondary btn-compact'}
+    <button key={scan ? 'confirm' : 'scan'} className={scan ? 'btn btn-primary' : 'btn btn-secondary btn-compact'}
       disabled={busy || !online} onClick={run}>{scan ? '确认清理' : '扫描云端冗余'}</button>
     {scan && <button className="btn btn-secondary btn-compact" onClick={() => {
       setScan(undefined)

@@ -42,14 +42,15 @@ function fixture(fail = '') {
           const data = (table === 'notes' ? notes : shares).slice(start, end + 1)
           return { returns: () => start && fail === table ? { error: Error(table) } : { data } }
         },
-        maybeSingle: () => ({ data: rows.get(filters.get('source_note_id')!) }),
         single() {
           expect(deleting).toBe(true)
           events.push('delete')
           return fail ? { error: Error('failed') } : { data: { shared_image_paths: ['u/latest'] } }
         },
         then(resolve: (value: unknown) => void) {
-          if (update) Object.assign(rows.get(filters.get('source_note_id')!)!, update)
+          const matches = [...rows.values()].filter(row => row.source_note_id === filters.get('source_note_id'))
+          if (!deleting && !update) return resolve({ data: matches })
+          if (update) for (const row of matches) Object.assign(row, update)
           if (deleting) expect(filters.get('is_active')).toBe(false)
           resolve({ data: [{ id: 'old' }] })
         },
@@ -120,4 +121,22 @@ it('rechecks new references before deleting', async () => {
   const scan = await scanCloudRedundancy(client, 'u')
   notes.push({ content: 'sb-img://u/orphan sb-img://u/draft' })
   expect((await cleanupCloudRedundancy(client, 'u', scan)).removedNoteImages).toBe(0)
+})
+
+it('migrates all active rows sharing the same old source', async () => {
+  const { client, rows } = fixture()
+  const source = await collectionId('旧')
+  for (const id of ['a', 'b']) rows.set(id, { id, share_token: id, source_note_id: source })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await migrateCollectionShareSources(client, 'u', [{ from: '旧', to: '新' }])
+  expect(warn).not.toHaveBeenCalled()
+  const target = await collectionId('新')
+  expect([...rows.values()].map(row => row.source_note_id)).toEqual([target, target])
+})
+
+it('keeps scanning after malformed percent escapes', async () => {
+  const { client, notes } = fixture()
+  notes.push({ content: 'shared-images/100% shared-images/%ZZ shared-images/u/t/%62ody sb-img://u/orphan' })
+  const scan = await scanCloudRedundancy(client, 'u')
+  expect(scan.noteImages.map(item => item.path)).not.toContain('u/orphan')
 })
