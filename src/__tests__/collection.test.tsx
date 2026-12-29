@@ -162,13 +162,13 @@ it('shows a read-only volume with cross chapter navigation', async () => {
     vi.unstubAllGlobals()
   }
 })
-it('revocation deactivates the snapshot and anonymous lookup returns no result', async () => {
+it('revocation removes the snapshot and anonymous lookup returns no result', async () => {
   let active = true
-  const query = { eq: () => query }
+  const query = { eq: () => query, select: () => query, single: () => ({ data: {} }) }
   const db = {
     from: () => ({
-      update: (row: { is_active: boolean }) => {
-        active = row.is_active
+      delete: () => {
+        active = false
         return query
       },
     }),

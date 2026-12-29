@@ -2,6 +2,7 @@ import { collectRefs, protectEditedImages, scheduleStorageCleanup, trySilentPers
 
 import { SyncFault, SyncFlight, classify } from './lib/syncResilience'
 import { CloudSetupPage } from './components/CloudSetupPage'
+import { migrateCollectionShareSources } from './lib/cloudCleanup'
 import {BackupModal} from './components/BackupModal'
 import {SnapshotModal} from './components/SnapshotModal'
 import {snapshot as takeSnapshot,restoredNote} from './lib/snapshots'
@@ -651,6 +652,7 @@ export function App() {
     }
   }, [supabaseClient, userId, accountConflict, isOnline])
 
+  const lastSyncSuccess = useRef<symbol | null>(null)
   const triggerFullSync = useCallback(
     async (opts?: { silent?: boolean }) => {
       const client = supabaseClient
@@ -664,6 +666,7 @@ export function App() {
         retrying: () => setSyncState('retrying'),
         run: async (signal, silent) => {
           setSyncError(null)
+          lastSyncSuccess.current = null
           setSyncState('syncing')
           await flushAllDirtyNotes()
           if (!valid()) return
@@ -726,6 +729,7 @@ export function App() {
           notifyOtherTabs()
           const syncedTime = await getMeta('lastSyncedAt')
           if (!valid()) return
+          if (!outcome.blockedImageNoteIds.length) lastSyncSuccess.current = Symbol()
           setLastSyncedAt(syncedTime)
           setSyncState(outcome.blockedImageNoteIds.length?'error':'synced')
 
@@ -1346,6 +1350,11 @@ export function App() {
       )
       setNotes((prev) => sortNotes(prev.map((n) => byId.get(n.id) ?? n)))
       setLibraryMeta(prev => moveFolderPath(prev, from, dest || null))
+      if (dest && supabaseClient && userId && isOnline) {
+        const pairs = allFolders.filter(path => rewrite(path) !== path)
+          .map(path => ({ from: path, to: rewrite(path) }))
+        void migrateCollectionShareSources(supabaseClient, userId, pairs)
+      }
       setCustomFolders((prev) => Array.from(new Set(prev.map(rewrite).filter(Boolean))))
       setSelectedFolder((prev) => (prev && containsPath(from, prev) ? rewrite(prev) || null : prev))
       notifyOtherTabs()
@@ -2615,7 +2624,11 @@ export function App() {
     }}>
     <div className="app-height w-full flex overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       <DropEdge/>
-      {vault==='backup'&&<BackupModal key={userId??'local'} serialize={task=>coordinatorRef.current.runSerialized(task)} notes={notes} meta={meta} owner={userId} client={supabaseClient}
+      {vault==='backup'&&<BackupModal online={isOnline} sync={async () => {
+        const previous = lastSyncSuccess.current
+        await triggerFullSync({ silent: true })
+        return !!lastSyncSuccess.current && lastSyncSuccess.current !== previous && userId === userIdRef.current
+      }} key={userId??'local'} serialize={task=>coordinatorRef.current.runSerialized(task)} notes={notes} meta={meta} owner={userId} client={supabaseClient}
         close={()=>setVault(undefined)} changed={(add,remove,settings)=>{
           if(userId!==userIdRef.current)return
           if(settings)setLibraryMeta(settings)

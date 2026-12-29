@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { scanCloudRedundancy, cleanupCloudRedundancy, type CloudScan } from '../lib/cloudCleanup'
 import { useEffect, useState } from 'react'
 import {
   cleanupLocalOrphanImages, clearCloudImageCache, inspectLocalStorageHealth, requestStoragePersistence,
@@ -8,7 +10,59 @@ function size(bytes: number) {
   return bytes < 1024 ** 2 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1024 ** 2).toFixed(1) + ' MB'
 }
 
-export function StoragePanel() {
+type CloudProps = {
+  client?: SupabaseClient | null
+  owner?: string | null
+  online?: boolean
+  sync?: () => Promise<boolean>
+}
+
+function CloudCleanup({ client, owner, online, sync }: CloudProps) {
+  const [scan, setScan] = useState<CloudScan>()
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (!client || !owner || !sync) return null
+
+  async function run() {
+    if (!client || !owner || !sync || !online || busy) return
+    setBusy(true)
+    setScan(undefined)
+    setStatus(scan ? '正在清理…' : '正在同步…')
+    let synced = false
+    try {
+      synced = await sync()
+      if (!synced) throw Error()
+      if (scan) {
+        const r = await cleanupCloudRedundancy(client, owner, scan)
+        setStatus(`已清理 ${r.removedNoteImages + r.removedSharedImages} 张云端冗余图（释放 ${size(r.removedBytes)}）、${r.removedInactiveShares} 条失效分享` +
+          (r.failedCount ? `，${r.failedCount} 项失败` : ''))
+      } else {
+        setStatus('正在扫描…')
+        const result = await scanCloudRedundancy(client, owner)
+        const count = result.noteImages.length + result.sharedImages.length
+        if (count || result.inactive.length) {
+          setScan(result)
+          setStatus(`发现 ${count} 张超 24 小时冗余云图（${size(result.bytes)}）、${result.inactive.length} 条失效分享`)
+        } else setStatus('云端很干净，无超 24 小时冗余图或失效分享')
+      }
+    } catch {
+      setStatus(synced ? '云端操作未完成，请重新扫描' : '请先完成云同步后再扫描')
+    } finally { setBusy(false) }
+  }
+  return <div>
+    <h3>云端清理</h3>
+    {!online && <span>需联网</span>}
+    {status && <span role="status">{status}</span>}
+    <button className={scan ? 'btn btn-primary btn-compact' : 'btn btn-secondary btn-compact'}
+      disabled={busy || !online} onClick={run}>{scan ? '确认清理' : '扫描云端冗余'}</button>
+    {scan && <button className="btn btn-secondary btn-compact" onClick={() => {
+      setScan(undefined)
+      setStatus('')
+    }}>取消</button>}
+  </div>
+}
+
+export function StoragePanel(props: CloudProps) {
   const [health, setHealth] = useState<Awaited<ReturnType<typeof inspectLocalStorageHealth>>>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -68,6 +122,7 @@ export function StoragePanel() {
         </button>
       </div>
       {message && <div role="status">{message}</div>}
+      <CloudCleanup {...props} />
     </section>
   )
 }
