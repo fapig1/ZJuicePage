@@ -29,6 +29,75 @@ function type(input: string, md = ''): JSONContent {
   }
   return editor.getJSON().content![0]
 }
+it.each(['bold', 'italic', 'strike', 'code', 'mildlinerHighlight'])(
+  'leaves %s at a selected or reopened paragraph end but keeps it inside',
+  (name) => {
+    type('今天复习了操作系统')
+    editor.commands.setTextSelection({ from: 6, to: 10 })
+    editor.commands.setMark(name)
+    const saved = editor.getJSON()
+    for (const reopen of [false, true]) {
+      if (reopen) editor.commands.setContent(saved)
+      editor.commands.setTextSelection(10)
+      editor.view.dispatch(editor.state.tr.insertText('，重点记牢'))
+      expect(editor.state.doc.nodeAt(10)?.marks).toEqual([])
+      editor.commands.setTextSelection(8)
+      editor.view.dispatch(editor.state.tr.insertText('新'))
+      expect(editor.state.doc.nodeAt(8)?.marks[0]?.type.name).toBe(name)
+    }
+  },
+)
+
+it.each(['toggleBold', 'toggleItalic'] as const)('keeps %s through typing and composition', toggle => {
+  type('')
+  editor.commands[toggle]()
+  for (const ch of 'CPU') editor.view.dispatch(editor.state.tr.insertText(ch))
+  editor.view.dispatch(editor.state.tr.insertText('zh').setMeta('composition', 1))
+  editor.view.dispatch(editor.state.tr.insertText('中文', 4, 6).setMeta('composition', 1))
+  editor.view.dispatch(editor.state.tr.insertText('字'))
+  expect(editor.getJSON().content![0].content).toEqual([
+    { type: 'text', text: 'CPU中文字', marks: [{ type: toggle === 'toggleBold' ? 'bold' : 'italic' }] },
+  ])
+  editor.commands[toggle]()
+  editor.view.dispatch(editor.state.tr.insertText('调度'))
+  expect(editor.state.doc.nodeAt(7)?.marks).toEqual([])
+})
+
+it('waits for compositionend before restoring explicit marks', async () => {
+  type('')
+  editor.commands.toggleBold()
+  const { view } = editor
+  for (const text of ['中文', '输入']) {
+    view.dom.dispatchEvent(new CompositionEvent('compositionstart'))
+    const start = view.state.selection.from
+    view.dispatch(view.state.tr.insertText('zh').setMeta('composition', 1))
+    view.dispatch(view.state.tr.insertText(text, start, start + 2).setMeta('composition', 1))
+    expect(view.state.storedMarks).toBeNull()
+    view.dom.dispatchEvent(new CompositionEvent('compositionend'))
+    await Promise.resolve()
+    expect(view.state.storedMarks?.[0].type.name).toBe('bold')
+  }
+  expect(editor.getHTML()).toBe('<p><strong>中文输入</strong></p>')
+})
+
+it.each(['move', 'split'])('ends explicit formatting on %s', action => {
+  type('a')
+  editor.commands.toggleBold()
+  editor.view.dispatch(editor.state.tr.insertText('b'))
+  if (action === 'move') editor.commands.setTextSelection(1)
+  else editor.commands.splitBlock()
+  const pos = editor.state.selection.from
+  editor.view.dispatch(editor.state.tr.insertText('c'))
+  expect(editor.state.doc.nodeAt(pos)?.marks).toEqual([])
+})
+
+it('exits bold after the Markdown input rule', () => {
+  expect(type('**CPU**调度').content).toEqual([
+    { type: 'text', text: 'CPU', marks: [{ type: 'bold' }] },
+    { type: 'text', text: '调度' },
+  ])
+})
+
 it.each([
   ['# ', 'heading'],
   ['###### ', 'heading'],

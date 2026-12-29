@@ -2,10 +2,13 @@ import { BlockKeys } from './blockKeys'
 import { wikiAt, wikiSyntax, insideLiteral } from '../wikilinks'
 import { changeIndent } from './changeIndent'
 import { Code } from '@tiptap/extension-code'
+import Bold from '@tiptap/extension-bold'
+import Italic from '@tiptap/extension-italic'
+import Strike from '@tiptap/extension-strike'
 import { callouts, type Callout } from '../callouts'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { TextSelection } from '@tiptap/pm/state'
-import { canJoin } from '@tiptap/pm/transform'
+import { canJoin, ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { DOMSerializer } from '@tiptap/pm/model'
@@ -48,6 +51,7 @@ function attributes(defaults: Record<string, unknown>) {
 export const MildlinerHighlight = Mark.create({
   name: 'mildlinerHighlight',
   inclusive: false,
+  keepOnSplit: false,
   addAttributes: () => attributes({ color: 'yellow', explicitColor: false }),
   renderHTML({ mark }) {
     const color = HIGHLIGHT_PALETTE.find((c) => c.id === mark.attrs.color) ?? HIGHLIGHT_PALETTE[0]
@@ -494,7 +498,52 @@ const Protocol = Extension.create({
     ]
   },
   addProseMirrorPlugins() {
+    const typingMarks = (marks: Editor['state']['storedMarks']) =>
+      marks?.filter(m => ['bold', 'italic', 'strike', 'code', 'mildlinerHighlight'].includes(m.type.name))
+    let composition: { from: number; marks: NonNullable<ReturnType<typeof typingMarks>> } | undefined
     return [
+      new Plugin({
+        props: {
+          handleDOMEvents: {
+            compositionstart(view) {
+              const marks = typingMarks(view.state.storedMarks)
+              composition = marks?.length ? { from: view.state.selection.from, marks } : undefined
+            },
+            compositionend(view) {
+              // Setting storedMarks while composing makes PM terminate the IME.
+              // Let its compositionend handler finish before resuming typing.
+              queueMicrotask(() => {
+                if (!composition || view.isDestroyed || view.composing) return
+                const { from, marks } = composition
+                composition = undefined
+                const { selection, tr, storedMarks } = view.state
+                if (storedMarks || !selection.empty || from < selection.$from.start() || from > selection.from) return
+                // IME replacements can lose non-inclusive marks in the document
+                // even while the browser still displays them on the candidate.
+                for (const mark of marks) tr.addMark(from, selection.from, mark)
+                view.dispatch(tr.setStoredMarks(marks))
+              })
+            },
+          },
+        },
+        // A cursor toggle sets storedMarks. Each text insertion consumes them,
+        // so carry only explicit formatting through typing and IME replacements.
+        appendTransaction(transactions, old, state) {
+          if (!old.storedMarks?.length || !old.selection.empty || !state.selection.empty ||
+              state.storedMarks || old.selection.$from.start() !== state.selection.$from.start())
+            return null
+          const marks = typingMarks(old.storedMarks)
+          if (composition || !marks?.length || transactions.some(tr =>
+            tr.storedMarksSet || tr.getMeta('paste') || (!tr.docChanged && tr.selectionSet),
+          )) return null
+          const steps = transactions.flatMap(tr => tr.steps)
+          if (!steps.length || !steps.every(step =>
+            step instanceof ReplaceStep && step.slice.content.childCount === 1 &&
+            step.slice.content.firstChild?.isText,
+          )) return null
+          return state.tr.setStoredMarks(marks)
+        },
+      }),
       new Plugin({
         props: {
           handleKeyDown(view, event) {
@@ -698,10 +747,16 @@ export function badgeExtensions() {
 
 export function folioExtensions(views?: Record<string, NodeViewRenderer>) {
   return [
-    Code.extend({ excludes: '' }),
+    Bold.extend({ inclusive: false, keepOnSplit: false }),
+    Italic.extend({ inclusive: false, keepOnSplit: false }),
+    Strike.extend({ inclusive: false, keepOnSplit: false }),
+    Code.extend({ excludes: '', inclusive: false, keepOnSplit: false }),
     BulletList.extend({ content: '(listItem | taskItem)+' }),
     StarterKit.configure({
       code: false,
+      bold: false,
+      italic: false,
+      strike: false,
       bulletList: false,
       link: false,
       underline: false,
