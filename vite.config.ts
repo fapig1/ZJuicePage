@@ -22,13 +22,8 @@ export default defineConfig(({ mode }) => {
       postcss: {
         plugins: [
           {
-            postcssPlugin: 'legacy-mobile-css',
+            postcssPlugin: 'legacy-colors',
             AtRule: {
-              // Tailwind emits its layers in cascade order before our application styles.
-              layer(rule) {
-                if (rule.nodes) rule.replaceWith(...rule.nodes)
-                else rule.remove()
-              },
               supports(rule) {
                 if (/color-mix\(/.test(rule.params)) rule.remove()
               },
@@ -66,7 +61,7 @@ export default defineConfig(({ mode }) => {
             const css = String(file.source)
             for (const rule of css.split('}')) {
               if (
-                /color-mix\(|@layer\b/i.test(rule) ||
+                /color-mix\(/i.test(rule) ||
                 (/\d+dvh/.test(rule) && !/100vh.*100dvh/s.test(rule))
               ) {
                 this.error('Unsupported mobile CSS in ' + file.fileName + ': ' + rule.slice(-160))
