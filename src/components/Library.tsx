@@ -1,3 +1,4 @@
+import { useVirtualList } from '../lib/useVirtualList'
 import {snapshot} from '../lib/snapshots'
 import {Archive as VaultIcon} from 'lucide-react'
 import { Fragment, useMemo } from 'react'
@@ -239,6 +240,14 @@ export function Library({help,restore:restoreSamples,cloud,
           .includes(query.trim().toLowerCase())),
   )
   const items = dict ? filtered : sorted(filtered, m.librarySort)
+  const sort = dict ? (m.dictionarySort ?? { field: 'name', dir: 'asc' }) : m.librarySort
+  const grid = m.libraryView === 'grid'
+  const windowed = useVirtualList({
+    resetKey: JSON.stringify([section, path, selectedSubject, query, sort.field, sort.dir, m.libraryView]),
+    count: dict ? 0 : items.length, grid, estimateSize: grid ? 204 : 56, overscan: grid ? 3 : 6,
+  })
+  const first = windowed.start * windowed.cols
+  const visible = windowed.virtualized ? items.slice(first, windowed.end * windowed.cols) : items
   const checkedIds = new Set(ids)
   const selected = items.filter((n) => checkedIds.has(n.id))
   useEffect(() => {
@@ -424,7 +433,6 @@ export function Library({help,restore:restoreSamples,cloud,
         </button>
       )
     })
-  const sort = dict ? (m.dictionarySort ?? { field: 'name', dir: 'asc' }) : m.librarySort
   function changeSort(field: string, dir: 'asc' | 'desc') {
     if (dict)
       patch({
@@ -510,7 +518,7 @@ export function Library({help,restore:restoreSamples,cloud,
         )}
         <footer className="guide-actions p-3"><button className="btn btn-pill" onClick={help} aria-label="快捷键与上手指南">?</button><button className="btn btn-pill" onClick={cloud}>云同步</button></footer>
       </aside>
-      <main className={multi && selected.length ? 'lib-batching' : ''}>
+      <main ref={windowed.scrollRef} className={multi && selected.length ? 'lib-batching' : ''}>
         <header className={trash ? "lib-trash-header" : undefined}>
           <button className="lib-mobile" onClick={() => setDrawer(true)}>
             <PanelLeft size={16} />
@@ -673,8 +681,10 @@ export function Library({help,restore:restoreSamples,cloud,
             </button>
           </div>
         )}
-        <div className={'lib-files ' + m.libraryView + (dict ? ' dict-files' : '')}>
-          {items.map((n, index) => {
+        <div ref={windowed.listRef}
+          style={windowed.virtualized ? { paddingTop: windowed.paddingTop, paddingBottom: windowed.paddingBottom } : undefined}
+          className={'lib-files ' + m.libraryView + (dict ? ' dict-files' : '')}>
+          {visible.map((n, index) => {
             const s = subjectOf(n)
             const { excerpt, images, gloss } = preview(n)
             const checked = checkedIds.has(n.id)
@@ -689,6 +699,8 @@ export function Library({help,restore:restoreSamples,cloud,
                   </div>
                 )}
                 <article
+                  ref={windowed.measure}
+                  data-virtual-index={windowed.virtualized ? first + index : undefined}
                   key={n.id}
                   aria-current={checked}
                   draggable={!multi && !trash}

@@ -24,7 +24,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useVirtualList } from '../lib/useVirtualList'
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { defaultSort, readListSort, saveListSort, sortList, type ListSort } from '../lib/sidebarSort'
 import { extractExcerpt } from '../lib/markdown'
 import { formatRelativeTime } from '../lib/utils'
@@ -93,6 +94,13 @@ export const THEME_SWATCHES: Array<{
   { id: 'dark', label: '墨炭', bg: '#181715', accent: '#da702c' },
 ]
 
+const desktopQuery = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)')
+function observeDesktop(change: () => void) {
+  if (!desktopQuery) return () => {}
+  desktopQuery.addEventListener?.('change', change)
+  return () => desktopQuery.removeEventListener?.('change', change)
+}
+
 export function Sidebar(props: SidebarProps) {
   const {
     isOpen,
@@ -131,6 +139,24 @@ export function Sidebar(props: SidebarProps) {
   const [sort, setSort] = useState(readListSort)
   const ordered = useMemo(() => tree ? notes : sortList(notes, sort, filter === 'trash'),
     [tree, notes, sort, filter])
+  const desktop = useSyncExternalStore(observeDesktop, () => !desktopQuery || desktopQuery.matches, () => true)
+  const mobile = !desktop
+  const windowed = useVirtualList({
+    count: tree || !isOpen ? 0 : ordered.length,
+    resetKey: JSON.stringify([tree, filter, selectedFolder, selectedTag, searchQuery, sort.by, sort.dir]),
+    estimateSize: 94, gap: 6, inset: 8, layoutKey: mobile,
+  })
+  const { scrollToIndex, virtualized } = windowed
+  useLayoutEffect(() => {
+    if (!isOpen || tree || !activeNoteId) return
+    const index = ordered.findIndex(n => n.id === activeNoteId)
+    if (virtualized) {
+      const frame = requestAnimationFrame(() => scrollToIndex(index))
+      return () => cancelAnimationFrame(frame)
+    }
+    if (index >= 0) windowed.scrollRef.current?.children[index]?.scrollIntoView?.({ block: 'nearest' })
+    // Only navigation should move the viewport, never an edit or a manual sort.
+  }, [activeNoteId, isOpen, mobile, tree, scrollToIndex])
   function changeSort(next: ListSort) {
     setSort(next)
     saveListSort(next)
@@ -218,6 +244,12 @@ export function Sidebar(props: SidebarProps) {
       </>
     )
   }
+
+  const wrapNotes = (rows: React.ReactNode) => virtualized ? (
+    <div className="space-y-1.5" style={{ paddingTop: windowed.paddingTop, paddingBottom: windowed.paddingBottom }}>
+      {rows}
+    </div>
+  ) : rows
 
   const renderSidebarBody = (customWidth?: number) => (
     <aside
@@ -571,7 +603,8 @@ export function Sidebar(props: SidebarProps) {
       )}
 
       {/* Note List */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+      <div ref={windowed.scrollRef} className="flex-1 overflow-y-auto p-2 space-y-1.5"
+        style={virtualized ? { overflowAnchor: 'none' } : undefined}>
         {tree ? (
           <Worktree key={props.owner || 'local'} notes={notes} active={activeNoteId}
             actions={props} open={(id) => { onSelectNote(id); onCloseMobile() }} />
@@ -581,10 +614,11 @@ export function Sidebar(props: SidebarProps) {
             <p>{filter === 'trash' ? '回收站空空如也' : '没有匹配的笔记'}</p>
           </div>
         ) : (
-          ordered.map((n) => {
+          wrapNotes((virtualized ? ordered.slice(windowed.start, windowed.end) : ordered).map((n, index) => {
             const isActive = n.id === activeNoteId
             return (
-              <div className="relative group sidebar-note" key={n.id} draggable={!n.isDeleted} onDragStart={e=>e.dataTransfer.setData(noteDrag,n.id)}>
+              <div ref={windowed.measure} data-virtual-index={virtualized ? windowed.start + index : undefined}
+                className="relative group sidebar-note" key={n.id} draggable={!n.isDeleted} onDragStart={e=>e.dataTransfer.setData(noteDrag,n.id)}>
               <button
                 type="button"
                 onClick={() => {
@@ -643,7 +677,7 @@ export function Sidebar(props: SidebarProps) {
                 )}
               </div>
             )
-          })
+          }))
         )}
       </div>
 
@@ -685,13 +719,13 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <>
-      {isOpen && (
+      {isOpen && desktop && (
         <div className="hidden md:block h-full shrink-0" style={{ width: `${width}px` }}>
           {renderSidebarBody(width)}
         </div>
       )}
 
-      {isOpen && (
+      {isOpen && mobile && (
         <div className="md:hidden fixed inset-0 z-40 flex">
           <div
             className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
