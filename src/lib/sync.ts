@@ -1,3 +1,4 @@
+import { markSessionLocalImage } from './storageHealth'
 import { SyncFault, classify } from './syncResilience'
 import {snapshot} from './snapshots'
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js'
@@ -23,7 +24,6 @@ import {
   setMeta,
 } from './db'
 import {
-  cleanupUnusedLocalImage,
   deleteCloudImagesBestEffort,
   findOrphanImagePaths,
   replaceMarkdownImageRef,
@@ -459,6 +459,7 @@ export class SyncCoordinator {
 
     for (const localId of localIds) {
       signal?.throwIfAborted()
+      markSessionLocalImage(localId)
       const record = await getLocalImage(localId)
       if (!record) {
         // User typed literal `local-img://` or file doesn't exist locally: don't deadlock sync
@@ -498,12 +499,7 @@ export class SyncCoordinator {
     }, 'skip')
     if (!nextNote) return null
 
-    const allNotes = await getAllNotes()
-    for (const localId of localIds) {
-      signal?.throwIfAborted()
-      await cleanupUnusedLocalImage(localId, allNotes)
-    }
-
+    // Undo may still refer to pre-upload URLs. Leave reclamation to storageHealth.
     return { note: nextNote, blocked }
   }
 

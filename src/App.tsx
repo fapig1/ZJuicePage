@@ -1,3 +1,5 @@
+import { markSessionLocalImage, protectEditedImages, scheduleStorageCleanup, trySilentPersistence } from './lib/storageHealth'
+
 import { SyncFault, SyncFlight, classify } from './lib/syncResilience'
 import { CloudSetupPage } from './components/CloudSetupPage'
 import {BackupModal} from './components/BackupModal'
@@ -80,7 +82,6 @@ import {
 } from './lib/db'
 import { hydrateDictionaryGlosses, directoryBook, exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
 import {
-  cleanupUnusedLocalImage,
   replaceMarkdownImageRef,
   saveImageLocally,
   uploadLocalImageIdempotent,
@@ -548,7 +549,7 @@ export function App() {
   const perNoteWrites=useRef(new Map<string,Promise<void>>())
   const persistNoteToDb = useCallback((note: Note): Promise<void> => {
     const previous=perNoteWrites.current.get(note.id)
-    const writePromise = (previous?previous.catch(()=>{}).then(()=>putNote(note)):putNote(note)).finally(() => {
+    const writePromise = (previous?previous.catch(()=>{}).then(()=>putNote(note)):putNote(note)).then(trySilentPersistence).finally(() => {
       if(perNoteWrites.current.get(note.id)===writePromise)perNoteWrites.current.delete(note.id)
       pendingWritesRef.current.delete(writePromise)
     })
@@ -858,6 +859,7 @@ export function App() {
         if (!mounted) return
 
         setNotes(initial)
+        scheduleStorageCleanup()
         const restored = restoreTabs(initial, loadLibrary())
         setTabs(restored.ids)
         setActiveNoteId(restored.active)
@@ -1063,6 +1065,7 @@ export function App() {
       const snapshot = claimSeedOwnership(baseNote, updater(baseNote), userIdRef.current)
       if (snapshot === baseNote) return
 
+      if (baseNote.content !== snapshot.content) protectEditedImages(baseNote.content)
       dirtyNotesRef.current.set(noteId, snapshot)
       notesRef.current = sortNotes(
         notesRef.current.map((n) => (n.id === noteId ? snapshot : n)),
@@ -1857,9 +1860,7 @@ export function App() {
       notesRef.current = nextList
       setNotes(nextList)
       setTabs((prev) => prev.filter((id) => !ids.includes(id)))
-      for (const id of localImages) {
-        void cleanupUnusedLocalImage(id, nextList).catch(console.warn)
-      }
+      localImages.forEach(markSessionLocalImage)
       notifyOtherTabs()
 
       if (activeNoteIdRef.current && ids.includes(activeNoteIdRef.current)) {
@@ -1927,7 +1928,6 @@ export function App() {
               }
             })
 
-            await cleanupUnusedLocalImage(localSaved.id, notesRef.current)
           } catch {
             pushToast('图片已暂存本地，将在联网同步时自动上传至私有云端', 'warning')
           } finally {
