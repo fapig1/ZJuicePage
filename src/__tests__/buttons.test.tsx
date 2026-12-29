@@ -219,3 +219,13 @@ it('固定尺寸图标按钮不承载可见文案', async () => {
   expect(violations).toEqual([])
   expect(css).toMatch(/button\.btn\.btn-compact\s*\{[^}]*width: auto;[^}]*white-space: nowrap;[^}]*flex: none;/)
 })
+
+it('keeps touch actions separated and cleanup confirmation buttons full height', async () => {
+  const storage = (await import('../components/StoragePanel.tsx?raw')).default
+  expect(storage).toContain('{scan && <button className="btn btn-secondary"')
+  expect(library).toMatch(/\.lib-short\s*\{\s*gap: 4px/)
+  expect(library).toMatch(/\.lib-short button\.btn\.btn-micro\s*\{\s*width: 36px;\s*height: 36px/)
+  expect(library).toContain('button[data-tone="danger"] {\n    margin-left: 8px')
+  expect(css).toContain('.outline-actions { gap: 8px; }')
+  expect(css).toContain('.outline-actions button.btn.btn-micro { width: 36px; height: 36px; }')
+})

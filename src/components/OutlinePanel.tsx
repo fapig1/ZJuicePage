@@ -184,7 +184,7 @@ export function OutlinePanel({
             标记{matches.length > 0 && <span className="ml-1 text-[10px]">{matches.length}</span>}
           </button>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="outline-actions flex items-center gap-0.5">
           {wide && allowPin && <button className="btn btn-micro" aria-pressed={pinned} title={pinned?'取消钉住':'钉住'} onClick={()=>pin(!pinned)}><Pin size={14}/></button>}
           {!showBadges && foldableKeys.length > 0 && (
             <button

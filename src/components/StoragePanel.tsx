@@ -64,7 +64,7 @@ function CloudCleanup({ client, owner, online, sync }: CloudProps) {
     {status && <span role="status">{status}</span>}
     <button key={scan ? 'confirm' : 'scan'} className={scan ? 'btn btn-primary' : 'btn btn-secondary btn-compact'}
       disabled={busy || !online} onClick={run}>{scan ? '确认清理' : '扫描云端冗余'}</button>
-    {scan && <button className="btn btn-secondary btn-compact" onClick={() => {
+    {scan && <button className="btn btn-secondary" onClick={() => {
       setScan(undefined)
       setStatus('')
     }}>取消</button>}
