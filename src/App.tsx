@@ -1,6 +1,6 @@
 import { collectRefs, protectEditedImages, scheduleStorageCleanup, trySilentPersistence } from './lib/storageHealth'
 
-import { SyncFault, SyncFlight, classify } from './lib/syncResilience'
+import { SyncFault, SyncFlight, classify, pendingWork, signOutConfirmation } from './lib/syncResilience'
 import { CloudSetupPage } from './components/CloudSetupPage'
 import { migrateCollectionShareSources } from './lib/cloudCleanup'
 import {BackupModal} from './components/BackupModal'
@@ -61,8 +61,13 @@ import { TopBar } from './components/TopBar'
 import { DEFAULT_TYPOGRAPHY } from './components/TypographyPopover'
 import {
   clearImageCache,
+  clearEditorUnsavedDraft,
+  continueOnCopy,
+  rebaseEditorNote,
+  saveEditorNote,
   deleteMeta,
   flushRecoveryDraftsToDb,
+  ownRecoveryBuffer,
   formatLocalDbErrorMessage,
   getAllNotes,
   getCustomFolders,
@@ -84,6 +89,7 @@ import {
 import { hydrateDictionaryGlosses, directoryBook, exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
 import {
   cleanupUnusedLocalImage,
+  cleanupUnusedLocalImages,
   replaceMarkdownImageRef,
   saveImageLocally,
   uploadLocalImageIdempotent,
@@ -394,7 +400,7 @@ export function App() {
   useEffect(()=>setPendingEditor(false),[activeNoteId])
   const dirtyNotesRef = useRef<Map<string, Note>>(new Map())
   const saveTimersRef = useRef<Map<string, number>>(new Map())
-  const pendingWritesRef = useRef<Set<Promise<void>>>(new Set())
+  const pendingWritesRef = useRef<Set<Promise<unknown>>>(new Set())
   const cloudPushTimerRef = useRef<number | null>(null)
   const coordinatorRef = useRef<SyncCoordinator>(new SyncCoordinator())
   const channelRef = useRef<BroadcastChannel | null>(null)
@@ -478,52 +484,77 @@ export function App() {
     saveCustomFolders(customFolders)
   }, [customFolders])
 
-  // BroadcastChannel setup with safe environment guard
-  useEffect(() => {
-    if (typeof BroadcastChannel === 'undefined') return
-    const bc = new BroadcastChannel('inkflow-sync')
-    channelRef.current = bc
-
-    bc.onmessage = (event: MessageEvent<{ type: string; noteId?: string }>) => {
-      const msg = event.data
-      if (!msg) return
-      if (msg.type === 'notes-updated') {
-        if (rightBridge.current?.dirty() || bridge.current?.dirty() || (msg.noteId && dirtyNotesRef.current.has(msg.noteId))) {
-          return
-        }
-        void getAllNotes()
-          .then((fresh) => {
-            setNotes((prev) => {
-              const byId = new Map(fresh.map((n) => [n.id, n]))
-              for (const [dirtyId, dirtyNote] of dirtyNotesRef.current.entries()) {
-                byId.set(dirtyId, dirtyNote)
-              }
-              for (const existing of prev) {
-                if (!byId.has(existing.id) && dirtyNotesRef.current.has(existing.id)) {
-                  byId.set(existing.id, existing)
-                }
-              }
-              return sortNotes(Array.from(byId.values()))
-            })
-          })
-          .catch(() => {
-            // Ignore transient cross-tab reload failure
-          })
+  useEffect(ownRecoveryBuffer, [])
+  const editBases = useRef(new Map<string, Note>())
+  const writing = useRef(new Map<string, Note>())
+  const refreshEditBases = useCallback((fresh: Note[]) => {
+    if (!editBases.current.size) return
+    const byId = new Map(fresh.map(note => [note.id, note]))
+    for (const [id, base] of editBases.current) {
+      const dirty = dirtyNotesRef.current.get(id)
+      if (!dirty && !writing.current.has(id)) {
+        editBases.current.delete(id)
+        continue
+      }
+      const live = byId.get(id)
+      if (!live || !dirty) continue
+      const next = rebaseEditorNote(dirty, base, live)
+      if (next) {
+        editBases.current.set(id, live)
+        dirtyNotesRef.current.set(id, next)
       }
     }
+  }, [])
+  const [deletes, setDeletes] = useState<Awaited<ReturnType<typeof getPendingHardDeletes>>>([])
+  const queuedDeletes = useRef(deletes)
+  const refreshDeletes = useCallback(async () => {
+    const queue = await getPendingHardDeletes()
+    queuedDeletes.current = queue
+    setDeletes(queue)
+    return queue
+  }, [])
+  useEffect(() => { if (userId) void refreshDeletes().catch(console.warn) }, [userId, refreshDeletes])
 
+  useEffect(() => {
+    const bc = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('inkflow-sync')
+    channelRef.current = bc
+    let timer: number | undefined
+    let closed = false
+    const busy = () => bridge.current?.dirty() || rightBridge.current?.dirty() || writing.current.size
+    const reload = () => {
+      window.clearTimeout(timer)
+      if (closed) return
+      if (busy()) {
+        timer = window.setTimeout(reload, 300)
+        return
+      }
+      void getAllNotes().then(fresh => {
+        if (closed) return
+        if (busy()) return reload()
+        refreshEditBases(fresh)
+        setNotes(sortNotes(mergeReloadedNotesWithDirty(fresh, dirtyNotesRef.current)))
+        void refreshDeletes().catch(console.warn)
+      }).catch(console.warn)
+    }
+    if (bc) bc.onmessage = reload
+    const storage = (event: StorageEvent) => {
+      if (event.key === 'inkflow-sync') reload()
+    }
+    window.addEventListener('storage', storage)
     return () => {
-      bc.close()
+      closed = true
+      window.clearTimeout(timer)
+      window.removeEventListener('storage', storage)
+      bc?.close()
       channelRef.current = null
     }
-  }, [])
+  }, [refreshDeletes, refreshEditBases])
 
   const notifyOtherTabs = useCallback((noteId?: string) => {
     try {
-      channelRef.current?.postMessage({ type: 'notes-updated', noteId })
-    } catch {
-      // Ignore closed channel
-    }
+      if (channelRef.current) channelRef.current.postMessage({ type: 'notes-updated', noteId })
+      else localStorage.setItem('inkflow-sync', generateId())
+    } catch { /* notifications are best effort */ }
   }, [])
 
   const handleLocalSaveFailure = useCallback(
@@ -533,62 +564,102 @@ export function App() {
         dirtyNotesRef.current.set(failedNote.id, failedNote)
       }
       const latestToBackUp = dirtyNotesRef.current.get(failedNote.id) ?? failedNote
-      saveRecoveryDrafts([latestToBackUp])
+      const backedUp = saveRecoveryDrafts([latestToBackUp])
 
-      const msg = formatLocalDbErrorMessage(err, '保存本地笔记')
+      const msg = backedUp ? formatLocalDbErrorMessage(err, '保存本地笔记')
+        : '本地存储空间不足或受限，无法保存，请立即复制或导出当前内容'
       setLocalSaveError(msg)
       setIsSavingLocally(false)
 
       const now = Date.now()
-      if (opts?.forceToast || now - lastLocalSaveToastAtRef.current >= 4000) {
+      if (!backedUp || opts?.forceToast || now - lastLocalSaveToastAtRef.current >= 4000) {
         lastLocalSaveToastAtRef.current = now
-        pushToast(`草稿已暂存恢复区：${msg}`, 'error')
+        pushToast(backedUp ? `草稿已暂存恢复区：${msg}` : msg, 'error')
       }
     },
     [pushToast],
   )
 
-  const perNoteWrites=useRef(new Map<string,Promise<void>>())
-  const persistNoteToDb = useCallback((note: Note): Promise<void> => {
-    const previous=perNoteWrites.current.get(note.id)
-    const writePromise = (previous?previous.catch(()=>{}).then(()=>putNote(note)):putNote(note)).then(trySilentPersistence).finally(() => {
-      if(perNoteWrites.current.get(note.id)===writePromise)perNoteWrites.current.delete(note.id)
-      pendingWritesRef.current.delete(writePromise)
-    })
-    perNoteWrites.current.set(note.id,writePromise)
-    pendingWritesRef.current.add(writePromise)
-    return writePromise
-  }, [])
-
+  const perNoteWrites = useRef(new Map<string, Promise<void>>())
   const flushDirtyNoteNow = useCallback(
-    async (noteId: string) => {
-      if (bridge.current?.id===noteId && !bridge.current.flush()) throw new Error('无法安全写回草稿')
-      const timer = saveTimersRef.current.get(noteId)
-      if (timer !== undefined) {
-        window.clearTimeout(timer)
-        saveTimersRef.current.delete(noteId)
+    async function flush(noteId: string): Promise<void> {
+      if (bridge.current?.id === noteId && !bridge.current.flush()) throw new Error('无法安全写回草稿')
+      // Keep later edits in the map until we know which note the first save committed.
+      const previous = perNoteWrites.current.get(noteId)
+      if (previous) {
+        await previous
+        if (dirtyNotesRef.current.has(noteId)) return flush(noteId)
+        return
       }
+      const timers = saveTimersRef.current
+      window.clearTimeout(timers.get(noteId))
+      timers.delete(noteId)
       const dirty = dirtyNotesRef.current.get(noteId)
-      if (!dirty) return perNoteWrites.current.get(noteId)
-
+      if (!dirty) return
+      const base = editBases.current.get(noteId) ?? dirty
       dirtyNotesRef.current.delete(noteId)
-      try {
-        await persistNoteToDb(dirty)
-        void takeSnapshot(dirty,'auto')
-      } catch (err) {
-        handleLocalSaveFailure(dirty, err)
-        throw err
+      writing.current.set(noteId, dirty)
+
+      const write = async () => {
+        const result = await saveEditorNote(dirty, base).catch(err => {
+          handleLocalSaveFailure(dirty, err)
+          throw err
+        })
+        const { saved, original } = result
+        const editor = bridge.current?.id === noteId ? bridge.current :
+          rightBridge.current?.id === noteId ? rightBridge.current : null
+        if (original) editor?.flush()
+        const pending = dirtyNotesRef.current.get(noteId)
+        if (!pending && !editor?.dirty()) {
+          clearEditorUnsavedDraft(base.ownerId, noteId)
+          removeRecoveryDraft(noteId)
+        }
+        writing.current.delete(noteId)
+        editBases.current.delete(noteId)
+        if (original) {
+          window.clearTimeout(timers.get(noteId))
+          timers.delete(noteId)
+          dirtyNotesRef.current.delete(noteId)
+          const next = pending ? continueOnCopy(saved, pending) : saved
+          editBases.current.set(saved.id, saved)
+          if (pending) dirtyNotesRef.current.set(saved.id, next)
+          const list = sortNotes([next, ...notesRef.current.map(n => n.id === noteId ? original : n)])
+          notesRef.current = list
+          setNotes(list)
+          editor?.transferFocus?.(saved.id)
+          if (activeNoteIdRef.current === noteId) setActiveNoteId(saved.id)
+          setPane(prev => prev?.mode === 'note' && prev.id === noteId ? { ...prev, id: saved.id } : prev)
+          pushToast('其他窗口已修改原文，本页编辑已另存为多窗口冲突副本', 'warning')
+          if (pending) {
+            await flush(saved.id)
+            removeRecoveryDraft(noteId)
+            clearEditorUnsavedDraft(base.ownerId, noteId)
+          }
+        } else {
+          if (pending) editBases.current.set(noteId, saved)
+          const next = pending ? rebaseEditorNote(pending, dirty, saved) ?? pending : saved
+          if (pending) dirtyNotesRef.current.set(noteId, next)
+          notesRef.current = notesRef.current.map(n => n.id === noteId ? next : n)
+          setNotes(notesRef.current)
+        }
+        trySilentPersistence()
+        void takeSnapshot(saved, 'auto')
+        notifyOtherTabs(saved.id)
+        if (!dirtyNotesRef.current.size && !writing.current.size) {
+          setIsSavingLocally(false)
+          setLocalSaveError(null)
+        }
       }
-      if (!dirtyNotesRef.current.has(noteId)) {
-        removeRecoveryDraft(noteId)
-      }
-      notifyOtherTabs(noteId)
-      if (dirtyNotesRef.current.size === 0) {
-        setIsSavingLocally(false)
-        setLocalSaveError(null)
-      }
+      const promise = write().finally(() => {
+        perNoteWrites.current.delete(noteId)
+        writing.current.delete(noteId)
+        pendingWritesRef.current.delete(promise)
+      })
+      perNoteWrites.current.set(noteId, promise)
+      pendingWritesRef.current.add(promise)
+      return promise
     },
-    [handleLocalSaveFailure, notifyOtherTabs, persistNoteToDb],
+    [handleLocalSaveFailure, notifyOtherTabs, pushToast],
   )
 
   const flushAllDirtyNotes = useCallback(async () => {
@@ -620,7 +691,8 @@ export function App() {
   const reloadNotesFromDb = useCallback(async (valid: () => boolean = () => true) => {
     const fresh = await getAllNotes()
     if (!valid()) return
-    const all = sortNotes(mergeReloadedNotesWithDirty(fresh, dirtyNotesRef.current))
+    refreshEditBases(fresh)
+    const all = sortNotes(mergeReloadedNotesWithDirty(fresh, new Map([...writing.current, ...dirtyNotesRef.current])))
     notesRef.current = all
     setNotes(all)
     setActiveNoteId((prev) => {
@@ -628,7 +700,7 @@ export function App() {
       const firstActive = recent(all, loadLibrary()) ?? all.find(n => !n.isDeleted)
       return firstActive ? firstActive.id : null
     })
-  }, [])
+  }, [refreshEditBases])
 
   const intentionalSignOut = useRef(false)
   const flightRef = useRef(new SyncFlight())
@@ -662,7 +734,7 @@ export function App() {
         client === getSupabaseClient() && userIdRef.current === userId && !accountConflictRef.current
       return flight.request(!!opts?.silent, {
         valid,
-        pending: () => notesRef.current.some(n => !n.isSeed && n.syncStatus === 'pending' && n.ownerId === userId),
+        pending: () => pendingWork(userId, notesRef.current, queuedDeletes.current, dirtyNotesRef.current.values()) > 0,
         retrying: () => setSyncState('retrying'),
         run: async (signal, silent) => {
           setSyncError(null)
@@ -685,8 +757,11 @@ export function App() {
           const outcome = await coordinatorRef.current.fullSync({
             supabase: client, signal,
             userId,
-            onNoteContentReplaced: (noteId, fromUrl, toUrl) => {
+            onNoteContentReplaced: (committed, fromUrl, toUrl) => {
               if (!valid()) return
+              const noteId = committed.id
+              const base = editBases.current.get(noteId)
+              if (base && base !== committed && rebaseEditorNote(base, base, committed)) editBases.current.set(noteId, committed)
               if (rightBridge.current?.id === noteId && activeNoteIdRef.current !== noteId) rightBridge.current.replace(fromUrl,toUrl)
               if (activeNoteIdRef.current === noteId) {
                 if(bridge.current)bridge.current.replace(fromUrl,toUrl)
@@ -697,6 +772,7 @@ export function App() {
                 dirtyNotesRef.current.set(noteId, {
                   ...dirty,
                   content: replaceMarkdownImageRef(dirty.content, fromUrl, toUrl),
+                  localRevision: Math.max(dirty.localRevision, committed.localRevision + 1),
                 })
               }
               setNotes((prev) =>
@@ -706,12 +782,15 @@ export function App() {
                   return {
                     ...n,
                     content: nextContent,
+                    localRevision: Math.max(n.localRevision, committed.localRevision),
                   }
                 }),
               )
             },
             onNotePushed: (noteId, serverVersion, serverUpdatedAt) => {
               if (!valid()) return
+              const base = editBases.current.get(noteId)
+              if (base) editBases.current.set(noteId, { ...base, serverVersion, serverUpdatedAt })
               const dirty = dirtyNotesRef.current.get(noteId)
               if (dirty) {
                 dirtyNotesRef.current.set(noteId, {
@@ -721,7 +800,7 @@ export function App() {
                 })
               }
             },
-          })
+          }).finally(() => refreshDeletes().catch(console.warn))
 
           if (!valid()) return
           await reloadNotesFromDb(valid)
@@ -974,6 +1053,9 @@ export function App() {
     })
   }, [supabaseClient, userId, accountConflict, reloadNotesFromDb, triggerFullSync])
 
+  const protectUnload = pendingEditor || pendingRight || isSavingLocally ||
+    dirtyNotesRef.current.size > 0 || writing.current.size > 0
+
   // Online / offline / focus / blur / mobile visibilitychange listeners
   useEffect(() => {
     const triggerWakeSync = () => {
@@ -985,6 +1067,8 @@ export function App() {
     }
     const handleOnline = () => {
       setIsOnline(true)
+      // Reconnect must bypass focus throttling even for a delete-only queue.
+      lastWakeSyncAtRef.current = 0
       triggerWakeSync()
     }
     const handleOffline = () => {
@@ -1003,19 +1087,23 @@ export function App() {
       } else if (document.visibilityState === 'hidden') {
         bridge.current?.flush()
         rightBridge.current?.flush()
-        const dirtyList = Array.from(dirtyNotesRef.current.values())
+        const dirtyList = [...writing.current.values(), ...dirtyNotesRef.current.values()]
         if (dirtyList.length > 0) {
           saveRecoveryDrafts(dirtyList)
         }
         void flushAllDirtyNotes().catch(() => {})
       }
     }
-    const handlePageHide = () => {
+    const handlePageHide = (event: Event) => {
       bridge.current?.flush()
       rightBridge.current?.flush()
-      const dirtyList = Array.from(dirtyNotesRef.current.values())
+      const dirtyList = [...writing.current.values(), ...dirtyNotesRef.current.values()]
       if (dirtyList.length > 0) {
         saveRecoveryDrafts(dirtyList)
+      }
+      if (event.type === 'beforeunload' && (dirtyList.length || bridge.current?.dirty() || rightBridge.current?.dirty())) {
+        event.preventDefault()
+        event.returnValue = false
       }
       void flushAllDirtyNotes().catch(()=>{})
     }
@@ -1025,7 +1113,7 @@ export function App() {
     window.addEventListener('focus', handleFocus)
     window.addEventListener('blur', handleBlur)
     window.addEventListener('pagehide', handlePageHide)
-    window.addEventListener('beforeunload', handlePageHide)
+    if (protectUnload) window.addEventListener('beforeunload', handlePageHide)
     document.addEventListener('visibilitychange', handleVisibility)
 
     return () => {
@@ -1037,7 +1125,7 @@ export function App() {
       window.removeEventListener('beforeunload', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [flushAllDirtyNotes, supabaseClient, userId, triggerFullSync])
+  }, [flushAllDirtyNotes, supabaseClient, userId, triggerFullSync, protectUnload])
 
 
   // Keep share view in sync with browser history navigation
@@ -1071,6 +1159,7 @@ export function App() {
       if (snapshot === baseNote) return
 
       if (baseNote.content !== snapshot.content) protectEditedImages(baseNote.content)
+      if (!editBases.current.has(noteId)) editBases.current.set(noteId, baseNote)
       dirtyNotesRef.current.set(noteId, snapshot)
       notesRef.current = sortNotes(
         notesRef.current.map((n) => (n.id === noteId ? snapshot : n)),
@@ -1086,32 +1175,14 @@ export function App() {
       }
 
       const timer = window.setTimeout(() => {
-        saveTimersRef.current.delete(noteId)
-        const latest = dirtyNotesRef.current.get(noteId)
-        if (!latest) return
-        dirtyNotesRef.current.delete(noteId)
-
-        void persistNoteToDb(latest)
-          .then(() => {
-            if (!dirtyNotesRef.current.has(noteId)) {
-              void takeSnapshot(latest,'auto')
-              removeRecoveryDraft(noteId)
-            }
-            notifyOtherTabs(noteId)
-            if (dirtyNotesRef.current.size === 0) {
-              setIsSavingLocally(false)
-              setLocalSaveError(null)
-            }
-            scheduleCloudPush()
-          })
-          .catch((err) => {
-            handleLocalSaveFailure(latest, err)
-          })
+        void flushDirtyNoteNow(noteId).then(scheduleCloudPush).catch(() => {
+          // The write path keeps the latest draft and reports storage failures.
+        })
       }, 250)
 
       saveTimersRef.current.set(noteId, timer)
     },
-    [handleLocalSaveFailure, notifyOtherTabs, persistNoteToDb, scheduleCloudPush],
+    [flushDirtyNoteNow, scheduleCloudPush],
   )
 
   const handleSelectNote = useCallback(
@@ -1159,6 +1230,7 @@ export function App() {
         lastSyncedAt: null,
       }
       await putNote(newNote)
+      editBases.current.delete(newNote.id)
       notifyOtherTabs(newNote.id)
       notesRef.current = sortNotes([newNote, ...notesRef.current])
       setNotes((prev) => sortNotes([newNote, ...prev]))
@@ -1224,6 +1296,7 @@ export function App() {
         lastSyncedAt: null,
       }
       await putNote(newNote)
+      editBases.current.delete(newNote.id)
       notifyOtherTabs(newNote.id)
       notesRef.current = sortNotes([newNote, ...notesRef.current])
       setNotes((prev) => sortNotes([newNote, ...prev]))
@@ -1344,6 +1417,7 @@ export function App() {
           const dirty = dirtyNotesRef.current.get(n.id)
           if (!dirty) return [n.id, n] as const
           const merged = { ...dirty, folder: n.folder, localRevision: dirty.localRevision + 1 }
+          editBases.current.set(n.id, n)
           dirtyNotesRef.current.set(n.id, merged)
           return [n.id, merged] as const
         }),
@@ -1855,25 +1929,19 @@ export function App() {
     async (targets: Note[]) => {
       if (targets.length === 0) return
       const ids = targets.map((t) => t.id)
-      for (const id of ids) {
-        const timer = saveTimersRef.current.get(id)
-        if (timer !== undefined) {
-          window.clearTimeout(timer)
-          saveTimersRef.current.delete(id)
-        }
-        dirtyNotesRef.current.delete(id)
-        removeRecoveryDraft(id)
-      }
-
-      const localImages = await deleteAndQueueNotes(targets)
+      const removal = (async () => {
+        for (const id of ids) await flushDirtyNoteNow(id)
+        return deleteAndQueueNotes(targets)
+      })()
+      pendingWritesRef.current.add(removal)
+      const localImages = await removal.finally(() => pendingWritesRef.current.delete(removal))
+      await refreshDeletes().catch(console.warn)
       const nextList = sortNotes(notesRef.current.filter((n) => !ids.includes(n.id)))
       notesRef.current = nextList
       setNotes(nextList)
       setTabs((prev) => prev.filter((id) => !ids.includes(id)))
       for (const target of targets) collectRefs(target.content, localImages)
-      for (const id of localImages) {
-        await cleanupUnusedLocalImage(id, nextList).catch(console.warn)
-      }
+      await cleanupUnusedLocalImages(localImages, nextList).catch(console.warn)
       notifyOtherTabs()
 
       if (activeNoteIdRef.current && ids.includes(activeNoteIdRef.current)) {
@@ -1890,18 +1958,18 @@ export function App() {
         void triggerFullSync({ silent: true })
       }
     },
-    [isOnline, notifyOtherTabs, pushToast, supabaseClient, triggerFullSync, userId],
+    [flushDirtyNoteNow, refreshDeletes, isOnline, notifyOtherTabs, pushToast, supabaseClient, triggerFullSync, userId],
   )
 
   const handlePermanentDeleteCurrent = useCallback(() => {
     if (!activeNote) return
-    void permanentlyDeleteNotes([activeNote])
-  }, [activeNote, permanentlyDeleteNotes])
+    void permanentlyDeleteNotes([activeNote]).catch(() => pushToast('删除失败，请重试', 'error'))
+  }, [activeNote, permanentlyDeleteNotes, pushToast])
 
   const handleEmptyTrash = useCallback(() => {
     const trashed = notesRef.current.filter((n) => n.isDeleted)
-    void permanentlyDeleteNotes(trashed)
-  }, [permanentlyDeleteNotes])
+    void permanentlyDeleteNotes(trashed).catch(() => pushToast('清空失败，请重试', 'error'))
+  }, [permanentlyDeleteNotes, pushToast])
 
   const handleUploadImageFile = useCallback(
     async (file: File, insertAtSelection: (markdownToken: string, dimensions:ImageDimensions) => void, targetNoteId=activeNoteIdRef.current) => {
@@ -2362,7 +2430,10 @@ export function App() {
     }
   }, [handleAccountSessionDetected])
 
-  const handleSignOut = useCallback(async () => {
+  const handleSignOut = useCallback(async (confirmed = false) => {
+    const count = await signOutConfirmation(userId, confirmed, flushAllDirtyNotes,
+      getAllNotes, refreshDeletes, dirtyNotesRef.current)
+    if (count) return count
     flightRef.current.cancel()
     const oldUid = userId
     if (supabaseClient) {
@@ -2398,7 +2469,7 @@ export function App() {
     setSyncState('local')
     await reloadNotesFromDb().catch(() => {})
     notifyOtherTabs()
-  }, [notifyOtherTabs, pushToast, reloadNotesFromDb, supabaseClient, userId])
+  }, [flushAllDirtyNotes, refreshDeletes, notifyOtherTabs, pushToast, reloadNotesFromDb, supabaseClient, userId])
 
   const handleResolveAccountConflict = useCallback(
     async (action: 'discard_old' | 'cancel_switch') => {
@@ -2476,10 +2547,7 @@ export function App() {
     })
   }, [notes, filter, selectedFolder, selectedTag, searchQuery, tree,meta])
 
-  const pendingCount = useMemo(
-    () => notes.filter((n) => !n.isSeed && n.syncStatus === 'pending').length,
-    [notes],
-  )
+  const pendingCount = pendingWork(userId, notes, deletes, [...writing.current.values(), ...dirtyNotesRef.current.values()])
 
   const syncSummary: SyncStatusSummary = useMemo(() => {
     const configured = Boolean(getSupabaseConfig())

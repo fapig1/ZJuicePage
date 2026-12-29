@@ -1,5 +1,5 @@
 import { markSessionLocalImage, protectedIds } from './storageHealth'
-import { imageAtUrl } from './imageMarkdown'
+import { imageAtUrl, replaceMarkdownImageRef } from './imageMarkdown'
 import { dimensionsOf, measureImage } from './imageDimensions'
 import type { ImageDimensions } from '../types/note'
 import { ImageDownloadQueue, type ImagePriority } from './imageViewportManager'
@@ -249,24 +249,23 @@ export async function uploadLocalImageIdempotent(
   return task
 }
 
-export function replaceMarkdownImageRef(
-  content: string,
-  fromUrl: string,
-  toUrl: string,
-): string {
-  return content.replace(imageAtUrl(fromUrl), (match, alt: string) => {
-    const start = alt.length + 4
-    return match.slice(0, start) + toUrl + match.slice(start + fromUrl.length)
-  })
-}
+export { replaceMarkdownImageRef }
 
 // Explicit deletion and completed uploads bypass the age and undo grace period.
 // Check both unsaved in-memory edits and committed changes from other tabs.
 export async function cleanupUnusedLocalImage(localId: string, allNotes: Note[]) {
+  return cleanupUnusedLocalImages([localId], allNotes)
+}
+
+export async function cleanupUnusedLocalImages(localIds: Iterable<string>, allNotes: Note[]) {
+  const candidates = new Set(localIds)
+  if (!candidates.size) return
   const tx = (await getDb()).transaction(['notes', 'local_images'], 'readwrite')
   const stored = await tx.objectStore('notes').getAll()
-  const stillReferenced = protectedIds([...allNotes, ...stored]).has(localId)
-  if (!stillReferenced) await tx.objectStore('local_images').delete(localId)
+  const keep = protectedIds([...allNotes, ...stored])
+  for (const id of candidates) {
+    if (!keep.has(id)) await tx.objectStore('local_images').delete(id)
+  }
   await tx.done
 }
 

@@ -74,6 +74,7 @@ export async function undoPlan(batch: Batch) {
         await tx.objectStore('pending_hard_deletes').put({
           id,
           ownerId: n.ownerId,
+          expectedServerVersion: n.serverVersion,
           deletedAt: new Date().toISOString(),
           candidateImagePaths: Array.from(n.content.matchAll(privateImagePattern()))
             .filter((m) => m[1] === 'sb-img')

@@ -40,6 +40,7 @@ import {
   isLocalDbError,
   putNote,
   putNotes,
+  recoveryKey,
   resetDbConnection,
   saveLocalImage,
   setMeta,
@@ -138,7 +139,7 @@ function createMemoryStore() {
             get: async (key: string) => stores[storeName].get(key),
             put: async (value: Record<string, unknown>) => {
               if (handle.closed) throw makeClosingError()
-              stores[storeName].set(keyFor(storeName, value), value)
+              await handle.put(storeName, value)
             },
             delete: async (key: string) => {
               if (handle.closed) throw makeClosingError()
@@ -597,7 +598,7 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       }
     })
 
-    it('keeps unsaved edits in recovery drafts and stops "正在保存…" when local writes persistently fail', async () => {
+    it.each([false, true])('protects unsaved edits when writes fail (recovery unavailable %s)', async unavailable => {
       const { stores, createHandle } = createMemoryStore()
       const seed = makeNote({ id: 'n-keep', title: '旧标题', content: '旧正文' })
       stores.notes.set(seed.id, seed)
@@ -634,6 +635,11 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
 
       // Now simulate persistent IndexedDB write failure
       failWrites = true
+      const original = Storage.prototype.setItem
+      const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+        if (unavailable && key === recoveryKey) throw new DOMException('quota', 'QuotaExceededError')
+        original.call(this, key, value)
+      })
 
       await act(async () => {
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
@@ -647,8 +653,25 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       const footer = container.querySelector('footer')
       expect(footer?.textContent).toContain('本地保存失败')
       expect(footer?.textContent).not.toContain('正在保存…')
+      if (unavailable) {
+        expect(container.textContent).toContain('请立即复制或导出')
+        expect(container.textContent).not.toContain('草稿已暂存')
+        expect(localStorage.getItem(recoveryKey)).toBeNull()
+        const leave = new Event('beforeunload', { cancelable: true })
+        await act(async () => { window.dispatchEvent(leave) })
+        expect(leave.defaultPrevented).toBe(true)
+        storage.mockRestore()
+        failWrites = false
+        await act(async () => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }))
+          await new Promise(r => setTimeout(r, 40))
+        })
+        expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+        return
+      }
+      storage.mockRestore()
       // Unsaved draft MUST be backed up in localStorage recovery buffer
-      const rawRecovery = localStorage.getItem('inkflow_recovery_drafts')
+      const rawRecovery = localStorage.getItem(recoveryKey)
       expect(rawRecovery).not.toBeNull()
       const recovery = JSON.parse(rawRecovery!) as Record<string, Note>
       expect(recovery['n-keep']?.title).toBe('绝不能丢失的新标题')
@@ -665,7 +688,7 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
         window.dispatchEvent(new Event('pagehide'))
       })
       const afterPageHide = JSON.parse(
-        localStorage.getItem('inkflow_recovery_drafts') || '{}',
+        localStorage.getItem(recoveryKey) || '{}',
       ) as Record<string, Note>
       expect(afterPageHide['n-keep']?.title).toBe('绝不能丢失的新标题')
 
@@ -677,7 +700,7 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       })
 
       expect((stores.notes.get('n-keep') as Note).title).toBe('绝不能丢失的新标题')
-      expect(localStorage.getItem('inkflow_recovery_drafts')).toBeNull()
+      expect(localStorage.getItem(recoveryKey)).toBeNull()
       expect(container.querySelector('footer')?.textContent).not.toContain('本地保存失败')
       expect(container.querySelector('footer')?.textContent).toContain('已保存')
     })

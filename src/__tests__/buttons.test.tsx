@@ -225,7 +225,7 @@ it('keeps touch actions separated and cleanup confirmation buttons full height',
   expect(storage).toContain('{scan && <button className="btn btn-secondary"')
   expect(library).toMatch(/\.lib-short\s*\{\s*gap: 4px/)
   expect(library).toMatch(/\.lib-short button\.btn\.btn-micro\s*\{\s*width: 36px;\s*height: 36px/)
-  expect(library).toContain('button[data-tone="danger"] {\n    margin-left: 8px')
+  expect(library.replaceAll('\r\n', '\n')).toContain('button[data-tone="danger"] {\n    margin-left: 8px')
   expect(css).toContain('.outline-actions { gap: 8px; }')
   expect(css).toContain('.outline-actions button.btn.btn-micro { width: 36px; height: 36px; }')
 })

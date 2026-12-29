@@ -81,6 +81,7 @@ export interface CachedImageRecord extends ImageDimensions {
 }
 
 export interface PendingHardDelete {
+  expectedServerVersion?: number | null
   id: string
   ownerId: string
   deletedAt: string

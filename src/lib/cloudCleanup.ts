@@ -100,7 +100,7 @@ export async function scanCloudRedundancy(client: Client, owner: string) {
   for (const note of await getAllNotes()) protect(note.content)
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)
-    if (key === 'inkflow_recovery_drafts' || key?.startsWith('folio:unsaved:')) {
+    if (key?.startsWith('inkflow_recovery_drafts') || key?.startsWith('folio:unsaved:')) {
       const raw = localStorage.getItem(key) ?? ''
       let text = raw
       try { text = JSON.stringify(JSON.parse(raw)) } catch { /* Recover partial drafts too. */ }

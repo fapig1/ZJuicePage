@@ -1,3 +1,4 @@
+import { tabId } from '../lib/utils'
 import { BlockGrip } from './SplitActions'
 import { sanitizeHTML, sanitizeText } from '../lib/tiptap/pasteSanitize'
 import { matchAt } from '../lib/globalSearch'
@@ -148,6 +149,15 @@ export default function TiptapEditor(props: Props) {
   )
 }
 
+// A conflict remounts the editor under a new note id. Restore its selection
+// only once the matching pane has mounted the copy.
+const transferredFocus = new WeakMap<MutableRefObject<EditorBridge | null>, {
+  id: string
+  title: boolean
+  from: number
+  to: number
+}>()
+
 function Session(props: Props & { initial: JSONContent; conflict: boolean; recover: () => void }) {
   const titleClass = 'w-full bg-transparent outline-none text-2xl sm:text-3xl font-bold tracking-tight mb-2 font-writing text-[var(--text-primary)] placeholder:text-[var(--text-muted)]'
   const { note, initial, readOnly, bridge } = props
@@ -163,15 +173,27 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
   const [failed, setFailed] = useState(false)
   const media = useRef<ReturnType<typeof createMedia> | null>(null)
   const insert = useRef<(file: File, pos?: number) => void>(() => {})
-  const draftKey = 'folio:unsaved:' + note.ownerId + ':' + note.id
+  const prefix = 'folio:unsaved:' + note.ownerId + ':' + note.id
+  const draftKey = prefix + ':' + tabId
+  const backupKey = useRef(draftKey)
   const [backup, setBackup] = useState(() => {
     try {
-      return localStorage.getItem(draftKey)
+      backupKey.current = localStorage.getItem(draftKey) === null ? prefix : draftKey
+      return localStorage.getItem(backupKey.current)
     } catch {
       return null
     }
   })
   const preserved = useRef(backup)
+  useEffect(() => {
+    const cleared = (event: Event) => {
+      if ((event as CustomEvent).detail !== prefix) return
+      preserved.current = null
+      setBackup(null)
+    }
+    window.addEventListener('folio:draft-cleared', cleared)
+    return () => window.removeEventListener('folio:draft-cleared', cleared)
+  }, [prefix])
   function download(json: string) {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
@@ -217,15 +239,10 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         const md = tiptapToMarkdown(e.getJSON(), (parsed) =>
           recent.set(note.ownerId + ':' + note.id, parsed),
         )
+        latest.current.onContentChange(md)
         dirty = false
         previous = md
-        latest.current.onContentChange(md)
         setFailed(false)
-        try {
-          if (!preserved.current) localStorage.removeItem(draftKey)
-        } catch {
-          /* storage unavailable */
-        }
         return true
       } catch {
         try {
@@ -433,6 +450,15 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
       id: note.id,
       flush,
       dirty: () => dirty,
+      transferFocus: id => {
+        const input = document.activeElement
+        if (input instanceof HTMLInputElement && root.current?.contains(input) && input.placeholder === '无标题笔记') {
+          transferredFocus.set(bridge, { id, title: true, from: input.selectionStart ?? 0, to: input.selectionEnd ?? 0 })
+        } else if (e.isFocused) {
+          const { from, to } = e.state.selection
+          transferredFocus.set(bridge, { id, title: false, from, to })
+        }
+      },
       replace: (a, b) => {
         replaceFigure(e, a, b)
         if (!flush()) throw new UnsafeMarkdownError('Upload conflict')
@@ -478,6 +504,17 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           }
         })
       },
+    }
+    const focus = transferredFocus.get(bridge)
+    transferredFocus.delete(bridge)
+    if (focus?.id === note.id) {
+      if (focus.title) {
+        const title = root.current?.querySelector<HTMLInputElement>('input[placeholder="无标题笔记"]')
+        title?.focus()
+        title?.setSelectionRange(focus.from, focus.to)
+      } else {
+        e.chain().setTextSelection({ from: focus.from, to: focus.to }).focus().run()
+      }
     }
     index()
     if (props.pinIndex !== undefined && !pinLocated.current) {
@@ -609,7 +646,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           <button
             onClick={() => {
               if (confirm('删除上次未写回的本地草稿？')) {
-                localStorage.removeItem(draftKey)
+                localStorage.removeItem(backupKey.current)
                 preserved.current = null
                 setBackup(null)
               }
