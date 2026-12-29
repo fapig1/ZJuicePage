@@ -9,8 +9,6 @@ import {
   publishOrUpdateCloudShare,
   revokeCloudShare,
 } from '../lib/share'
-import { getSupabaseConfig } from '../lib/supabase'
-import { encodeCloudInvite } from '../lib/supabaseEnv'
 
 export function CollectionShare({
   folder,
@@ -89,16 +87,7 @@ export function CollectionShare({
       setBusy(false)
     }
   }
-  const config = getSupabaseConfig()
-  const link =
-    record && config
-      ? buildShareUrl(
-          { mode: 'cloud', token: record.shareToken },
-          location.origin + location.pathname,
-        ) +
-        '#' +
-        encodeCloudInvite(config)
-      : ''
+  const link = record ? buildShareUrl({ mode: 'cloud', token: record.shareToken }) : ''
   return (
     <dialog
       className="collection-dialog"

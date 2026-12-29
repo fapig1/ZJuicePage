@@ -286,7 +286,7 @@ export function ShareModal({
                 {effectiveMode === 'cloud' ? (
                   <>
                     <Cloud className="w-3 h-3" />
-                    云端短链
+                    云端链接
                   </>
                 ) : (
                   <>
@@ -361,7 +361,7 @@ export function ShareModal({
                     <div className="space-y-1">
                       <p className="font-medium">云端分享数据表尚未初始化</p>
                       <p className="text-[var(--text-secondary)]">
-                        请前往「云同步设置 → 一键复制最新建表 SQL 到 Supabase SQL Editor 执行」后再使用云端短链分享。
+                        请前往「云同步设置 → 一键复制最新建表 SQL 到 Supabase SQL Editor 执行」后再使用云端分享。
                       </p>
                     </div>
                   </div>

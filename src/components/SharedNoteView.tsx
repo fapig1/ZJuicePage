@@ -38,7 +38,7 @@ interface SharedNoteViewProps {
   isOnline: boolean
   onBackToNotes: () => void
   onOpenCloudSync: () => void
-  onForkNote: (snapshot: SharedNoteSnapshot) => Promise<void>
+  onForkNote: (snapshot: SharedNoteSnapshot, client: SupabaseClient | null, origin?: string) => Promise<void>
 }
 
 export function SharedNoteView({
@@ -173,7 +173,7 @@ export function SharedNoteView({
     if (!snapshot || forking) return
     setForking(true)
     try {
-      await onForkNote(snapshot)
+      await onForkNote(snapshot, supabase, invite?.url || getSupabaseConfig()?.url)
     } finally {
       setForking(false)
     }
