@@ -584,14 +584,14 @@ export function Sidebar(props: SidebarProps) {
           ordered.map((n) => {
             const isActive = n.id === activeNoteId
             return (
-              <div className="relative group" key={n.id} draggable={!n.isDeleted} onDragStart={e=>e.dataTransfer.setData(noteDrag,n.id)}>
+              <div className="relative group sidebar-note" key={n.id} draggable={!n.isDeleted} onDragStart={e=>e.dataTransfer.setData(noteDrag,n.id)}>
               <button
                 type="button"
                 onClick={() => {
                   onSelectNote(n.id)
                   onCloseMobile()
                 }}
-                className={`relative w-full text-left p-2.5 pl-3 pr-7 rounded-xl transition-all duration-150 cursor-pointer border ${
+                className={`relative w-full text-left p-2.5 pl-3 rounded-xl transition-all duration-150 cursor-pointer border ${
                   isActive
                     ? 'bg-[var(--bg-surface)] border-[var(--accent)]/30 shadow-[var(--shadow-card)]'
                     : 'bg-transparent border-transparent hover:bg-[var(--bg-hover)]'

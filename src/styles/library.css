@@ -116,6 +116,9 @@
 .lib-row button {
   padding: 9px 4px;
 }
+.lib-row .lib-name {
+  padding-right: 8px;
+}
 .lib-name,
 .lib-space {
   flex: 1;

@@ -146,7 +146,14 @@ dialog button.btn.btn-micro { width: 36px; height: 36px; }
 .folder-slot { display: grid; justify-items: end; align-items: center; flex: none; }
 .folder-slot > * { grid-area: 1 / 1; }
 .folder-slot > span { width: 0; overflow: hidden; visibility: hidden; }
-.folder-actions { display: flex; gap: 2px; }
+.folder-actions { display: flex; gap: 4px; }
+.sidebar-note { --note-action-size: 24px; }
+/* The card border contributes the final pixel of the 8px gap. */
+.sidebar-note > button { padding-right: calc(var(--note-action-size) + 7px); }
+.sidebar-note button.btn.tree-more {
+  width: var(--note-action-size);
+  height: var(--note-action-size);
+}
 @media (hover: hover) and (pointer: fine) and (min-width: 768px) {
   .group:not(:hover, :focus-within) > .folder-slot > .folder-actions {
     width: 0;
@@ -157,6 +164,7 @@ dialog button.btn.btn-micro { width: 36px; height: 36px; }
   .group:not(:hover, :focus-within) > .folder-slot > span { width: auto; visibility: visible; }
 }
 @media (hover: none), (max-width: 767px), (pointer: coarse) {
+  .sidebar-note { --note-action-size: 36px; }
   .folder-actions button.btn.btn-micro { width: 36px; height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {

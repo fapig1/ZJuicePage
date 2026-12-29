@@ -12,11 +12,20 @@ import gluedCss from '../components/glued.css?raw'
 import outline from '../components/OutlinePanel.tsx?raw'
 import scratch from '../components/ScratchpadWidget.tsx?raw'
 import menus from '../components/editorMenus.css?raw'
+import libraryCss from '../styles/library.css?raw'
 import css from '../styles/buttons.css?raw'
 import indexCss from '../styles/index.css?raw'
 import badge from '../components/BadgeEditorModal.tsx?raw'
 import share from '../components/ShareModal.tsx?raw'
 import backup from '../components/BackupModal.tsx?raw'
+
+it('keeps space for sidebar actions at desktop and touch sizes', () => {
+  expect(libraryCss).toMatch(/\.lib-row \.lib-name\s*\{[^}]*padding-right: 8px/)
+  expect(css).toMatch(/\.folder-actions\s*\{[^}]*gap: 4px/)
+  expect(css).toContain('padding-right: calc(var(--note-action-size) + 7px)')
+  expect(css).toContain('--note-action-size: 24px')
+  expect(css).toContain('--note-action-size: 36px')
+})
 
 it('选中目录的三键均可按顺序聚焦，只有删除使用危险色', () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)

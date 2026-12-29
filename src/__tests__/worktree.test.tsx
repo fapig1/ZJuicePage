@@ -227,6 +227,27 @@ it('keeps chapter heading hierarchy without changing fenced code or colliding li
   expect(book.content).toContain('[ch-2-doc]: https://two.org')
 })
 
+it('reserves the same action slot for nested folders and the inert ungrouped row', () => {
+  const actions = {
+    folders: ['学习', '学习/系统'],
+    onDeleteFolder: vi.fn(),
+    onRenameFolder: vi.fn(),
+    onCreateFolder: vi.fn(),
+  }
+  const host = mount(<Worktree notes={notes} actions={actions} active={null} open={vi.fn()} />)
+  for (const title of ['学习', '学习/系统', '未分组']) {
+    const slot = host.querySelector(`.tree-row > button[title="${title}"] + .tree-folder-actions`)
+    expect(slot).toBeTruthy()
+    if (title === '未分组') {
+      expect(slot!.getAttribute('aria-hidden')).toBe('true')
+      expect(slot!.childElementCount).toBe(0)
+      expect((slot as HTMLElement).tabIndex).toBe(-1)
+    } else {
+      expect(slot!.querySelector('button.tree-more')).toBeTruthy()
+    }
+  }
+})
+
 it('moves a note via the touch menu or a desktop drop', () => {
   const onMove = vi.fn()
   const actions = {
