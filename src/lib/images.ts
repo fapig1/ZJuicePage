@@ -1,4 +1,4 @@
-import { markSessionLocalImage } from './storageHealth'
+import { markSessionLocalImage, protectedIds } from './storageHealth'
 import { imageAtUrl } from './imageMarkdown'
 import { dimensionsOf, measureImage } from './imageDimensions'
 import type { ImageDimensions } from '../types/note'
@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Note } from '../types/note'
 import {
   getCachedImage,
+  getDb,
   getLocalImage,
   markLocalImageUploaded,
   putCachedImage,
@@ -257,6 +258,16 @@ export function replaceMarkdownImageRef(
     const start = alt.length + 4
     return match.slice(0, start) + toUrl + match.slice(start + fromUrl.length)
   })
+}
+
+// Explicit deletion and completed uploads bypass the age and undo grace period.
+// Check both unsaved in-memory edits and committed changes from other tabs.
+export async function cleanupUnusedLocalImage(localId: string, allNotes: Note[]) {
+  const tx = (await getDb()).transaction(['notes', 'local_images'], 'readwrite')
+  const stored = await tx.objectStore('notes').getAll()
+  const stillReferenced = protectedIds([...allNotes, ...stored]).has(localId)
+  if (!stillReferenced) await tx.objectStore('local_images').delete(localId)
+  await tx.done
 }
 
 async function resolveStorageBlob(

@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanupUnusedLocalImage } from '../lib/images'
 import * as db from '../lib/db'
 import { snapshot, snapshotBytes } from '../lib/snapshots'
 import type { Note } from '../types/note'
@@ -46,6 +47,25 @@ it('keeps Markdown, row, HTML, trash, drafts, session, recent and undated images
   expect(await scanLocalOrphanImages({ now })).toMatchObject({ orphanIds: ['orphan'], orphanBytes: 3 })
   expect(await cleanupLocalOrphanImages({ now })).toEqual({ clearedCount: 1, clearedBytes: 3 })
   expect((await db.getAllLocalImages()).map(row => row.id).sort()).toEqual([...ids, 'recent', 'unknown'].sort())
+})
+
+it('immediately releases an unreferenced image after permanent deletion or upload', async () => {
+  await image('uploaded', new Date().toISOString())
+  markSessionLocalImage('uploaded')
+  await cleanupUnusedLocalImage('uploaded', [note('![](sb-img://cloud/uploaded.png)')])
+  expect(await db.getAllLocalImages()).toHaveLength(0)
+})
+
+it('keeps live, stored and draft references during immediate cleanup', async () => {
+  const ids = ['inline', 'row', 'stored', 'recovery', 'escaped']
+  for (const id of ids) await image(id)
+  const live = note('<img src="local-img://inline">\n<!-- folio:row auto -->\n![](local-img://row)\n<!-- /folio:row -->')
+  await db.putNote(note('![](local-img://stored)', true))
+  localStorage.setItem('inkflow_recovery_drafts', 'local-img://recovery')
+  localStorage.setItem('folio:unsaved:bad', '{bad "src":"local-img:\\/\\/escaped"')
+  for (const id of ids) await cleanupUnusedLocalImage(id, [live])
+  expect(await db.getAllLocalImages()).toHaveLength(ids.length)
+  expect((await scanLocalOrphanImages()).orphanIds).not.toContain('escaped')
 })
 
 it('rechecks new notes and drafts between the scan and deletion transaction', async () => {

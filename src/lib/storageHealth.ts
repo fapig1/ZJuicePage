@@ -11,13 +11,14 @@ export function markSessionLocalImage(id: string) {
   sessionProtectedIds.add(id)
 }
 
-function collectRefs(text: string, ids: Set<string>) {
-  if (!text.includes('local-img://')) return
+export function collectRefs(text: string, ids: Set<string>) {
+  if (!text.includes('local-img:')) return
   for (const id of extractMarkdownImageRefs(text).localIds) ids.add(id)
   collectRawRefs(text, ids)
 }
 
 function collectRawRefs(text: string, ids: Set<string>) {
+  text = text.replace(/\\\//g, '/')
   // Also retain HTML, partial markup and broken draft JSON.
   for (const match of text.matchAll(/local-img:\/\/([^\s"'<>\\)\]}#,?]+)/g)) ids.add(match[1])
 }
@@ -27,7 +28,7 @@ export function protectEditedImages(content: string) {
   collectRawRefs(content, sessionProtectedIds)
 }
 
-function protectedIds(notes: Note[]) {
+export function protectedIds(notes: Note[]) {
   const ids = new Set<string>()
   for (const note of notes) collectRefs(note.content, ids)
   // Fail closed if the browser blocks access to drafts.
@@ -89,8 +90,8 @@ export async function cleanupLocalOrphanImages(options: Options = {}) {
   return { clearedCount: live.orphanCount, clearedBytes: live.orphanBytes }
 }
 
-function bytes(rows: { blob: Blob }[]) {
-  return rows.reduce((sum, row) => sum + row.blob.size, 0)
+function bytes(rows: { sizeBytes?: number; blob?: Blob }[]) {
+  return rows.reduce((sum, row) => sum + (row.sizeBytes ?? row.blob?.size ?? 0), 0)
 }
 
 export async function clearCloudImageCache() {

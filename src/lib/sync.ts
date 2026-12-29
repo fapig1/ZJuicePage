@@ -24,6 +24,7 @@ import {
   setMeta,
 } from './db'
 import {
+  cleanupUnusedLocalImage,
   deleteCloudImagesBestEffort,
   findOrphanImagePaths,
   replaceMarkdownImageRef,
@@ -499,7 +500,13 @@ export class SyncCoordinator {
     }, 'skip')
     if (!nextNote) return null
 
-    // Undo may still refer to pre-upload URLs. Leave reclamation to storageHealth.
+    const allNotes = await getAllNotes()
+    for (const [localId, path] of replacements) {
+      signal?.throwIfAborted()
+      if (nextNote.content.includes('sb-img://' + path)) {
+        await cleanupUnusedLocalImage(localId, allNotes).catch(console.warn)
+      }
+    }
     return { note: nextNote, blocked }
   }
 

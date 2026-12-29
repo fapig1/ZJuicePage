@@ -1,4 +1,4 @@
-import { markSessionLocalImage, protectEditedImages, scheduleStorageCleanup, trySilentPersistence } from './lib/storageHealth'
+import { collectRefs, protectEditedImages, scheduleStorageCleanup, trySilentPersistence } from './lib/storageHealth'
 
 import { SyncFault, SyncFlight, classify } from './lib/syncResilience'
 import { CloudSetupPage } from './components/CloudSetupPage'
@@ -82,6 +82,7 @@ import {
 } from './lib/db'
 import { hydrateDictionaryGlosses, directoryBook, exportAsHtml, exportAsMarkdown, exportAsPdf } from './lib/export'
 import {
+  cleanupUnusedLocalImage,
   replaceMarkdownImageRef,
   saveImageLocally,
   uploadLocalImageIdempotent,
@@ -1860,7 +1861,10 @@ export function App() {
       notesRef.current = nextList
       setNotes(nextList)
       setTabs((prev) => prev.filter((id) => !ids.includes(id)))
-      localImages.forEach(markSessionLocalImage)
+      for (const target of targets) collectRefs(target.content, localImages)
+      for (const id of localImages) {
+        await cleanupUnusedLocalImage(id, nextList).catch(console.warn)
+      }
       notifyOtherTabs()
 
       if (activeNoteIdRef.current && ids.includes(activeNoteIdRef.current)) {
@@ -1928,6 +1932,10 @@ export function App() {
               }
             })
 
+            if (notesRef.current.some(n => n.id === targetNoteId && n.content.includes(toUrl))) {
+              await flushDirtyNoteNow(targetNoteId)
+              await cleanupUnusedLocalImage(localSaved.id, notesRef.current).catch(console.warn)
+            }
           } catch {
             pushToast('图片已暂存本地，将在联网同步时自动上传至私有云端', 'warning')
           } finally {
@@ -1940,7 +1948,7 @@ export function App() {
         pushToast(err instanceof Error ? err.message : '插入图片失败', 'error')
       }
     },
-    [isOnline, pushToast, supabaseClient, updateNoteWithDebounce, userId],
+    [flushDirtyNoteNow, isOnline, pushToast, supabaseClient, updateNoteWithDebounce, userId],
   )
 
   const handleOpenShare = useCallback(() => {
