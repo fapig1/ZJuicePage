@@ -94,11 +94,11 @@ export const THEME_SWATCHES: Array<{
   { id: 'dark', label: '墨炭', bg: '#181715', accent: '#da702c' },
 ]
 
-const mobileQuery = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)')
-function observeMobile(change: () => void) {
-  if (!mobileQuery) return () => {}
-  mobileQuery.addEventListener?.('change', change)
-  return () => mobileQuery.removeEventListener?.('change', change)
+const desktopQuery = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)')
+function observeDesktop(change: () => void) {
+  if (!desktopQuery) return () => {}
+  desktopQuery.addEventListener?.('change', change)
+  return () => desktopQuery.removeEventListener?.('change', change)
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -139,9 +139,11 @@ export function Sidebar(props: SidebarProps) {
   const [sort, setSort] = useState(readListSort)
   const ordered = useMemo(() => tree ? notes : sortList(notes, sort, filter === 'trash'),
     [tree, notes, sort, filter])
-  const mobile = useSyncExternalStore(observeMobile, () => !!mobileQuery && mobileQuery.matches, () => false)
+  const desktop = useSyncExternalStore(observeDesktop, () => !desktopQuery || desktopQuery.matches, () => true)
+  const mobile = !desktop
   const windowed = useVirtualList({
     count: tree || !isOpen ? 0 : ordered.length,
+    resetKey: JSON.stringify([tree, filter, selectedFolder, selectedTag, searchQuery, sort.by, sort.dir]),
     estimateSize: 94, gap: 6, inset: 8, layoutKey: mobile,
   })
   const { scrollToIndex, virtualized } = windowed
@@ -154,7 +156,7 @@ export function Sidebar(props: SidebarProps) {
     }
     if (index >= 0) windowed.scrollRef.current?.children[index]?.scrollIntoView?.({ block: 'nearest' })
     // Only navigation should move the viewport, never an edit or a manual sort.
-  }, [activeNoteId, isOpen, mobile, tree, virtualized, scrollToIndex])
+  }, [activeNoteId, isOpen, mobile, tree, scrollToIndex])
   function changeSort(next: ListSort) {
     setSort(next)
     saveListSort(next)
@@ -717,7 +719,7 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <>
-      {isOpen && !mobile && (
+      {isOpen && desktop && (
         <div className="hidden md:block h-full shrink-0" style={{ width: `${width}px` }}>
           {renderSidebarBody(width)}
         </div>

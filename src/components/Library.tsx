@@ -240,8 +240,10 @@ export function Library({help,restore:restoreSamples,cloud,
           .includes(query.trim().toLowerCase())),
   )
   const items = dict ? filtered : sorted(filtered, m.librarySort)
+  const sort = dict ? (m.dictionarySort ?? { field: 'name', dir: 'asc' }) : m.librarySort
   const grid = m.libraryView === 'grid'
   const windowed = useVirtualList({
+    resetKey: JSON.stringify([section, path, selectedSubject, query, sort.field, sort.dir, m.libraryView]),
     count: dict ? 0 : items.length, grid, estimateSize: grid ? 204 : 56, overscan: grid ? 3 : 6,
   })
   const first = windowed.start * windowed.cols
@@ -431,7 +433,6 @@ export function Library({help,restore:restoreSamples,cloud,
         </button>
       )
     })
-  const sort = dict ? (m.dictionarySort ?? { field: 'name', dir: 'asc' }) : m.librarySort
   function changeSort(field: string, dir: 'asc' | 'desc') {
     if (dict)
       patch({

@@ -6,8 +6,8 @@ import { useVirtualList } from '../lib/useVirtualList'
 let view: ReturnType<typeof useVirtualList>
 let root: ReturnType<typeof createRoot>
 let frame: FrameRequestCallback
-function Fixture({ count, cols }: { count: number; cols: number }) {
-  view = useVirtualList({ count, grid: cols > 1, estimateSize: 50 })
+function Fixture({ count, cols, resetKey }: { count: number; cols: number; resetKey: string }) {
+  view = useVirtualList({ count, resetKey, grid: cols > 1, estimateSize: 50 })
   return (
     <div ref={view.scrollRef}>
       <div ref={view.listRef} style={{ gridTemplateColumns: '100px '.repeat(cols).trim() }}>
@@ -22,7 +22,7 @@ function mount(count: number, cols = 1) {
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frame = cb; return 1 })
   const host = document.createElement('div')
   root = createRoot(host)
-  const render = (size: number) => act(() => { root.render(<Fixture count={size} cols={cols} />) })
+  const render = (size: number, resetKey = 'all') => act(() => { root.render(<Fixture count={size} cols={cols} resetKey={resetKey} />) })
   render(count)
   const scroll = (top: number) => act(() => {
     const node = view.scrollRef.current!
@@ -53,11 +53,15 @@ it('keeps a bounded window and accounts for both spacers after scrolling', () =>
 
 it('windows complete grid rows and clamps after shrinking', () => {
   const { host, scroll, render } = mount(1000, 4)
+  // jsdom does not move the list rectangle when its parent scrolls.
+  const list = view.listRef.current!
+  list.getBoundingClientRect = () => new DOMRect(0, -view.scrollRef.current!.scrollTop, 400, 0)
   scroll(11000)
   expect(view).toMatchObject({ cols: 4, start: 214, end: 241 })
   expect(host.querySelector('article')?.textContent).toBe('856')
   render(51)
   expect(host.querySelectorAll('article')).toHaveLength(51)
+  expect(view.scrollRef.current?.scrollTop).toBe(0)
   render(3)
   expect(view.scrollRef.current?.scrollTop).toBe(0)
   expect(host.querySelectorAll('article')).toHaveLength(3)
@@ -70,4 +74,30 @@ it('reveals row 800 and leaves an already visible target alone', () => {
   const top = view.scrollRef.current?.scrollTop
   act(() => view.scrollToIndex(801))
   expect(view.scrollRef.current?.scrollTop).toBe(top)
+})
+
+it('resets on filter changes across the threshold but preserves manual scroll for the same key', () => {
+  const { scroll, render } = mount(1000)
+  const node = view.scrollRef.current!
+  Object.defineProperties(node, {
+    clientHeight: { value: 500 },
+    scrollHeight: { get: () => node.querySelectorAll('article').length * 50 },
+  })
+  scroll(25000)
+  render(1000)
+  expect(node.scrollTop).toBe(25000)
+  render(25, 'filtered')
+  expect(view.virtualized).toBe(false)
+  expect(node.scrollHeight).toBeGreaterThan(node.clientHeight)
+  expect(node.scrollTop).toBe(0)
+  node.scrollTop = 300
+  render(25, 'filtered')
+  expect(node.scrollTop).toBe(300)
+  render(25, 'other')
+  expect(node.scrollTop).toBe(0)
+  render(1000)
+  scroll(25000)
+  render(1000, 'sorted')
+  expect(node.scrollTop).toBe(0)
+  expect(view.start).toBe(0)
 })

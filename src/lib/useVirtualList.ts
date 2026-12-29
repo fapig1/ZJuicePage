@@ -6,6 +6,7 @@ interface Options {
   threshold?: number
   overscan?: number
   grid?: boolean
+  resetKey?: string | number
   layoutKey?: string | boolean
   inset?: number
   gap?: number
@@ -21,7 +22,8 @@ function locate(offsets: number[], position: number) {
   return lo
 }
 
-export function useVirtualList({ count, estimateSize, threshold = 40, overscan = 6, grid, layoutKey, inset = 0, gap = 0 }: Options) {
+export function useVirtualList({ count, estimateSize, threshold = 40, overscan = 6, grid, layoutKey, resetKey, inset = 0, gap = 0 }: Options) {
+  const previousKey = useRef(resetKey)
   const scrollRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const jump = useRef<(index: number) => void>(() => {})
@@ -43,10 +45,11 @@ export function useVirtualList({ count, estimateSize, threshold = 40, overscan =
   useLayoutEffect(() => {
     if (!scrollRef.current) return
     const scroller = scrollRef.current
-    if (!virtualized) {
-      if (scroller.scrollTop > scroller.scrollHeight) scroller.scrollTop = 0
-      return
+    if (!Object.is(previousKey.current, resetKey)) {
+      previousKey.current = resetKey
+      scroller.scrollTop = 0
     }
+    if (!virtualized) return
     const list = listRef.current ?? scroller
     const sizes = new Map<number, number>()
     let frame = 0, width = 0, cols = 1
@@ -117,7 +120,7 @@ export function useVirtualList({ count, estimateSize, threshold = 40, overscan =
       scroller.removeEventListener('scroll', scroll)
       if (frame) cancelAnimationFrame(frame)
     }
-  }, [count, estimateSize, virtualized, overscan, grid, gap, inset, layoutKey])
+  }, [count, estimateSize, virtualized, overscan, grid, gap, inset, layoutKey, resetKey])
 
   return {
     scrollRef, listRef, scrollToIndex, virtualized, measure: virtualized ? measure : undefined,
