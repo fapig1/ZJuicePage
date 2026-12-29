@@ -1,3 +1,4 @@
+import { tabId } from '../lib/utils'
 import { badgeEditor } from './badgeEditorHelper'
 import { promoteInlineImage } from '../lib/tiptap/mediaViews'
 import { alignColumn, jumpEnd } from '../components/BlockTools'
@@ -627,7 +628,7 @@ it('backs up dirty conflicting content on unmount', async () => {
   })
   await mount('远端版本')
   act(() => root.render(null))
-  const key = 'folio:unsaved:undefined:test-' + expect.getState().currentTestName
+  const key = 'folio:unsaved:undefined:test-' + expect.getState().currentTestName + ':' + tabId
   expect(localStorage.getItem(key)).toContain('本地修改')
   localStorage.removeItem(key)
   expect(saved).not.toHaveBeenCalled()

@@ -17,14 +17,12 @@ import {
   getLocalImage,
   getNote,
   getPendingHardDeletes,
-  hardDeleteNotes,
-  putNote,
-  putNotes,
+  commitSyncMerge,
   updateExistingNotes,
   setMeta,
 } from './db'
 import {
-  cleanupUnusedLocalImage,
+  cleanupUnusedLocalImages,
   deleteCloudImagesBestEffort,
   findOrphanImagePaths,
   replaceMarkdownImageRef,
@@ -32,6 +30,29 @@ import {
 } from './images'
 import { extractMarkdownImageRefs, normalizeTags } from './markdown'
 import { generateId } from './utils'
+
+export async function flushHardDeletes(client: SupabaseClient, userId: string, queue: PendingHardDelete[], signal?: AbortSignal) {
+  for (let offset = 0; offset < queue.length; offset += 50) {
+    signal?.throwIfAborted()
+    const batch = queue.slice(offset, offset + 50)
+    const ids = batch.map(item => item.id)
+    const { data, error, status } = await client.from('notes')
+      .select('id, version, is_deleted').eq('user_id', userId).in('id', ids)
+    if (error || !data) throw new SyncFault('删除', { status, message: error?.message || '无法核对云端笔记' })
+    const rows = new Map(data.map(row => [row.id, row]))
+    const safe = batch.filter(({ id, expectedServerVersion }) => {
+      const row = rows.get(id)
+      return row && !(expectedServerVersion != null && row.version > expectedServerVersion && row.is_deleted === false)
+    }).map(item => item.id)
+    signal?.throwIfAborted()
+    if (safe.length) {
+      const result = await client.from('notes').delete().eq('user_id', userId).in('id', safe)
+      if (result.error) throw new SyncFault('删除', { status: result.status, code: result.error.code,
+        message: formatPostgrestError(result.error, '删除云端笔记') })
+    }
+    await deletePendingHardDeletes(ids)
+  }
+}
 
 const PAGE_SIZE = 1000
 
@@ -500,13 +521,11 @@ export class SyncCoordinator {
     }, 'skip')
     if (!nextNote) return null
 
-    const allNotes = await getAllNotes()
-    for (const [localId, path] of replacements) {
-      signal?.throwIfAborted()
-      if (nextNote.content.includes('sb-img://' + path)) {
-        await cleanupUnusedLocalImage(localId, allNotes).catch(console.warn)
-      }
-    }
+    signal?.throwIfAborted()
+    const migrated = Array.from(replacements)
+      .filter(([, path]) => nextNote.content.includes('sb-img://' + path))
+      .map(([id]) => id)
+    await cleanupUnusedLocalImages(migrated, [nextNote]).catch(console.warn)
     return { note: nextNote, blocked }
   }
 
@@ -602,28 +621,8 @@ export class SyncCoordinator {
       const pendingDeletes = (await getPendingHardDeletes()).filter(
         (d) => d.ownerId === userId,
       )
-      const candidateImagePaths: string[] = []
-      const pendingHardDeleteIds = new Set<string>(pendingDeletes.map((d) => d.id))
-
-      if (pendingDeletes.length > 0) {
-        const idsToDelete = pendingDeletes.map((d) => d.id)
-        const { error: deleteErr, status } = await supabase
-          .from('notes')
-          .delete()
-          .eq('user_id', userId)
-          .in('id', idsToDelete)
-
-        if (deleteErr) {
-          throw new SyncFault('删除', { status, code: deleteErr.code, message: formatPostgrestError(deleteErr, '删除云端笔记') })
-        }
-
-        for (const item of pendingDeletes) {
-          candidateImagePaths.push(...item.candidateImagePaths)
-          pendingHardDeleteIds.delete(item.id)
-        }
-        params.signal?.throwIfAborted()
-        await deletePendingHardDeletes(idsToDelete)
-      }
+      await flushHardDeletes(supabase, userId, pendingDeletes, params.signal)
+      const candidateImagePaths = pendingDeletes.flatMap(item => item.candidateImagePaths)
 
       params.signal?.throwIfAborted()
       // 2. Paginated full pull
@@ -645,22 +644,15 @@ export class SyncCoordinator {
       const merged = mergeNotes({
         localNotes,
         remoteRows,
-        pendingHardDeleteIds,
+        pendingHardDeleteIds: new Set(),
         pullComplete,
         userId,
       })
 
       const replaced = new Set([...merged.toDeleteLocalIds,...merged.toSaveLocally.map(n=>n.id)])
       for(const n of localNotes)if(n.ownerId===userId&&replaced.has(n.id))void snapshot(n,'before-conflict',userId)
-      if (merged.toSaveLocally.length > 0) {
-        params.signal?.throwIfAborted()
-        await putNotes(merged.toSaveLocally)
-      }
-      if (merged.toDeleteLocalIds.length > 0) {
-        params.signal?.throwIfAborted()
-        await hardDeleteNotes(merged.toDeleteLocalIds)
-      }
-
+      params.signal?.throwIfAborted()
+      await commitSyncMerge(localNotes, merged.toSaveLocally, merged.toDeleteLocalIds)
       params.signal?.throwIfAborted()
       // 4. Push pending notes (migrating local-img:// first with failure guard)
       let syncedCount = 0
@@ -770,9 +762,9 @@ export function subscribeToRemoteChanges(params: {
             const oldRow = payload.old as Partial<RemoteNoteRow> | null
             if (!oldRow?.id) return
             const local = await getNote(oldRow.id)
-            if (local && local.syncStatus === 'synced') {
+            if (local?.ownerId === userId && local.syncStatus === 'synced') {
               void snapshot(local,'before-conflict',userId)
-              await hardDeleteNotes([oldRow.id])
+              await commitSyncMerge([local], [], [oldRow.id])
               onDataChanged()
             }
             return
@@ -782,16 +774,17 @@ export function subscribeToRemoteChanges(params: {
           if (!remote?.id) return
           const local = await getNote(remote.id)
 
+          if (local && local.ownerId !== userId) return
           if (shouldIgnoreRealtimeEvent(local, Number(remote.version))) {
             return
           }
 
           if(local?.ownerId===userId)void snapshot(local,'before-conflict',userId)
           if (!local || local.syncStatus !== 'pending') {
-            await putNote({
+            await commitSyncMerge(local ? [local] : [], [{
               ...remoteRowToNote(remote),
               localRevision: (local?.localRevision ?? 0) + 1,
-            })
+            }], [])
             onDataChanged()
           } else {
             // Concurrent edit while local is pending: run safe merge on caller

@@ -1,3 +1,21 @@
+import type { Note, PendingHardDelete } from '../types/note'
+
+export function pendingWork(owner: string | null, notes: Note[], deletes: PendingHardDelete[], dirty: Iterable<Note>) {
+  const ids = new Set(notes.filter(n => n.ownerId === owner && !n.isSeed && n.syncStatus === 'pending').map(n => n.id))
+  for (const note of dirty) if (note.ownerId === owner) ids.add(note.id)
+  return ids.size + deletes.filter(item => item.ownerId === owner).length
+}
+
+export async function signOutConfirmation(
+  owner: string | null, confirmed: boolean, flush: () => Promise<void>,
+  loadNotes: () => Promise<Note[]>, loadDeletes: () => Promise<PendingHardDelete[]>,
+  dirty: Map<string, Note>,
+) {
+  await flush()
+  const [notes, deletes] = await Promise.all([loadNotes(), loadDeletes()])
+  return confirmed ? 0 : pendingWork(owner, notes, deletes, dirty.values())
+}
+
 export type FailureInfo = { status?: number; code?: string; message?: string }
 
 export function classify({ status, code, message = '' }: FailureInfo) {

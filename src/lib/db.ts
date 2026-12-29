@@ -1,3 +1,4 @@
+import { generateId, tabId } from './utils'
 import { dimensionsOf, measureImage } from './imageDimensions'
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type {
@@ -12,7 +13,8 @@ import { samples,sampleNote } from './onboardingSamples'
 const DB_NAME = 'inkflow-db'
 const DB_VERSION = 1
 const IMAGE_CACHE_MAX_BYTES = 150 * 1024 * 1024 // 150 MB
-const RECOVERY_STORAGE_KEY = 'inkflow_recovery_drafts'
+const legacyRecoveryKey = 'inkflow_recovery_drafts'
+export const recoveryKey = legacyRecoveryKey + ':' + tabId
 const CUSTOM_FOLDERS_KEY = 'inkflow_custom_folders'
 
 function normalizeNoteRecord(note: Note): Note {
@@ -275,9 +277,60 @@ export async function getNote(id: string): Promise<Note | undefined> {
   })
 }
 
-export async function putNote(note: Note): Promise<void> {
-  await withDbRetry('保存本地笔记', async (db) => {
-    await db.put('notes', note)
+function unchanged(live?: Note, base?: Note) {
+  return live?.ownerId === base?.ownerId && live?.localRevision === base?.localRevision &&
+    live?.syncStatus === base?.syncStatus && live?.serverVersion === base?.serverVersion &&
+    live?.updatedAt === base?.updatedAt
+}
+
+export async function commitSyncMerge(baseline: Note[], saves: Note[], deletes: string[]) {
+  const before = new Map(baseline.map(n => [n.id, n]))
+  const changes = new Map<string, Note | null>(saves.map(n => [n.id, n]))
+  for (const id of deletes) changes.set(id, null)
+  if (!changes.size) return
+  await withDbRetry('同步本地笔记', async db => {
+    const tx = db.transaction(['notes', 'pending_hard_deletes'], 'readwrite')
+    void tx.done.catch(() => {})
+    const notes = tx.objectStore('notes')
+    for (const [id, next] of changes) {
+      const live = await notes.get(id)
+      if (!unchanged(live, before.get(id))) continue
+      if (next) {
+        if (live && live.ownerId !== next.ownerId) continue
+        if (!live && await tx.objectStore('pending_hard_deletes').get(id)) continue
+        await notes.put(next)
+      } else if (live?.syncStatus === 'synced') {
+        await notes.delete(id)
+      }
+    }
+    await tx.done
+  })
+}
+
+function conflictCopy(note: Note): Note {
+  return { ...note, id: generateId(), title: note.title + '（多窗口冲突副本）',
+    serverVersion: null, serverUpdatedAt: null, lastSyncedAt: null, localRevision: 1,
+    isDeleted: false, syncStatus: 'pending' }
+}
+
+export async function putNote(note: Note, base?: Note) {
+  return withDbRetry('保存本地笔记', async db => {
+    if (!base) {
+      await db.put('notes', note)
+      return
+    }
+    const tx = db.transaction('notes', 'readwrite')
+    void tx.done.catch(() => {})
+    const live = await tx.store.get(note.id)
+    if (!live || live.localRevision !== base.localRevision || live.ownerId !== base.ownerId ||
+        live.updatedAt !== base.updatedAt || live.content !== base.content || live.title !== base.title) {
+      const copy = conflictCopy(note)
+      await tx.store.add(copy)
+      await tx.done
+      return copy
+    }
+    await tx.store.put({ ...note, serverVersion: live.serverVersion, serverUpdatedAt: live.serverUpdatedAt })
+    await tx.done
   })
 }
 
@@ -385,6 +438,7 @@ export async function deleteAndQueueNotes(targets: Note[]) {
       ownerId: target.ownerId,
       deletedAt: new Date().toISOString(),
       candidateImagePaths: refs.sbPaths,
+      expectedServerVersion: target.serverVersion,
     }]
   })
   await hardDeleteNotes(targets.map((note) => note.id), pending)
@@ -551,9 +605,9 @@ export async function deleteMeta(key: string): Promise<void> {
 }
 
 // Synchronous multi-note crash recovery buffer in localStorage
-function readRecoveryMap(): Record<string, Note> {
+function readRecoveryMap(key = recoveryKey): Record<string, Note> {
   try {
-    const raw = localStorage.getItem(RECOVERY_STORAGE_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as unknown
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -565,26 +619,27 @@ function readRecoveryMap(): Record<string, Note> {
   }
 }
 
-function writeRecoveryMap(map: Record<string, Note>): void {
+function writeRecoveryMap(map: Record<string, Note>): boolean {
   try {
     const keys = Object.keys(map)
     if (keys.length === 0) {
-      localStorage.removeItem(RECOVERY_STORAGE_KEY)
+      localStorage.removeItem(recoveryKey)
     } else {
-      localStorage.setItem(RECOVERY_STORAGE_KEY, JSON.stringify(map))
+      localStorage.setItem(recoveryKey, JSON.stringify(map))
     }
+    return true
   } catch {
-    // Ignore storage quota errors gracefully
+    return false
   }
 }
 
-export function saveRecoveryDrafts(notes: Note[]): void {
-  if (notes.length === 0) return
+export function saveRecoveryDrafts(notes: Note[]): boolean {
+  if (notes.length === 0) return true
   const map = readRecoveryMap()
   for (const note of notes) {
     map[note.id] = note
   }
-  writeRecoveryMap(map)
+  return writeRecoveryMap(map)
 }
 
 export function removeRecoveryDraft(noteId: string): void {
@@ -595,19 +650,52 @@ export function removeRecoveryDraft(noteId: string): void {
   }
 }
 
-export async function flushRecoveryDraftsToDb(): Promise<number> {
-  const map = readRecoveryMap()
-  const entries = Object.values(map)
-  if (entries.length === 0) return 0
+// Hold a per-window lock while this page owns its recovery buffer.
+export function ownRecoveryBuffer() {
+  if (!navigator.locks) return
+  let release!: () => void
+  const lifetime = new Promise<void>(resolve => { release = resolve })
+  void navigator.locks.request(recoveryKey, () => lifetime).catch(console.warn)
+  return release
+}
 
+async function restoreBuffer(key: string) {
   let restored = 0
-  for (const draft of entries) {
-    const existing = await getNote(draft.id)
-    if (!existing || draft.localRevision >= existing.localRevision) {
-      await putNote(draft)
-      restored += 1
+  const map = readRecoveryMap(key)
+  for (const draft of Object.values(map)) {
+    await withDbRetry('恢复本地草稿', async db => {
+      const tx = db.transaction('notes', 'readwrite')
+      const live = await tx.store.get(draft.id)
+      if (!live || live.content !== draft.content || live.title !== draft.title ||
+          live.folder !== draft.folder || live.isDeleted !== draft.isDeleted ||
+          JSON.stringify(live.tags) !== JSON.stringify(draft.tags)) {
+        await tx.store.put(live ? conflictCopy(draft) : draft)
+        restored++
+      }
+      await tx.done
+    })
+  }
+  // Never clear a draft updated during the asynchronous restore.
+  try {
+    if (localStorage.getItem(key) === JSON.stringify(map)) localStorage.removeItem(key)
+  } catch { /* leave the durable backup intact */ }
+  return restored
+}
+
+export async function flushRecoveryDraftsToDb(): Promise<number> {
+  let keys: string[]
+  try {
+    keys = Object.keys(localStorage).filter(k => k === legacyRecoveryKey || k.startsWith(legacyRecoveryKey + ':'))
+  } catch { return 0 }
+  let restored = 0
+  for (const key of keys) {
+    if (key === recoveryKey) continue
+    if (navigator.locks) {
+      restored += await navigator.locks.request(key, { ifAvailable: true }, lock =>
+        lock ? restoreBuffer(key) : Promise.resolve(0))
+    } else {
+      restored += await restoreBuffer(key)
     }
-    removeRecoveryDraft(draft.id)
   }
   return restored
 }

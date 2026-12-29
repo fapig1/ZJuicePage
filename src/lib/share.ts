@@ -548,6 +548,33 @@ function mimeToDefaultExt(mimeType: string): string {
   }
 }
 
+export async function downloadForkImage(url: string) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15000)
+  try {
+    const response = await fetch(url, { redirect: 'error', signal: controller.signal })
+    if (!response.ok) throw new Error('图片下载失败')
+    const type = response.headers.get('content-type') || ''
+    const reader = response.body?.getReader?.()
+    if (!reader) return { blob: await response.blob(), type }
+    const chunks: BlobPart[] = []
+    let bytes = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > MAX_COMPRESSED_BYTES) {
+        void reader.cancel().catch(() => {})
+        throw new Error('图片过大')
+      }
+      chunks.push(value)
+    }
+    return { blob: new Blob(chunks, { type }), type }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function forkSharedNoteToLocalNote(params: {
   snapshot: SharedNoteSnapshot
   ownerId: string | null
@@ -611,18 +638,9 @@ export async function forkSharedNoteToLocalNote(params: {
     }
 
     try {
-      const response = await fetch(url)
-      if (!response.ok) {
-        failedImages += 1
-        continue
-      }
-
-      const headerMime = (response.headers.get('content-type') || '')
-        .split(';')[0]
-        .trim()
-        .toLowerCase()
-      const blob = await response.blob()
+      const { blob, type } = await downloadForkImage(url)
       const blobMime = (blob.type || '').split(';')[0].trim().toLowerCase()
+      const headerMime = type.split(';')[0].trim().toLowerCase()
 
       if (headerMime === 'image/svg+xml' || blobMime === 'image/svg+xml') {
         failedImages += 1

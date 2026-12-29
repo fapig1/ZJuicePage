@@ -263,10 +263,18 @@ export function replaceMarkdownImageRef(
 // Explicit deletion and completed uploads bypass the age and undo grace period.
 // Check both unsaved in-memory edits and committed changes from other tabs.
 export async function cleanupUnusedLocalImage(localId: string, allNotes: Note[]) {
+  return cleanupUnusedLocalImages([localId], allNotes)
+}
+
+export async function cleanupUnusedLocalImages(localIds: Iterable<string>, allNotes: Note[]) {
+  const candidates = new Set(localIds)
+  if (!candidates.size) return
   const tx = (await getDb()).transaction(['notes', 'local_images'], 'readwrite')
   const stored = await tx.objectStore('notes').getAll()
-  const stillReferenced = protectedIds([...allNotes, ...stored]).has(localId)
-  if (!stillReferenced) await tx.objectStore('local_images').delete(localId)
+  const keep = protectedIds([...allNotes, ...stored])
+  for (const id of candidates) {
+    if (!keep.has(id)) await tx.objectStore('local_images').delete(id)
+  }
   await tx.done
 }
 

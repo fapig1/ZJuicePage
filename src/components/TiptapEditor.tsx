@@ -1,3 +1,4 @@
+import { tabId } from '../lib/utils'
 import { BlockGrip } from './SplitActions'
 import { sanitizeHTML, sanitizeText } from '../lib/tiptap/pasteSanitize'
 import { matchAt } from '../lib/globalSearch'
@@ -163,10 +164,13 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
   const [failed, setFailed] = useState(false)
   const media = useRef<ReturnType<typeof createMedia> | null>(null)
   const insert = useRef<(file: File, pos?: number) => void>(() => {})
-  const draftKey = 'folio:unsaved:' + note.ownerId + ':' + note.id
+  const prefix = 'folio:unsaved:' + note.ownerId + ':' + note.id
+  const draftKey = prefix + ':' + tabId
+  const backupKey = useRef(draftKey)
   const [backup, setBackup] = useState(() => {
     try {
-      return localStorage.getItem(draftKey)
+      backupKey.current = Object.keys(localStorage).find(k => k === prefix || k.startsWith(prefix + ':')) ?? draftKey
+      return localStorage.getItem(backupKey.current)
     } catch {
       return null
     }
@@ -217,15 +221,10 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         const md = tiptapToMarkdown(e.getJSON(), (parsed) =>
           recent.set(note.ownerId + ':' + note.id, parsed),
         )
+        latest.current.onContentChange(md)
         dirty = false
         previous = md
-        latest.current.onContentChange(md)
         setFailed(false)
-        try {
-          if (!preserved.current) localStorage.removeItem(draftKey)
-        } catch {
-          /* storage unavailable */
-        }
         return true
       } catch {
         try {
@@ -609,7 +608,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           <button
             onClick={() => {
               if (confirm('删除上次未写回的本地草稿？')) {
-                localStorage.removeItem(draftKey)
+                localStorage.removeItem(backupKey.current)
                 preserved.current = null
                 setBackup(null)
               }

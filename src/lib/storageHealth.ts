@@ -34,7 +34,7 @@ export function protectedIds(notes: Note[]) {
   // Fail closed if the browser blocks access to drafts.
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)
-    if (!key || (key !== 'inkflow_recovery_drafts' && !key.startsWith('folio:unsaved:'))) continue
+    if (!key || (!key.startsWith('inkflow_recovery_drafts') && !key.startsWith('folio:unsaved:'))) continue
     const raw = localStorage.getItem(key) ?? ''
     let text = raw
     try {

@@ -640,7 +640,7 @@ describe('forkSharedNoteToLocalNote independence and security', () => {
     })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock).toHaveBeenCalledWith(allowedPngUrl)
+    expect(fetchMock).toHaveBeenCalledWith(allowedPngUrl, { redirect: 'error', signal: expect.any(AbortSignal) })
     expect(clonedImages).toBe(1)
     expect(failedImages).toBe(0)
 

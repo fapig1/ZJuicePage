@@ -18,7 +18,7 @@ export interface CloudSyncModalProps {
   onConfigChanged: () => Promise<void>
   onAuthSuccess: () => Promise<void>
   onSyncNow: () => Promise<void>
-  onSignOut: (forceDiscardPending?: boolean) => Promise<void>
+  onSignOut: (forceDiscardPending?: boolean) => Promise<void | number>
   onResolveAccountConflict: (action: 'discard_old' | 'cancel_switch') => Promise<void>
   onPausedDetected?: () => void
 }
@@ -48,7 +48,8 @@ export function CloudAccountPanel({
   const [busy, setBusy] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [infoMsg, setInfoMsg] = useState<string | null>(null)
-  const [confirmSignOutPending, setConfirmSignOutPending] = useState(false)
+  const [remainingCount, setRemainingCount] = useState(0)
+  const confirmSignOutPending = remainingCount > 0
   const [syncNonce, setSyncNonce] = useState(0)
   const awaitingSyncRef = useRef(false)
 
@@ -61,8 +62,8 @@ export function CloudAccountPanel({
 
     setErrorMsg(null)
     setInfoMsg(null)
-    setConfirmSignOutPending(false)
-  }, [isOpen])
+    setRemainingCount(0)
+  }, [isOpen, syncSummary.userId])
 
   useEffect(() => {
     if (!isOpen || !awaitingSyncRef.current || (syncSummary.state === 'syncing' || syncSummary.state === 'retrying')) return
@@ -165,15 +166,17 @@ export function CloudAccountPanel({
   }
 
   const handleAttemptSignOut = async () => {
-    if (syncSummary.pendingCount > 0 && !confirmSignOutPending) {
-      setConfirmSignOutPending(true)
-      return
-    }
     setBusy(true)
     try {
-      await onSignOut(true)
-      setConfirmSignOutPending(false)
+      const remaining = await onSignOut(confirmSignOutPending)
+      if (remaining) {
+        setRemainingCount(remaining)
+        return
+      }
+      setRemainingCount(0)
       setInfoMsg('已安全退出登录，本地已清理云端缓存')
+    } catch {
+      setErrorMsg('无法确认本地保存状态，已取消退出。请先复制或导出当前内容。')
     } finally {
       setBusy(false)
     }
@@ -262,8 +265,8 @@ export function CloudAccountPanel({
 
               {confirmSignOutPending && (
                 <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-600 dark:text-amber-400">
-                  还有 {syncSummary.pendingCount}{' '}
-                  条笔记尚未同步上云，退出后将清理云端缓存，确认仍要退出？
+                  还有 {remainingCount}{' '}
+                  项修改或永久删除尚未同步，退出将丢弃这些操作，确认仍要退出？
                 </div>
               )}
 
