@@ -149,6 +149,7 @@ export default function TiptapEditor(props: Props) {
 }
 
 function Session(props: Props & { initial: JSONContent; conflict: boolean; recover: () => void }) {
+  const titleClass = 'w-full bg-transparent outline-none text-2xl sm:text-3xl font-bold tracking-tight mb-2 font-writing text-[var(--text-primary)] placeholder:text-[var(--text-muted)]'
   const { note, initial, readOnly, bridge } = props
   const latest = useRef(props)
   latest.current = props
@@ -546,14 +547,19 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
       }}
     >
       <div className="mx-auto max-w-[var(--editor-content-max-width,760px)] min-h-full">
-        <input
-          aria-label="笔记标题"
-          className="w-full bg-transparent outline-none text-2xl sm:text-3xl font-bold tracking-tight mb-2 font-writing text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-          value={note.title}
-          readOnly={readOnly}
-          placeholder="无标题笔记"
-          onChange={(ev) => props.onTitleChange(ev.target.value)}
-        />
+        {readOnly ? (
+          <h1 className={titleClass} style={{ overflowWrap: 'anywhere' }}>
+            {note.title || '无标题笔记'}
+          </h1>
+        ) : (
+          <input
+            aria-label="笔记标题"
+            className={titleClass}
+            value={note.title}
+            placeholder="无标题笔记"
+            onChange={(ev) => props.onTitleChange(ev.target.value)}
+          />
+        )}
         <div className="folio-tags">
           <TagBar
             tags={note.tags}

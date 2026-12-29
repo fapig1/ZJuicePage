@@ -2987,7 +2987,7 @@ export function App() {
         onOpenCloudSync={openCloud}
       />
 
-      {(library === undefined || scratchpadOpen) && <ScratchpadWidget
+      {!(volume && chapters.length) && (library === undefined || scratchpadOpen) && <ScratchpadWidget
         isOpen={scratchpadOpen}
         onToggle={() => setScratchpadOpen((v) => !v)}
         onClose={() => setScratchpadOpen(false)}

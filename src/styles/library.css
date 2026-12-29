@@ -625,8 +625,9 @@ article:focus-within .lib-short {
     max-width: 132px;
   }
 }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse), (max-width: 767px) {
   .lib-short {
+    gap: 4px;
     opacity: 1;
     position: static;
     margin: 0 10px 6px;
@@ -637,8 +638,12 @@ article:focus-within .lib-short {
     width: 44px;
     height: 44px;
   }
-  .lib-short button {
-    padding: 11px;
+  .lib-short button.btn.btn-micro {
+    width: 36px;
+    height: 36px;
+  }
+  .lib-short button[data-tone="danger"] {
+    margin-left: 8px;
   }
   .library .lib-card {
     height: auto;

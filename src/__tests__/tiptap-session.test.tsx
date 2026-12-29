@@ -1262,3 +1262,13 @@ it.each([true, false])('trims slash heading with prefix %s', async (prefix) => {
   click('.ink-blocks button')
   expect(node().querySelector('h3')?.textContent).toBe('Peterson’s Solution')
 })
+
+it('uses a wrapping heading only while reading', async () => {
+  await mount('Body', true)
+  const heading = host.querySelector('h1')!
+  expect(heading.textContent).toBe('Test')
+  expect(heading.style.overflowWrap).toBe('anywhere')
+  expect(host.querySelector('input[aria-label="笔记标题"]')).toBeNull()
+  await mount('Body')
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="笔记标题"]')?.value).toBe('Test')
+})

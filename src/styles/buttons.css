@@ -165,6 +165,8 @@ dialog button.btn.btn-micro { width: 36px; height: 36px; }
 }
 @media (hover: none), (max-width: 767px), (pointer: coarse) {
   .sidebar-note { --note-action-size: 36px; }
+  .outline-actions { gap: 8px; }
+  .outline-actions button.btn.btn-micro { width: 36px; height: 36px; }
   .folder-actions button.btn.btn-micro { width: 36px; height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {

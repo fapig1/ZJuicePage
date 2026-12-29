@@ -302,7 +302,7 @@ export function Sidebar(props: SidebarProps) {
             value={searchQuery}
             onChange={(e) => onChangeSearch(e.target.value)}
             placeholder="搜索标题、正文或标签"
-            className="w-full pl-8 pr-14 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
+            className="w-full pl-8 pr-14 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] transition-colors"
           />
           <button className="btn btn-tool search-trigger" title="全局搜索" aria-label="全局搜索" onClick={props.onSearchAll}>
             {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
