@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Note, PendingHardDelete } from '../types/note'
 import * as db from '../lib/db'
+import { tabId } from '../lib/utils'
 import { cleanupUnusedLocalImages, MAX_COMPRESSED_BYTES } from '../lib/images'
 import { downloadForkImage } from '../lib/share'
 import { flushHardDeletes, subscribeToRemoteChanges, SyncCoordinator } from '../lib/sync'
@@ -153,4 +154,88 @@ it('aborts an unresponsive image request after 15 seconds', async () => {
   const result = expect(downloadForkImage('https://example.test/a')).rejects.toThrow('aborted')
   await vi.advanceTimersByTimeAsync(15000)
   await result
+})
+
+it('saves a new note in place and rebases typing over an upload and push acknowledgement', async () => {
+  const first = { ...base, serverVersion: null, content: '![](local-img://pic)' }
+  expect(await db.putNote(first, first)).toBeUndefined()
+  const [uploaded] = await db.updateExistingNotes([first], live => ({
+    ...live, content: '![](sb-img://u/pic.png)', localRevision: 2,
+  }))
+  await db.updateExistingNotes([uploaded], live => ({ ...live, serverVersion: 4, serverUpdatedAt: 'push' }))
+  const { saved, original } = await db.saveEditorNote({ ...first, content: first.content + '继续输入', localRevision: 2 }, first)
+  expect(original).toBeUndefined()
+  expect(saved).toMatchObject({ id: first.id, content: uploaded.content + '继续输入', localRevision: 3, serverVersion: 4 })
+  await db.putNote({ ...saved, title: '改标题', localRevision: 4 }, saved)
+  expect(await db.getAllNotes()).toEqual([{ ...saved, title: '改标题', localRevision: 4 }])
+})
+
+it('retargets pending keystrokes and subsequent autosaves to a single conflict copy', async () => {
+  await db.putNote(base)
+  await db.putNote(edited, base)
+  const other = { ...edited, content: '另一页' }
+  const { saved, original } = await db.saveEditorNote(other, base)
+  expect(original).toEqual(edited)
+  expect(saved.id).not.toBe(base.id)
+  let current = db.continueOnCopy(saved, { ...other, content: '另一页继续' })
+  expect(await db.putNote(current, saved)).toBeUndefined()
+  for (const text of ['输入', '保存', '再保存']) {
+    const next = { ...current, localRevision: current.localRevision + 1, content: current.content + text }
+    expect(await db.putNote(next, current)).toBeUndefined()
+    current = next
+  }
+  expect(await db.getAllNotes()).toHaveLength(2)
+  expect(await db.getNote(base.id)).toEqual(edited)
+  expect(await db.getNote(saved.id)).toMatchObject({ content: '另一页继续输入保存再保存' })
+})
+
+it.each([
+  [1, 3, 'u', false],
+  [2, 3, 'u', true],
+  [3, 3, 'u', true],
+  [1, 4, 'u', true],
+  [1, 3, 'other', true],
+] as const)('restores a draft against revision %i, server %i and owner %s', async (localRevision, serverVersion, ownerId, conflict) => {
+  const live = { ...base, localRevision, serverVersion, ownerId }
+  await db.putNote(live)
+  localStorage.setItem('inkflow_recovery_drafts:closed', JSON.stringify({ a: edited }))
+  expect(await db.flushRecoveryDraftsToDb()).toBe(1)
+  expect(await db.getNote('a')).toEqual(conflict ? live : edited)
+  const records = await db.getAllNotes()
+  expect(records).toHaveLength(conflict ? 2 : 1)
+  if (conflict) expect(records.find(n => n.id !== 'a')?.content).toBe(edited.content)
+})
+
+it('clears current and legacy editor drafts only after a committed save', async () => {
+  await db.putNote(base)
+  const key = 'folio:unsaved:u:a'
+  for (const suffix of ['', ':' + tabId, ':otherTab']) localStorage.setItem(key + suffix, 'draft')
+  const fail = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+    throw new DOMException('quota', 'QuotaExceededError')
+  })
+  await expect(db.putNote(edited, base)).rejects.toThrow()
+  fail.mockRestore()
+  expect(localStorage.getItem(key + ':' + tabId)).toBe('draft')
+  expect(localStorage.getItem(key)).toBe('draft')
+  await db.putNote(edited, base)
+  expect(localStorage.getItem(key + ':' + tabId)).toBeNull()
+  expect(localStorage.getItem(key)).toBeNull()
+  expect(localStorage.getItem(key + ':otherTab')).toBe('draft')
+})
+
+it('only returns image candidates from records submitted for deletion', async () => {
+  const queue = ['restored', 'missing', 'trash'].map(id => ({ ...deletion, id, candidateImagePaths: ['u/' + id] }))
+  await db.hardDeleteNotes(queue.map(n => n.id), queue)
+  const remove = vi.fn(async () => ({ error: null }))
+  const client = { from: () => ({
+    select: () => ({ eq: () => ({ in: () => ({ data: [
+      { id: 'restored', is_deleted: false, version: 4 }, { id: 'trash', is_deleted: true, version: 4 },
+    ] }) }) }),
+    delete: () => ({ eq: () => ({ in: remove }) }),
+  }) } as unknown as SupabaseClient
+  const deleted = await flushHardDeletes(client, 'u', queue)
+  expect(remove).toHaveBeenCalledWith('id', ['trash'])
+  expect(deleted).toEqual([queue[2]])
+  expect(deleted.flatMap(n => n.candidateImagePaths)).toEqual(['u/trash'])
+  expect(await db.getPendingHardDeletes()).toEqual([])
 })

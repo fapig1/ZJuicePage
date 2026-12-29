@@ -32,6 +32,7 @@ import { extractMarkdownImageRefs, normalizeTags } from './markdown'
 import { generateId } from './utils'
 
 export async function flushHardDeletes(client: SupabaseClient, userId: string, queue: PendingHardDelete[], signal?: AbortSignal) {
+  const deleted: PendingHardDelete[] = []
   for (let offset = 0; offset < queue.length; offset += 50) {
     signal?.throwIfAborted()
     const batch = queue.slice(offset, offset + 50)
@@ -43,15 +44,17 @@ export async function flushHardDeletes(client: SupabaseClient, userId: string, q
     const safe = batch.filter(({ id, expectedServerVersion }) => {
       const row = rows.get(id)
       return row && !(expectedServerVersion != null && row.version > expectedServerVersion && row.is_deleted === false)
-    }).map(item => item.id)
+    })
     signal?.throwIfAborted()
     if (safe.length) {
-      const result = await client.from('notes').delete().eq('user_id', userId).in('id', safe)
+      const result = await client.from('notes').delete().eq('user_id', userId).in('id', safe.map(item => item.id))
       if (result.error) throw new SyncFault('删除', { status: result.status, code: result.error.code,
         message: formatPostgrestError(result.error, '删除云端笔记') })
+      deleted.push(...safe)
     }
     await deletePendingHardDeletes(ids)
   }
+  return deleted
 }
 
 const PAGE_SIZE = 1000
@@ -468,7 +471,7 @@ export class SyncCoordinator {
     note: Note,
     supabase: SupabaseClient,
     userId: string,
-    onNoteContentReplaced?: (noteId: string, fromUrl: string, toUrl: string) => void,
+    onNoteContentReplaced?: (committed: Note, fromUrl: string, toUrl: string) => void,
     signal?: AbortSignal,
   ): Promise<{ note: Note; blocked: boolean } | null> {
     const { localIds } = extractMarkdownImageRefs(note.content)
@@ -489,11 +492,8 @@ export class SyncCoordinator {
       }
 
       try {
-        const storagePath = await uploadLocalImageIdempotent(localId, userId, supabase)
-        const fromUrl = `local-img://${localId}`
-        const toUrl = `sb-img://${storagePath}`
+        await uploadLocalImageIdempotent(localId, userId, supabase)
         changed = true
-        onNoteContentReplaced?.(note.id, fromUrl, toUrl)
       } catch (err) {
         if (err instanceof Error && classify(err) === 'network_transient')
           throw new SyncFault('图片上传', { message: err.message })
@@ -525,6 +525,9 @@ export class SyncCoordinator {
     const migrated = Array.from(replacements)
       .filter(([, path]) => nextNote.content.includes('sb-img://' + path))
       .map(([id]) => id)
+    for (const id of migrated) {
+      onNoteContentReplaced?.(nextNote, 'local-img://' + id, 'sb-img://' + replacements.get(id))
+    }
     await cleanupUnusedLocalImages(migrated, [nextNote]).catch(console.warn)
     return { note: nextNote, blocked }
   }
@@ -609,7 +612,7 @@ export class SyncCoordinator {
   async fullSync(params: {
     supabase: SupabaseClient
     userId: string
-    onNoteContentReplaced?: (noteId: string, fromUrl: string, toUrl: string) => void
+    onNoteContentReplaced?: (committed: Note, fromUrl: string, toUrl: string) => void
     signal?: AbortSignal
     onNotePushed?: (noteId: string, serverVersion: number, serverUpdatedAt: string) => void
   }): Promise<FullSyncOutcome> {
@@ -621,8 +624,8 @@ export class SyncCoordinator {
       const pendingDeletes = (await getPendingHardDeletes()).filter(
         (d) => d.ownerId === userId,
       )
-      await flushHardDeletes(supabase, userId, pendingDeletes, params.signal)
-      const candidateImagePaths = pendingDeletes.flatMap(item => item.candidateImagePaths)
+      const deleted = await flushHardDeletes(supabase, userId, pendingDeletes, params.signal)
+      const candidateImagePaths = deleted.flatMap(item => item.candidateImagePaths)
 
       params.signal?.throwIfAborted()
       // 2. Paginated full pull

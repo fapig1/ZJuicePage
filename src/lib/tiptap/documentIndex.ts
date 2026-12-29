@@ -18,6 +18,7 @@ export interface EditorBridge {
   jump: (pos: number) => void
   replace: (from: string, to: string) => void
   dirty: () => boolean
+  transferFocus?: (copyId: string) => void
 }
 
 // All offsets are PM positions. Annotation bodies never enter the plain text index.

@@ -15,6 +15,17 @@ export function imageAtUrl(url: string) {
   )
 }
 
+export function replaceMarkdownImageRef(
+  content: string,
+  fromUrl: string,
+  toUrl: string,
+): string {
+  return content.replace(imageAtUrl(fromUrl), (match, alt: string) => {
+    const start = alt.length + 4
+    return match.slice(0, start) + toUrl + match.slice(start + fromUrl.length)
+  })
+}
+
 export const figureLayout =
   /^<!--foliotip-figure:v1 width=(narrow|mid|medium|full) align=(left|center|right)(?: size=([1-9]\d*)x([1-9]\d*))?(?: caption=(next|title))?-->$/
 

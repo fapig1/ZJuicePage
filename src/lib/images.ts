@@ -1,5 +1,5 @@
 import { markSessionLocalImage, protectedIds } from './storageHealth'
-import { imageAtUrl } from './imageMarkdown'
+import { imageAtUrl, replaceMarkdownImageRef } from './imageMarkdown'
 import { dimensionsOf, measureImage } from './imageDimensions'
 import type { ImageDimensions } from '../types/note'
 import { ImageDownloadQueue, type ImagePriority } from './imageViewportManager'
@@ -249,16 +249,7 @@ export async function uploadLocalImageIdempotent(
   return task
 }
 
-export function replaceMarkdownImageRef(
-  content: string,
-  fromUrl: string,
-  toUrl: string,
-): string {
-  return content.replace(imageAtUrl(fromUrl), (match, alt: string) => {
-    const start = alt.length + 4
-    return match.slice(0, start) + toUrl + match.slice(start + fromUrl.length)
-  })
-}
+export { replaceMarkdownImageRef }
 
 // Explicit deletion and completed uploads bypass the age and undo grace period.
 // Check both unsaved in-memory edits and committed changes from other tabs.

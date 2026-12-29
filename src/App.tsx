@@ -61,6 +61,10 @@ import { TopBar } from './components/TopBar'
 import { DEFAULT_TYPOGRAPHY } from './components/TypographyPopover'
 import {
   clearImageCache,
+  clearEditorUnsavedDraft,
+  continueOnCopy,
+  rebaseEditorNote,
+  saveEditorNote,
   deleteMeta,
   flushRecoveryDraftsToDb,
   ownRecoveryBuffer,
@@ -483,6 +487,24 @@ export function App() {
   useEffect(ownRecoveryBuffer, [])
   const editBases = useRef(new Map<string, Note>())
   const writing = useRef(new Map<string, Note>())
+  const refreshEditBases = useCallback((fresh: Note[]) => {
+    if (!editBases.current.size) return
+    const byId = new Map(fresh.map(note => [note.id, note]))
+    for (const [id, base] of editBases.current) {
+      const dirty = dirtyNotesRef.current.get(id)
+      if (!dirty && !writing.current.has(id)) {
+        editBases.current.delete(id)
+        continue
+      }
+      const live = byId.get(id)
+      if (!live || !dirty) continue
+      const next = rebaseEditorNote(dirty, base, live)
+      if (next) {
+        editBases.current.set(id, live)
+        dirtyNotesRef.current.set(id, next)
+      }
+    }
+  }, [])
   const [deletes, setDeletes] = useState<Awaited<ReturnType<typeof getPendingHardDeletes>>>([])
   const queuedDeletes = useRef(deletes)
   const refreshDeletes = useCallback(async () => {
@@ -509,6 +531,7 @@ export function App() {
       void getAllNotes().then(fresh => {
         if (closed) return
         if (busy()) return reload()
+        refreshEditBases(fresh)
         setNotes(sortNotes(mergeReloadedNotesWithDirty(fresh, dirtyNotesRef.current)))
         void refreshDeletes().catch(console.warn)
       }).catch(console.warn)
@@ -525,7 +548,7 @@ export function App() {
       bc?.close()
       channelRef.current = null
     }
-  }, [refreshDeletes])
+  }, [refreshDeletes, refreshEditBases])
 
   const notifyOtherTabs = useCallback((noteId?: string) => {
     try {
@@ -557,63 +580,86 @@ export function App() {
     [pushToast],
   )
 
-  const perNoteWrites=useRef(new Map<string,Promise<void>>())
-  const persistNoteToDb = useCallback((note: Note): Promise<void> => {
-    const previous=perNoteWrites.current.get(note.id)
-    writing.current.set(note.id, note)
-    const write = async () => {
-      const copy = await putNote(note, editBases.current.get(note.id))
-      if (copy) {
-        pushToast('其他窗口已修改原文，本页编辑已另存为多窗口冲突副本', 'warning')
-        const fresh = await getAllNotes()
-        setNotes(sortNotes(mergeReloadedNotesWithDirty(fresh, dirtyNotesRef.current)))
-      }
-      if (writing.current.get(note.id) === note && !dirtyNotesRef.current.has(note.id)) {
-        editBases.current.delete(note.id)
-      } else if (!copy) editBases.current.set(note.id, note)
-      trySilentPersistence()
-    }
-    const writePromise = (previous ? previous.catch(() => {}).then(write) : write()).finally(() => {
-      if (perNoteWrites.current.get(note.id) === writePromise) {
-        perNoteWrites.current.delete(note.id)
-        writing.current.delete(note.id)
-      }
-      pendingWritesRef.current.delete(writePromise)
-    })
-    perNoteWrites.current.set(note.id,writePromise)
-    pendingWritesRef.current.add(writePromise)
-    return writePromise
-  }, [pushToast])
-
+  const perNoteWrites = useRef(new Map<string, Promise<void>>())
   const flushDirtyNoteNow = useCallback(
-    async (noteId: string) => {
-      if (bridge.current?.id===noteId && !bridge.current.flush()) throw new Error('无法安全写回草稿')
-      const timer = saveTimersRef.current.get(noteId)
-      if (timer !== undefined) {
-        window.clearTimeout(timer)
-        saveTimersRef.current.delete(noteId)
+    async function flush(noteId: string): Promise<void> {
+      if (bridge.current?.id === noteId && !bridge.current.flush()) throw new Error('无法安全写回草稿')
+      // Keep later edits in the map until we know which note the first save committed.
+      const previous = perNoteWrites.current.get(noteId)
+      if (previous) {
+        await previous
+        if (dirtyNotesRef.current.has(noteId)) return flush(noteId)
+        return
       }
+      const timers = saveTimersRef.current
+      window.clearTimeout(timers.get(noteId))
+      timers.delete(noteId)
       const dirty = dirtyNotesRef.current.get(noteId)
-      if (!dirty) return perNoteWrites.current.get(noteId)
-
+      if (!dirty) return
+      const base = editBases.current.get(noteId) ?? dirty
       dirtyNotesRef.current.delete(noteId)
-      try {
-        await persistNoteToDb(dirty)
-        void takeSnapshot(dirty,'auto')
-      } catch (err) {
-        handleLocalSaveFailure(dirty, err)
-        throw err
+      writing.current.set(noteId, dirty)
+
+      const write = async () => {
+        const result = await saveEditorNote(dirty, base).catch(err => {
+          handleLocalSaveFailure(dirty, err)
+          throw err
+        })
+        const { saved, original } = result
+        const editor = bridge.current?.id === noteId ? bridge.current :
+          rightBridge.current?.id === noteId ? rightBridge.current : null
+        if (original) editor?.flush()
+        const pending = dirtyNotesRef.current.get(noteId)
+        if (!pending && !editor?.dirty()) {
+          clearEditorUnsavedDraft(base.ownerId, noteId)
+          removeRecoveryDraft(noteId)
+        }
+        writing.current.delete(noteId)
+        editBases.current.delete(noteId)
+        if (original) {
+          window.clearTimeout(timers.get(noteId))
+          timers.delete(noteId)
+          dirtyNotesRef.current.delete(noteId)
+          const next = pending ? continueOnCopy(saved, pending) : saved
+          editBases.current.set(saved.id, saved)
+          if (pending) dirtyNotesRef.current.set(saved.id, next)
+          const list = sortNotes([next, ...notesRef.current.map(n => n.id === noteId ? original : n)])
+          notesRef.current = list
+          setNotes(list)
+          editor?.transferFocus?.(saved.id)
+          if (activeNoteIdRef.current === noteId) setActiveNoteId(saved.id)
+          setPane(prev => prev?.mode === 'note' && prev.id === noteId ? { ...prev, id: saved.id } : prev)
+          pushToast('其他窗口已修改原文，本页编辑已另存为多窗口冲突副本', 'warning')
+          if (pending) {
+            await flush(saved.id)
+            removeRecoveryDraft(noteId)
+            clearEditorUnsavedDraft(base.ownerId, noteId)
+          }
+        } else {
+          if (pending) editBases.current.set(noteId, saved)
+          const next = pending ? rebaseEditorNote(pending, dirty, saved) ?? pending : saved
+          if (pending) dirtyNotesRef.current.set(noteId, next)
+          notesRef.current = notesRef.current.map(n => n.id === noteId ? next : n)
+          setNotes(notesRef.current)
+        }
+        trySilentPersistence()
+        void takeSnapshot(saved, 'auto')
+        notifyOtherTabs(saved.id)
+        if (!dirtyNotesRef.current.size && !writing.current.size) {
+          setIsSavingLocally(false)
+          setLocalSaveError(null)
+        }
       }
-      if (!dirtyNotesRef.current.has(noteId)) {
-        removeRecoveryDraft(noteId)
-      }
-      notifyOtherTabs(noteId)
-      if (dirtyNotesRef.current.size === 0) {
-        setIsSavingLocally(false)
-        setLocalSaveError(null)
-      }
+      const promise = write().finally(() => {
+        perNoteWrites.current.delete(noteId)
+        writing.current.delete(noteId)
+        pendingWritesRef.current.delete(promise)
+      })
+      perNoteWrites.current.set(noteId, promise)
+      pendingWritesRef.current.add(promise)
+      return promise
     },
-    [handleLocalSaveFailure, notifyOtherTabs, persistNoteToDb],
+    [handleLocalSaveFailure, notifyOtherTabs, pushToast],
   )
 
   const flushAllDirtyNotes = useCallback(async () => {
@@ -645,6 +691,7 @@ export function App() {
   const reloadNotesFromDb = useCallback(async (valid: () => boolean = () => true) => {
     const fresh = await getAllNotes()
     if (!valid()) return
+    refreshEditBases(fresh)
     const all = sortNotes(mergeReloadedNotesWithDirty(fresh, new Map([...writing.current, ...dirtyNotesRef.current])))
     notesRef.current = all
     setNotes(all)
@@ -653,7 +700,7 @@ export function App() {
       const firstActive = recent(all, loadLibrary()) ?? all.find(n => !n.isDeleted)
       return firstActive ? firstActive.id : null
     })
-  }, [])
+  }, [refreshEditBases])
 
   const intentionalSignOut = useRef(false)
   const flightRef = useRef(new SyncFlight())
@@ -710,8 +757,11 @@ export function App() {
           const outcome = await coordinatorRef.current.fullSync({
             supabase: client, signal,
             userId,
-            onNoteContentReplaced: (noteId, fromUrl, toUrl) => {
+            onNoteContentReplaced: (committed, fromUrl, toUrl) => {
               if (!valid()) return
+              const noteId = committed.id
+              const base = editBases.current.get(noteId)
+              if (base && base !== committed && rebaseEditorNote(base, base, committed)) editBases.current.set(noteId, committed)
               if (rightBridge.current?.id === noteId && activeNoteIdRef.current !== noteId) rightBridge.current.replace(fromUrl,toUrl)
               if (activeNoteIdRef.current === noteId) {
                 if(bridge.current)bridge.current.replace(fromUrl,toUrl)
@@ -722,6 +772,7 @@ export function App() {
                 dirtyNotesRef.current.set(noteId, {
                   ...dirty,
                   content: replaceMarkdownImageRef(dirty.content, fromUrl, toUrl),
+                  localRevision: Math.max(dirty.localRevision, committed.localRevision + 1),
                 })
               }
               setNotes((prev) =>
@@ -731,12 +782,15 @@ export function App() {
                   return {
                     ...n,
                     content: nextContent,
+                    localRevision: Math.max(n.localRevision, committed.localRevision),
                   }
                 }),
               )
             },
             onNotePushed: (noteId, serverVersion, serverUpdatedAt) => {
               if (!valid()) return
+              const base = editBases.current.get(noteId)
+              if (base) editBases.current.set(noteId, { ...base, serverVersion, serverUpdatedAt })
               const dirty = dirtyNotesRef.current.get(noteId)
               if (dirty) {
                 dirtyNotesRef.current.set(noteId, {
@@ -1121,32 +1175,14 @@ export function App() {
       }
 
       const timer = window.setTimeout(() => {
-        saveTimersRef.current.delete(noteId)
-        const latest = dirtyNotesRef.current.get(noteId)
-        if (!latest) return
-        dirtyNotesRef.current.delete(noteId)
-
-        void persistNoteToDb(latest)
-          .then(() => {
-            if (!dirtyNotesRef.current.has(noteId)) {
-              void takeSnapshot(latest,'auto')
-              removeRecoveryDraft(noteId)
-            }
-            notifyOtherTabs(noteId)
-            if (dirtyNotesRef.current.size === 0) {
-              setIsSavingLocally(false)
-              setLocalSaveError(null)
-            }
-            scheduleCloudPush()
-          })
-          .catch((err) => {
-            handleLocalSaveFailure(latest, err)
-          })
+        void flushDirtyNoteNow(noteId).then(scheduleCloudPush).catch(() => {
+          // The write path keeps the latest draft and reports storage failures.
+        })
       }, 250)
 
       saveTimersRef.current.set(noteId, timer)
     },
-    [handleLocalSaveFailure, notifyOtherTabs, persistNoteToDb, scheduleCloudPush],
+    [flushDirtyNoteNow, scheduleCloudPush],
   )
 
   const handleSelectNote = useCallback(
@@ -1194,6 +1230,7 @@ export function App() {
         lastSyncedAt: null,
       }
       await putNote(newNote)
+      editBases.current.delete(newNote.id)
       notifyOtherTabs(newNote.id)
       notesRef.current = sortNotes([newNote, ...notesRef.current])
       setNotes((prev) => sortNotes([newNote, ...prev]))
@@ -1259,6 +1296,7 @@ export function App() {
         lastSyncedAt: null,
       }
       await putNote(newNote)
+      editBases.current.delete(newNote.id)
       notifyOtherTabs(newNote.id)
       notesRef.current = sortNotes([newNote, ...notesRef.current])
       setNotes((prev) => sortNotes([newNote, ...prev]))

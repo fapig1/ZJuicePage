@@ -1,4 +1,5 @@
 import { generateId, tabId } from './utils'
+import { privateImagePattern, replaceMarkdownImageRef } from './imageMarkdown'
 import { dimensionsOf, measureImage } from './imageDimensions'
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type {
@@ -307,31 +308,74 @@ export async function commitSyncMerge(baseline: Note[], saves: Note[], deletes: 
   })
 }
 
-function conflictCopy(note: Note): Note {
-  return { ...note, id: generateId(), title: note.title + '（多窗口冲突副本）',
+function conflictCopy(note: Note, id = generateId()): Note {
+  return { ...note, id, title: note.title + '（多窗口冲突副本）',
     serverVersion: null, serverUpdatedAt: null, lastSyncedAt: null, localRevision: 1,
     isDeleted: false, syncStatus: 'pending' }
 }
 
-export async function putNote(note: Note, base?: Note) {
-  return withDbRetry('保存本地笔记', async db => {
-    if (!base) {
-      await db.put('notes', note)
-      return
+export function clearEditorUnsavedDraft(ownerId: Note['ownerId'], noteId: string) {
+  const prefix = `folio:unsaved:${ownerId}:${noteId}`
+  try {
+    localStorage.removeItem(prefix + ':' + tabId)
+    localStorage.removeItem(prefix)
+    window.dispatchEvent(new CustomEvent('folio:draft-cleared', { detail: prefix }))
+  } catch { /* IndexedDB already committed, storage may be restricted */ }
+}
+
+// An upload can commit while a debounced write is waiting for the transaction.
+// Accept only the exact URL substitutions produced by our uploader.
+export function rebaseEditorNote(note: Note, base: Note, live: Note): Note | undefined {
+  if (live.ownerId !== base.ownerId || live.title !== base.title ||
+      live.isDeleted !== base.isDeleted || live.isPinned !== base.isPinned ||
+      (live.folder ?? '') !== base.folder || JSON.stringify(live.tags) !== JSON.stringify(base.tags)) return
+  let content = note.content
+  if (live.content !== base.content) {
+    let expected = base.content
+    for (const [, scheme, path] of live.content.matchAll(privateImagePattern())) {
+      if (scheme !== 'sb-img' || !path.startsWith(live.ownerId + '/')) continue
+      const dot = path.lastIndexOf('.')
+      if (dot <= path.indexOf('/') + 1) continue
+      const id = path.slice(path.indexOf('/') + 1, dot)
+      const from = 'local-img://' + id
+      if (!expected.includes(from)) continue
+      expected = replaceMarkdownImageRef(expected, from, 'sb-img://' + path)
+      content = replaceMarkdownImageRef(content, from, 'sb-img://' + path)
     }
+    if (expected !== live.content) return
+  }
+  return { ...note, content, localRevision: Math.max(note.localRevision, live.localRevision + 1),
+    serverVersion: live.serverVersion, serverUpdatedAt: live.serverUpdatedAt, lastSyncedAt: live.lastSyncedAt }
+}
+
+// Transfer keystrokes received while the conflicting write was in flight.
+export function continueOnCopy(saved: Note, pending: Note): Note {
+  return { ...conflictCopy(pending, saved.id), localRevision: saved.localRevision + 1 }
+}
+
+export async function saveEditorNote(note: Note, base: Note) {
+  return withDbRetry('保存本地笔记', async db => {
     const tx = db.transaction('notes', 'readwrite')
     void tx.done.catch(() => {})
-    const live = await tx.store.get(note.id)
-    if (!live || live.localRevision !== base.localRevision || live.ownerId !== base.ownerId ||
-        live.updatedAt !== base.updatedAt || live.content !== base.content || live.title !== base.title) {
-      const copy = conflictCopy(note)
-      await tx.store.add(copy)
-      await tx.done
-      return copy
-    }
-    await tx.store.put({ ...note, serverVersion: live.serverVersion, serverUpdatedAt: live.serverUpdatedAt })
+    const row = await tx.store.get(note.id)
+    const live = row && normalizeNoteRecord(row)
+    const next = live ? rebaseEditorNote(note, base, live) : note
+    const saved = next ?? conflictCopy(note)
+    if (next) await tx.store.put(saved)
+    else await tx.store.add(saved)
     await tx.done
+    return { saved, original: next ? undefined : live }
   })
+}
+
+export async function putNote(note: Note, base?: Note) {
+  if (base) {
+    const { saved, original } = await saveEditorNote(note, base)
+    clearEditorUnsavedDraft(base.ownerId, note.id)
+    return original ? saved : undefined
+  }
+  await withDbRetry('保存本地笔记', db => db.put('notes', note))
+  clearEditorUnsavedDraft(note.ownerId, note.id)
 }
 
 export async function putNotes(notes: Note[], expected: Note[] = []): Promise<void> {
@@ -667,9 +711,11 @@ async function restoreBuffer(key: string) {
       const tx = db.transaction('notes', 'readwrite')
       const live = await tx.store.get(draft.id)
       if (!live || live.content !== draft.content || live.title !== draft.title ||
-          live.folder !== draft.folder || live.isDeleted !== draft.isDeleted ||
+          live.folder !== draft.folder || live.isDeleted !== draft.isDeleted || live.isPinned !== draft.isPinned ||
           JSON.stringify(live.tags) !== JSON.stringify(draft.tags)) {
-        await tx.store.put(live ? conflictCopy(draft) : draft)
+        const newer = !live || (draft.localRevision > live.localRevision && draft.ownerId === live.ownerId &&
+          (draft.serverVersion ?? null) === (live.serverVersion ?? null))
+        await tx.store.put(newer ? draft : conflictCopy(draft))
         restored++
       }
       await tx.done
