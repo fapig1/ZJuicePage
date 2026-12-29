@@ -38,6 +38,22 @@
   padding: 8px 0 8px 6px;
   text-align: left;
 }
+.tree-folder-actions {
+  flex: 0 0 24px;
+  margin: 0 4px 0 8px;
+}
+.tree-folder-actions:empty {
+  pointer-events: none;
+}
+@media (hover: none), (pointer: coarse), (max-width: 767px) {
+  .tree-folder-actions {
+    flex-basis: 36px;
+  }
+  .tree-folder-actions button.btn.btn-micro {
+    width: 36px;
+    height: 36px;
+  }
+}
 .tree-row span {
   overflow: hidden;
   white-space: nowrap;

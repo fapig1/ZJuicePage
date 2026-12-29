@@ -180,7 +180,9 @@ export function Worktree({
             <span>{node.name}</span>
             <small>{node.path ? node.count : node.notes.length}</small>
           </button>
-          {node.path && <Actions item={node} actions={actions} />}
+          <div className="tree-folder-actions" aria-hidden={node.path ? undefined : true}>
+            {node.path && <Actions item={node} actions={actions} />}
+          </div>
         </div>
         {!folded && (
           <div className="tree-level">
