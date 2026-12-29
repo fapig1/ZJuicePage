@@ -1957,14 +1957,14 @@ export function App() {
   }, [])
 
   const handleForkSharedNote = useCallback(
-    async (snapshot: SharedNoteSnapshot) => {
+    async (snapshot: SharedNoteSnapshot, reader: SupabaseClient | null, allowedOrigin?: string) => {
       try {
         const { note: forkedNote, clonedImages, failedImages } =
           await forkSharedNoteToLocalNote({
             snapshot,
             ownerId: userId,
             isOnline,
-            allowedOrigin: getSupabaseConfig()?.url,
+            allowedOrigin,
           })
 
         await putNote(forkedNote)
@@ -1990,10 +1990,10 @@ export function App() {
         if (
           snapshot.mode === 'cloud' &&
           snapshot.shareToken &&
-          supabaseClient &&
+          reader &&
           isOnline
         ) {
-          void incrementSharedNoteForkBestEffort(supabaseClient, snapshot.shareToken)
+          void incrementSharedNoteForkBestEffort(reader, snapshot.shareToken)
         }
 
         if (failedImages > 0) {
@@ -2021,7 +2021,6 @@ export function App() {
       notifyOtherTabs,
       pushToast,
       scheduleCloudPush,
-      supabaseClient,
       userId,
       viewMode,
     ],

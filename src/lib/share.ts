@@ -1,3 +1,5 @@
+import { getSupabaseConfig } from './supabase'
+import { encodeCloudInvite } from './supabaseEnv'
 import { publishShareImages, SHARED_IMAGES_BUCKET } from './shareImages'
 export { SHARED_IMAGES_BUCKET, isShareSchemaMissingError } from './shareImages'
 import { privateImagePattern, transformOutsideFences } from './imageMarkdown'
@@ -190,6 +192,8 @@ export function buildShareUrl(target: ShareTarget, baseHref?: string): string {
   url.hash = ''
   if (target.mode === 'cloud') {
     url.searchParams.set(SHARE_QUERY_PARAM, target.token)
+    const config = getSupabaseConfig()
+    if (config) url.hash = encodeCloudInvite(config)
   } else {
     url.searchParams.set(SHARE_DATA_QUERY_PARAM, target.data)
   }

@@ -35,6 +35,7 @@ import {
   stripShareParamsFromUrl,
   stripUnresolvableImagesForLocalShare,
 } from '../lib/share'
+import { decodeCloudInvite } from '../lib/supabaseEnv'
 import { SCHEMA_SQL } from '../lib/supabase'
 import type { Note, OwnedShareRecord, SharedNoteSnapshot } from '../types/note'
 
@@ -94,6 +95,35 @@ async function waitForCondition(
 }
 
 describe('share URL helpers', () => {
+  it.each(['runtime', 'env'])('shares notes and collections with the same public %s invite', (source) => {
+    const key = 'inkflow_supabase_config'
+    const config = { url: 'https://foliodemo.invalid', anonKey: 'sb_publishable_testing' }
+    const previous = localStorage.getItem(key)
+    try {
+      vi.stubEnv('VITE_SUPABASE_URL', source === 'env' ? config.url : '')
+      vi.stubEnv('VITE_SUPABASE_ANON_KEY', source === 'env' ? config.anonKey : '')
+      localStorage.setItem(key, JSON.stringify(config))
+      const base = 'https://example.org/ZJuicePage/'
+      const links = ['note', 'collection'].map(token =>
+        buildShareUrl({ mode: 'cloud', token }, base + '?share_data=old#old'))
+      expect(links[0]).toContain('?share=note#foliotip-cloud:v1:')
+      expect(links[1]).toBe(links[0].replace('share=note', 'share=collection'))
+      expect(stripShareParamsFromUrl(links[0])).toBe(base)
+      localStorage.removeItem(key)
+      const hash = new URL(links[0]).hash.slice(1)
+      expect(decodeCloudInvite(hash)).toMatchObject({ ...config, error: '' })
+      expect(localStorage.getItem(key)).toBeNull()
+      const own = JSON.stringify({ ...config, url: 'https://reader.invalid' })
+      localStorage.setItem(key, own)
+      expect(decodeCloudInvite(hash)).toMatchObject(config)
+      expect(localStorage.getItem(key)).toBe(own)
+    } finally {
+      vi.unstubAllEnvs()
+      if (previous === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, previous)
+    }
+  })
+
   it('parses, builds, and strips share params for root and /ZJuicePage/ subpath origins', () => {
     expect(parseShareFromLocation('?share=tok_1234567890abcdef')).toEqual({
       mode: 'cloud',
