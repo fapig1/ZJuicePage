@@ -1,7 +1,7 @@
 import type { TokenizerAndRendererExtension } from 'marked'
 import { escapeHtml } from './utils'
 import { parser } from '@lezer/markdown'
-import { findMathRanges, isEscaped } from './math'
+import { findMathRanges, isEscaped, plainTextWithMath } from './math'
 import type { Note } from '../types/note'
 
 export interface WikiLink {
@@ -57,12 +57,14 @@ export function wikiLinks(source: string): WikiLink[] {
 
 // Strip attributes before clipping, even if the snippet begins inside a long payload.
 export function visibleText(source: string) {
-  return publicMarkdown(source)
-    .replace(/<\/?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(new RegExp(wikiSyntax, 'g'), (_, target, label) => label || target)
-    .replace(/[*_~\x60=#]+/g, '')
+  return plainTextWithMath(publicMarkdown(source), (text) =>
+    text
+      .replace(/<\/?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, '')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(new RegExp(wikiSyntax, 'g'), (_, target, label) => label || target)
+      .replace(/[*_~\x60=#]+/g, ''),
+  )
     .replace(/\s+/g, ' ')
     .trim()
 }

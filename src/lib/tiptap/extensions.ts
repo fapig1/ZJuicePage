@@ -375,9 +375,9 @@ const Protocol = Extension.create({
       new InputRule({
         find: (text) => {
           if (!text.endsWith('\\)') && !text.endsWith('\\]')) return null
-          const m = findInlineMathMatches(text).at(-1)
+          const m = findInlineMathMatches(text, true).at(-1)
           if (!m || m.to !== text.length || text[m.from] !== '\\') return null
-          const block = matchBlockMathAt(text, 0, { allowBlockquote: false })
+          const block = matchBlockMathAt(text, 0, { allowBlockquote: false, input: true })
           return {
             index: block ? 0 : m.from,
             text: text.slice(block ? 0 : m.from),
@@ -478,7 +478,7 @@ const Protocol = Extension.create({
           const formulas: string[] = []
           let pos = 0
           while (pos < text.length) {
-            const m = matchBlockMathAt(text, pos, { allowBlockquote: false })
+            const m = matchBlockMathAt(text, pos, { allowBlockquote: false, input: true })
             if (!m || m.tex.includes('\ufffc')) return null
             formulas.push(m.tex)
             pos = m.rawEnd
@@ -510,7 +510,7 @@ const Protocol = Extension.create({
       new PasteRule({
         find: (text) => {
           if (!text.includes('$') && !text.includes('\\')) return null
-          const matches = findInlineMathMatches(text).filter((m) => !m.displayMode)
+          const matches = findInlineMathMatches(text, true).filter((m) => !m.displayMode)
           if (!matches.length) return null
           return matches.map((m) => ({
             index: m.from,
@@ -563,7 +563,7 @@ const Protocol = Extension.create({
               else if (node.textContent.trim() === '\\[') openAt = result.length
               else if (openAt >= 0 && node.textContent.trim() === '\\]') {
                 const text = [...result.slice(openAt), node].map((n) => n.textContent).join('\n')
-                const block = matchBlockMathAt(text, 0, { allowBlockquote: false })
+                const block = matchBlockMathAt(text, 0, { allowBlockquote: false, input: true })
                 const start = openAt
                 openAt = -1
                 if (block) {

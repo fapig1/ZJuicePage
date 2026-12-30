@@ -334,3 +334,10 @@ it('lets the latest outline or search jump take over until manual scrolling', ()
     expect(heading).not.toHaveBeenCalled()
   } finally { vi.useRealTimers() }
 })
+
+it('indexes equality inside TeX', () => {
+  expect(searchNotes([note('math', '\\(a=b\\)')], 'a=b')[0]).toMatchObject({
+    id: 'math',
+    group: '正文命中',
+  })
+})

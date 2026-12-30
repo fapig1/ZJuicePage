@@ -65,7 +65,7 @@ describe('live preview LaTeX math', () => {
   })
 
   it('previews bracket pairs and parenthesized TeX', () => {
-    const el = mount('\\[a\\]\\[b\\]\nx \\(c\\)\ntail')
+    const el = mount('\\[\na\n\\]\n$$b$$\n\\[ordinary\\]\nx \\(c\\)\n<div>\\(skip\\)</div>\ntail')
     expect(el.querySelectorAll('.cm-md-math-block')).toHaveLength(2)
     expect(el.querySelectorAll('.cm-md-math-inline')).toHaveLength(1)
   })

@@ -693,7 +693,8 @@ describe('SharedNoteView and ShareModal DOM behavior', () => {
     const { encoded } = await encodeLocalSharePayload({
       title: '分享的公式笔记',
       content:
-        annotations + '\n\n![图](https://example.org/a.png "分享图注")\n<!--foliotip-figure:v1 width=mid align=center caption=title-->\n\n核心公式 $E = mc^2$ 和 \\(x\\)\n\n\\[a\\]\\[b\\]\n\n<script>window.__xss=1</script><img src="x" onerror="window.__xss=2" />',
+        annotations +
+        '\n\n![图](https://example.org/a.png "分享图注")\n<!--foliotip-figure:v1 width=mid align=center caption=title-->\n\n核心公式 $E = mc^2$ 和 \\(x\\)\n\n\\[\na\n\\]\n\n$$b$$\n\n<script>window.__xss=1</script><img src="x" onerror="window.__xss=2" />',
       tags: ['物理'],
       authorLabel: '爱因斯坦',
     })

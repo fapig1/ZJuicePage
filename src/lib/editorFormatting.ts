@@ -4,7 +4,7 @@ import type { EditorState } from '@codemirror/state'
 import type { FormatAction } from '../components/EditorToolbar'
 import { computeEmphasisFlanking } from './emphasisFlanking'
 import { type HighlightColor, type HighlightMatch, findHighlightRanges } from './highlight'
-import { isEscaped, scanInlineMathAt } from './math'
+import { findInlineMathMatches, isEscaped, scanInlineMathAt } from './math'
 
 export interface FormatTransactionSpec {
   changes: { from: number; to: number; insert: string }
@@ -118,7 +118,7 @@ function analyzeEmphasisMatches(line: string, marker: EmphasisMarker): Delimiter
   while (i < line.length) {
     const ch = line[i]
     if (ch === '\\') {
-      i += 2
+      i = scanInlineMathAt(line, i).match?.to ?? i + 2
       continue
     }
     if (ch === '`') {
@@ -744,53 +744,15 @@ function applyInlineCodeToggle(state: EditorState): FormatTransactionSpec | null
   }
 }
 
-function findInlineMathSpans(line: string): Array<InlineSpan & { delimLen: 1 | 2 }> {
-  const spans: Array<InlineSpan & { delimLen: 1 | 2 }> = []
-  let i = 0
-  while (i < line.length) {
-    const ch = line[i]
-    if (ch === '\\') {
-      i += 2
-      continue
-    }
-    if (ch === '`') {
-      const closeEnd = findMatchingBacktickClose(line, i)
-      if (closeEnd !== null) {
-        i = closeEnd
-        continue
-      }
-      while (i < line.length && line[i] === '`') {
-        i += 1
-      }
-      continue
-    }
-    if (ch === '$') {
-      const scan = scanInlineMathAt(line, i)
-      if (scan.match) {
-        spans.push({
-          from: scan.match.from,
-          to: scan.match.to,
-          innerFrom: scan.match.from + scan.match.delimLen,
-          innerTo: scan.match.to - scan.match.delimLen,
-          delimLen: scan.match.delimLen,
-        })
-        i = scan.match.to
-        continue
-      }
-      if (scan.skipTo !== undefined) {
-        i = scan.skipTo
-        continue
-      }
-      if (i + 1 < line.length && line[i + 1] === '$') {
-        while (i < line.length && line[i] === '$') {
-          i += 1
-        }
-        continue
-      }
-    }
-    i += 1
-  }
-  return spans
+function findInlineMathSpans(line: string) {
+  return findInlineMathMatches(line).map(({ from, to, delimLen, displayMode }) => ({
+    from,
+    to,
+    delimLen,
+    displayMode,
+    innerFrom: from + delimLen,
+    innerTo: to - delimLen,
+  }))
 }
 
 function applyInlineMathToggle(state: EditorState): FormatTransactionSpec | null {
@@ -819,7 +781,7 @@ function applyInlineMathToggle(state: EditorState): FormatTransactionSpec | null
   if (sel.empty) {
     const enclosing = spans.find((s) => s.from < startInLine && startInLine < s.to)
     if (enclosing) {
-      if (enclosing.delimLen !== 1) return null
+      if (enclosing.displayMode) return null
       const core = lineText.slice(enclosing.innerFrom, enclosing.innerTo)
       const cursorInCore = Math.min(
         Math.max(0, startInLine - enclosing.innerFrom),
@@ -864,11 +826,11 @@ function applyInlineMathToggle(state: EditorState): FormatTransactionSpec | null
     (s) => s.innerFrom === startInLine && s.innerTo === endInLine,
   )
   if (exactOuterSpan) {
-    if (exactOuterSpan.delimLen !== 1) return null
-    const newFrom = sel.from - 1
+    if (exactOuterSpan.displayMode) return null
+    const newFrom = sel.from - exactOuterSpan.delimLen
     const newTo = newFrom + selected.length
     return {
-      changes: { from: sel.from - 1, to: sel.to + 1, insert: selected },
+      changes: { from: newFrom, to: sel.to + exactOuterSpan.delimLen, insert: selected },
       selection: isReversed ? { anchor: newTo, head: newFrom } : { anchor: newFrom, head: newTo },
     }
   }
@@ -876,7 +838,7 @@ function applyInlineMathToggle(state: EditorState): FormatTransactionSpec | null
   if (outerLeft === 0 && outerRight === 0) {
     const exactInnerSpan = spans.find((s) => s.from === startInLine && s.to === endInLine)
     if (exactInnerSpan) {
-      if (exactInnerSpan.delimLen !== 1) return null
+      if (exactInnerSpan.displayMode) return null
       const core = lineText.slice(exactInnerSpan.innerFrom, exactInnerSpan.innerTo)
       return {
         changes: { from: sel.from, to: sel.to, insert: core },

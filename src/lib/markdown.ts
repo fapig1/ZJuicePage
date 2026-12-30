@@ -17,6 +17,7 @@ import {
 import {
   type TextRange,
   findMathRanges,
+  plainTextWithMath,
   findNextBlockMathStart,
   findNextInlineMathStart,
   matchBlockMathAt,
@@ -651,15 +652,16 @@ export function extractExcerpt(content: string, maxLen = 110): string {
     .replace(/^[ \t]*(?=[^\n]*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/gm, '')
     .replace(/^\s*\|.*\|\s*$/gm, row => row.replace(/\|/g, ' '))
   const withoutHighlights = stripHighlightDelimiters(withoutFences.replace(/<\/?mark\b[^>]*>/gi,'').replace(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gim,''))
-  const withoutMathDelims = replaceMathRanges(withoutHighlights, (tex) => tex.trim())
-  const plain = withoutMathDelims
-    .replace(/<br\s*\/?>/gi,' ')
-    .replace(/!\[(?:\\.|[^\]\\])*\]\([^\s)]*(?:[ \t]+"(?:\\.|[^"\\])*")?\)/g, '[图片]')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^\s*(?:>\s?)+/gm, '')
-    .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, '')
-    .replace(/[`*_~]/g, '')
+  const plain = plainTextWithMath(withoutHighlights, (text) =>
+    text
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/!\[(?:\\.|[^\]\\])*\]\([^\s)]*(?:[ \t]+"(?:\\.|[^"\\])*")?\)/g, '[图片]')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/^\s*(?:>\s?)+/gm, '')
+      .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, '')
+      .replace(/[`*_~]/g, ''),
+  )
     .replace(/\s+/g, ' ')
     .trim()
 
@@ -693,7 +695,7 @@ export function extractMarkdownImageRefs(content: string): {
   localIds: string[]
   sbPaths: string[]
 } {
-  const withoutFences = stripFencedCodeBlocks(content)
+  const withoutFences = replaceMathRanges(stripFencedCodeBlocks(content), () => ' ')
   const localIds = new Set<string>()
   const sbPaths = new Set<string>()
 

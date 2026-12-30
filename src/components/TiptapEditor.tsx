@@ -359,7 +359,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           const html = data?.getData('text/html')
           const math =
             /\\[\[(]|\$\$/.test(plain) &&
-            findMathRanges(plain).some((m) => m.isBlock || plain[m.from] === '\\')
+            findMathRanges(plain, [], true).some((m) => m.isBlock || plain[m.from] === '\\')
           if (math && (e.isActive('tableCell') || e.isActive('tableHeader'))) return false
           if (
             html &&

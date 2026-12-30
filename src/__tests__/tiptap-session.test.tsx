@@ -4,7 +4,7 @@ import { promoteInlineImage } from '../lib/tiptap/mediaViews'
 import { alignColumn, jumpEnd } from '../components/BlockTools'
 import { OutlinePanel } from '../components/OutlinePanel'
 import { exitBlock } from '../lib/tiptap/extensions'
-import { tiptapToMarkdown } from '../lib/tiptap/markdownCodec'
+import { markdownToTiptap, tiptapToMarkdown } from '../lib/tiptap/markdownCodec'
 import { MarkdownEditor } from '../components/MarkdownEditor'
 import { EditorView } from '@codemirror/view'
 
@@ -1277,6 +1277,8 @@ it('uses a wrapping heading only while reading', async () => {
 
 it.each([
   { plain: '\\[a\\]\\[b\\]', count: 2 },
+  { plain: '\\[ 1024\\times4KB=4096KB \\]\\[ =\\boxed{4MB} \\]', count: 2 },
+  { plain: '文字 \\[x\\] 文字', count: 1 },
   { plain: '\\[a\\] \\[b\\]', html: '<p>\\[a\\] \\[b\\]</p>', count: 2 },
   { plain: 'a\\(x\\)', html: '<p>a\\(x\\)</p>', count: 1 },
   { plain: '\\[\na+b\n\\]', count: 1 },
@@ -1388,4 +1390,19 @@ it('does not merge display delimiters across code, headings, or marked text', as
   expect(content).not.toContain('blockMath')
   expect(content.match(/inlineMath/g)).toHaveLength(2)
   expect(content).toContain('literal')
+})
+
+it.each(['[普通]', '\\[a\\]'])('keeps literal paste after more typing %s', async (plain) => {
+  await mount('')
+  const e = node().editor
+  act(() => {
+    e.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true }),
+    )
+    dispatchClipboardPaste(e.view.dom, { plain })
+    e.commands.insertContent('后')
+  })
+  const md = tiptapToMarkdown(e.getJSON())
+  expect(e.state.doc.textContent).toBe(plain + '后')
+  expect(markdownToTiptap(md).content?.[0].content?.[0].text).toBe(plain + '后')
 })
