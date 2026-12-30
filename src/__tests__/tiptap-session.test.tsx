@@ -1406,3 +1406,126 @@ it.each(['[普通]', '\\[a\\]'])('keeps literal paste after more typing %s', asy
   expect(e.state.doc.textContent).toBe(plain + '后')
   expect(markdownToTiptap(md).content?.[0].content?.[0].text).toBe(plain + '后')
 })
+
+const allocation = String.raw`2. 必须掌握的计算公式
+连续分配
+\[
+物理块号=起始块号+逻辑块号
+\]
+文件需要的数据块数量
+\[
+数据块数量=\left\lceil\frac{文件大小}{每块可存储的数据大小}\right\rceil
+\]
+索引块能存放的地址数量
+\[
+N=\frac{磁盘块大小}{指针大小}
+\]
+UNIX 混合索引最大文件大小
+\[
+S=(D+N+N^2+N^3)\times B
+\]
+位图大小
+\[
+位图大小(Byte)=\frac{磁盘总容量}{磁盘块大小\times8}
+\]`
+const allocationLines = allocation.split('\n')
+const formulas = allocationLines.filter((_, i) => i % 4 === 3)
+function blocks(doc: ReturnType<typeof markdownToTiptap>) {
+  const result: string[] = []
+  function walk(n: typeof doc) {
+    if (n.type === 'blockMath') result.push(n.attrs!.tex)
+    n.content?.forEach(walk)
+  }
+  walk(doc)
+  return result
+}
+
+it.each([
+  ['LF', allocation],
+  ['CRLF', allocation.replaceAll('\n', '\r\n')],
+  ['lastSpace', allocation + ' '],
+  ['close1', allocation.replaceAll('\\]', '\\] ')],
+  ['closeTab', allocation.replaceAll('\\]', '\\]\t')],
+  ['openTab', allocation.replaceAll('\\[', '\\[\t')],
+])('loads, rewrites and pastes allocation formulas %s', async (id, plain) => {
+  const doc = markdownToTiptap(plain)
+  expect(tiptapToMarkdown(doc)).toBe(plain)
+  expect(blocks(doc)).toEqual(id === 'openTab' ? [] : formulas)
+  const md = tiptapToMarkdown({ type: 'doc', content: doc.content })
+  expect(markdownToTiptap(md).content).toEqual(doc.content)
+  await mount('')
+  const e = node().editor
+  act(() => dispatchClipboardPaste(e.view.dom, { plain }))
+  expect(blocks(e.getJSON())).toEqual(formulas)
+  expect(blocks(markdownToTiptap(tiptapToMarkdown(e.getJSON())))).toEqual(formulas)
+})
+
+const heading = '<h3>' + allocationLines[0] + '</h3>'
+const paragraphs = (tag = '') => allocationLines.slice(1).map((line) =>
+  tag && ['\\[', '\\]'].includes(line)
+    ? '<p><' + tag + '>' + line + '</' + tag + '></p>'
+    : '<p>' + line + '</p>',
+).join('')
+
+it.each([
+  ['ol', '<ol start="2"><li><p>必须掌握的计算公式</p>' + paragraphs() + '</li></ol>'],
+  ['ul', '<ul><li>' + paragraphs() + '</li></ul>'],
+  ['quoteForced', heading + '<blockquote>' + paragraphs() + '</blockquote>'],
+  ...['strong', 'em'].map((t) => [t, paragraphs(t)]),
+  ...['strong', 'em', 'b'].map((t) => ['h' + t, heading + paragraphs(t)]),
+  ...[3, 4].map((n) => ['hbr' + n, heading + '<p>' + allocationLines.slice(5 - n, 5).join('<br>') + '</p>']),
+])('converts rich clipboard %s and undoes as one edit', async (id, html) => {
+  await mount('')
+  const e = node().editor
+  const expected = id.startsWith('hbr') ? formulas.slice(0, 1) : formulas
+  act(() => dispatchClipboardPaste(e.view.dom, { html, plain: allocation }))
+  e.state.doc.check()
+  if (id === 'ol') expect(e.getJSON().content![0].attrs?.start).toBe(2)
+  expect(blocks(e.getJSON())).toEqual(expected)
+  expect(blocks(markdownToTiptap(tiptapToMarkdown(e.getJSON())))).toEqual(expected)
+  act(() => { e.commands.undo() })
+  expect(e.isEmpty).toBe(true)
+})
+
+it('retains marked prose around mixed paragraph and break formulas', async () => {
+  await mount('')
+  const e = node().editor
+  const html = '<p><strong>before</strong><br>\\[</p><p>x<br>\\]<br>\\[a\\]\\[b\\]<br><em>after</em></p>'
+  act(() => dispatchClipboardPaste(e.view.dom, { html, plain: allocation }))
+  expect(blocks(e.getJSON())).toEqual(['x', 'a', 'b'])
+  expect(e.getHTML()).toContain('<strong>before</strong>')
+  expect(e.getHTML()).toContain('<em>after</em>')
+})
+
+it('keeps a required leading list paragraph and rejects unsafe pairs', async () => {
+  await mount('')
+  const e = node().editor
+  const html = [
+    '<ul><li><p>\\[</p><p>ok</p><p>\\]</p></li><li><p>\\[</p></li><li><p>x</p><p>\\]</p></li></ul>',
+    '<p>\\[<br><br>\\]</p>',
+    '<p>\\[</p><h1>x</h1><p>\\]</p>',
+    '<p>\\[</p><p><code>x</code></p><p>\\]</p>',
+    '<p><a href="https://example.org">\\[</a></p><p>x</p><p>\\]</p>',
+    '<pre><code>\\[\nx\n\\]</code></pre>',
+    '<table><tr><td><p>\\[</p><p>x</p><p>\\]</p></td></tr></table>',
+    '<p>\\[<br>unfinished</p>',
+  ].join('')
+  act(() => dispatchClipboardPaste(e.view.dom, { html, plain: allocation }))
+  e.state.doc.check()
+  expect(blocks(e.getJSON())).toEqual(['ok'])
+  expect(e.state.doc.textContent).toContain('unfinished')
+})
+
+it('protects literal brackets, hard breaks and explicit plain paste', async () => {
+  for (const text of ['[普通]', '\\[  \nx\n\\]']) expect(blocks(markdownToTiptap(text))).toEqual([])
+  await mount('')
+  const e = node().editor
+  act(() => {
+    e.view.dom.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'v', ctrlKey: true, shiftKey: true, bubbles: true,
+    }))
+    dispatchClipboardPaste(e.view.dom, { plain: allocation, html: paragraphs() })
+  })
+  expect(blocks(e.getJSON())).toEqual([])
+  expect(e.state.doc.textContent).toContain('\\[')
+})

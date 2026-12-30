@@ -10,7 +10,7 @@ import { GapCursor } from '@tiptap/pm/gapcursor'
 import { TextSelection } from '@tiptap/pm/state'
 import { canJoin, ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model'
+import type { Node as PMNode, ResolvedPos, Schema } from '@tiptap/pm/model'
 import { DOMSerializer, Fragment, Slice } from '@tiptap/pm/model'
 import {
   getChangedRanges,
@@ -320,6 +320,102 @@ function insideTableCell(pos: ResolvedPos) {
   return false
 }
 
+const mathContainers = new Set([
+  'orderedList', 'bulletList', 'taskList', 'listItem', 'taskItem', 'blockquote',
+])
+
+// Only split a paragraph where a complete formula was consumed. Untouched
+// ranges retain their original breaks, marks, inline atoms and paragraph attrs.
+function pastedMath(content: Fragment, schema: Schema): Fragment {
+  const result: PMNode[] = []
+  const pending: PMNode[] = []
+  function flush() {
+    if (!pending.length) return
+    const lines: { parent: PMNode; from: number; to: number; text: string | null }[] = []
+    for (const parent of pending) {
+      let from = 0
+      let parts: PMNode[] = []
+      function line(to: number) {
+        const text = parts.map((n) => n.text ?? '').join('')
+        const delimiter = ['\\[', '\\]'].includes(text.trim())
+        const safe = parts.every((n) => n.isText && n.marks.every(
+          (mark) => delimiter && ['bold', 'italic'].includes(mark.type.name),
+        ))
+        lines.push({ parent, from, to, text: safe ? text : null })
+      }
+      parent.forEach((n, offset) => {
+        if (n.type.name === 'hardBreak') {
+          line(offset)
+          from = offset + n.nodeSize
+          parts = []
+        } else parts.push(n)
+      })
+      line(parent.content.size)
+    }
+    let cursor = 0
+    function preserve(end: number) {
+      while (cursor < end) {
+        const { parent, from } = lines[cursor++]
+        while (cursor < end && lines[cursor].from !== 0) cursor++
+        result.push(parent.cut(from, lines[cursor - 1].to))
+      }
+    }
+    let open = -1
+    for (let i = 0; i < lines.length; i++) {
+      const text = lines[i].text
+      if (text === null) {
+        open = -1
+        continue
+      }
+      if (text.trim() === '\\[') {
+        open = i
+        continue
+      }
+      if (open >= 0 && text.trim() !== '\\]') continue
+      if (open < 0 && !text.trimStart().startsWith('\\[')) continue
+      const start = open < 0 ? i : open
+      open = -1
+      const source = lines.slice(start, i + 1).map((l) => l.text).join('\n')
+      const blocks: PMNode[] = []
+      let pos = 0
+      while (pos < source.length) {
+        const match = matchBlockMathAt(source, pos, { input: true, allowBlockquote: false })
+        if (!match || match.tex.includes('\ufffc')) break
+        blocks.push(schema.nodes.blockMath.create({ tex: match.tex }))
+        pos = match.rawEnd
+      }
+      if (blocks.length && pos === source.length) {
+        preserve(start)
+        result.push(...blocks)
+        cursor = i + 1
+      }
+    }
+    preserve(lines.length)
+    pending.length = 0
+  }
+  content.forEach((node) => {
+    if (node.type.name === 'paragraph') {
+      pending.push(node)
+      return
+    }
+    flush()
+    if (mathContainers.has(node.type.name)) {
+      let inner = pastedMath(node.content, schema)
+      if (inner !== node.content) {
+        if (['listItem', 'taskItem'].includes(node.type.name) &&
+            inner.firstChild?.type.name === 'blockMath')
+          inner = inner.addToStart(schema.nodes.paragraph.create())
+        if (node.type.validContent(inner)) node = node.copy(inner)
+      }
+    }
+    result.push(node)
+  })
+  flush()
+  return result.every((node, i) => node === content.content[i]) && result.length === content.childCount
+    ? content
+    : Fragment.fromArray(result)
+}
+
 const Protocol = Extension.create({
   name: 'folioProtocol',
   priority: 1100,
@@ -493,7 +589,8 @@ const Protocol = Extension.create({
             $from.parentOffset !== 0 ||
             range.to !== $from.end() ||
             $from.parent.type.spec.code ||
-            state.doc.rangeHasMark(range.from, range.to, state.schema.marks.code)
+            state.doc.rangeHasMark(range.from, range.to, state.schema.marks.code) ||
+            (state.schema.marks.link && state.doc.rangeHasMark(range.from, range.to, state.schema.marks.link))
           )
             return
           const parent = $from.depth > 1 ? $from.node($from.depth - 1).type.name : 'doc'
@@ -522,7 +619,8 @@ const Protocol = Extension.create({
           const $from = state.doc.resolve(range.from)
           if (
             $from.parent.type.spec.code ||
-            state.doc.rangeHasMark(range.from, range.to, state.schema.marks.code)
+            state.doc.rangeHasMark(range.from, range.to, state.schema.marks.code) ||
+            (state.schema.marks.link && state.doc.rangeHasMark(range.from, range.to, state.schema.marks.link))
           )
             return
           const tex = String(match.data?.tex ?? '')
@@ -553,32 +651,8 @@ const Protocol = Extension.create({
               insideTableCell(view.state.selection.$from)
             )
               return slice
-            const result: PMNode[] = []
-            let openAt = -1
-            slice.content.forEach((node) => {
-              const plain =
-                node.type.name === 'paragraph' &&
-                node.content.content.every((n) => n.isText && !n.marks.length)
-              if (!plain) openAt = -1
-              else if (node.textContent.trim() === '\\[') openAt = result.length
-              else if (openAt >= 0 && node.textContent.trim() === '\\]') {
-                const text = [...result.slice(openAt), node].map((n) => n.textContent).join('\n')
-                const block = matchBlockMathAt(text, 0, { allowBlockquote: false, input: true })
-                const start = openAt
-                openAt = -1
-                if (block) {
-                  result.splice(
-                    start,
-                    result.length - start,
-                    view.state.schema.nodes.blockMath.create({ tex: block.tex }),
-                  )
-                  return
-                }
-              }
-              result.push(node)
-            })
-            if (result.length === slice.content.childCount) return slice
-            const content = Fragment.fromArray(result)
+            const content = pastedMath(slice.content, view.state.schema)
+            if (content === slice.content) return slice
             const open = Slice.maxOpen(content)
             return new Slice(
               content,

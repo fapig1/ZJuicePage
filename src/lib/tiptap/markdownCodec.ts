@@ -361,7 +361,15 @@ function readMarkdown(markdown: string, parser: Marked): J {
     for (let i = 0; i < tokens.length; i++) {
       const token = tokens[i]
       const from = rawOffset
-      consume(token.raw)
+      // Marked appends LF for any single trailing whitespace token after a list.
+      const raw = token.raw
+      const listTail =
+        token.type === 'list' &&
+        offset + raw.length === normalized.length &&
+        raw.endsWith('\n') &&
+        normalized.startsWith(raw.slice(0, -1), offset) &&
+        /[ \t]/.test(normalized.at(-1)!)
+      consume(listTail ? normalized.slice(offset) : raw)
       if (token.type === 'space') continue
       const { node: n, last } = readBlock(tokens, i, consume)
       i = last
@@ -637,9 +645,15 @@ function writeBlock(n: J): string {
             prefix +
             task +
             item
-              .content!.map(writeBlock)
-              .join('\n\n')
-              .replaceAll('\n', '\n' + ' '.repeat(prefix.length))
+              .content!.map((child) => {
+                const indent = '\n' + ' '.repeat(prefix.length)
+                // Marked expands tabs on indented list lines. Keep literal bracket
+                // continuations lazy so a trailing tab survives re-parsing.
+                return child.type === 'paragraph'
+                  ? writeBlock(child).replace(/\n(?!\\\[\t\n)/g, indent)
+                  : writeBlock(child).replaceAll('\n', indent)
+              })
+              .join('\n\n' + ' '.repeat(prefix.length))
           )
         })
         .join('\n')
