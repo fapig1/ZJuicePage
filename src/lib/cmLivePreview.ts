@@ -500,7 +500,7 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
         endLine.number > startLine.number
           ? state.doc.line(startLine.number + 1).from
           : match.from +
-            Math.max(0, state.doc.sliceString(match.from, match.to).indexOf('$$')) +
+            Math.max(0, state.doc.sliceString(match.from, match.to).search(/\$\$|\\\[/)) +
             2
 
       if (!selectionTouchesLines(state, match.from, match.to)) {

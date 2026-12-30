@@ -409,3 +409,128 @@ it.each(['note','answer'] as const)('refuses empty %s annotations', mode => {
 it('refuses live glosses without an anchor', () => {
   expect(fallbackReason(parse('<mark data-mode="gloss" data-body=""></mark>'))).toBeTruthy()
 })
+
+it('splits adjacent display pairs only on paste and persists them as dollar blocks', () => {
+  const source = String.raw`\[ 1024\times4KB=4096KB \]\[ =\boxed{4MB} \]
+\[ 索引项数量=\frac{磁盘块大小}{每个地址的大小} \] \[ 一级索引最大文件大小=索引项数量\times磁盘块大小 \]`
+  const doc = parsePastedMarkdown(source, '')
+  expect(doc.content?.map((n) => n.type)).toEqual(Array(4).fill('blockMath'))
+  expect(write(doc)).toContain('$$\n\n$$')
+  expect(renderMarkdown(source)).not.toContain('ink-math')
+  const html = renderMarkdown(write(doc))
+  expect(html.match(/ink-math-block/g)).toHaveLength(4)
+  expect(html).not.toContain('katex-error')
+})
+it.each([
+  '$$a$$$$b$$',
+  '\\(x\\)2',
+  'a\\( x \\)b',
+  '\\[\n\\begin{cases}a&b\\\\c&d\\end{cases}\n\\]',
+  '\\(a\\)\\(b\\)',
+  '中\\[a\\]文\\(b\\)',
+  '> \\[\n> x\n> \\]',
+  '\\[\n\\begin{aligned}\na&=b\\\\[6pt]\nc&=d\n\\end{aligned}\n\\]',
+])('round trips %s without snapshots', (source) => {
+  const doc = parse(source)
+  expect(JSON.stringify(doc.content)).toContain('Math')
+  expect(parse(write({ type: 'doc', content: doc.content })).content).toEqual(doc.content)
+  expect(renderMarkdown(source)).toContain('katex')
+})
+it.each([
+  '\\\\[a\\]',
+  '\\\\\\[a\\\\\\]',
+  '\\(a\nb\\)',
+  '\\[\\]',
+  '\\(\\)',
+  '（中文）',
+  '    \\[x\\]',
+  '~~~~\n\\[x\\]\n~~~~',
+  '``\\(x\\)``',
+  '<code>\\(x\\)</code>',
+  '[a](url\\(x\\))',
+])('protects %s', (source) => {
+  expect(renderMarkdown(source)).not.toContain('ink-math')
+  expect(JSON.stringify(parse(source).content)).not.toContain('Math')
+})
+
+it.each([
+  '共有 \\(1024\\) 个块',
+  '每块 \\(4\\) KB',
+  '费用 \\(12.50\\)',
+  '\\(1024\\)',
+  '\\(a\\)\\(b\\)',
+  '\\(x\\)2',
+  '$$a$$$$b$$',
+  '\\\\$x$',
+  '\\\\$$x$$2',
+])('preserves inline math in context %s', (source) => {
+  const doc = parse(source)
+  expect(JSON.stringify(doc.content)).toContain('inlineMath')
+  const md = write({ type: 'doc', content: doc.content })
+  expect(parse(md).content).toEqual(doc.content)
+  const html = renderMarkdown(md)
+  expect(html).toContain('ink-math-inline')
+  expect(html).not.toContain('katex-error')
+  if (!source.startsWith('\\\\')) expect(html).not.toContain('katex-display')
+})
+
+it('falls back to TeX parentheses for an internal dollar instead of truncating', () => {
+  const doc = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'inlineMath', attrs: { tex: 'a$b' } }] }],
+  }
+  expect(write(doc)).toBe('\\(a$b\\)')
+})
+
+it.each([
+  '[普通]',
+  '前[普通]后',
+  '[1]',
+  'a[0]',
+  '文本\\\n[第二行]',
+  '\\[1\\]',
+  '\\[普通\\](url)',
+  '\\[普通\\]',
+  '\\[a\\]\\[b\\]',
+  '\\[  \nx\n\\]',
+])('preserves escaped brackets %s without snapshots', (source) => {
+  const doc = parse(source)
+  expect(fallbackReason(doc)).toBeUndefined()
+  expect(JSON.stringify(doc.content)).not.toContain('Math')
+  const md = write({ type: 'doc', content: doc.content })
+  expect(parse(md).content).toEqual(doc.content)
+  expect(renderMarkdown(md)).not.toContain('ink-math')
+})
+it.each(['\\( |x| \\)', '$ |x| $'])('refuses lossy table math %s', (formula) => {
+  const md = '| A | B |\n| --- | --- |\n| ' + formula + ' | ok |'
+  expect(fallbackReason(parse(md))).toBe('Unescaped math pipe in table')
+  expect(diagnoseMarkdown(md)).toContainEqual(
+    expect.objectContaining({ line: 3, reason: '表格公式中的竖线未转义' }),
+  )
+})
+it.each(['\\( \\|x\\| \\)', '\\( P(A \\mid B) \\)'])('keeps safe table math %s', (formula) => {
+  const doc = parse('| A | B |\n| --- | --- |\n| ' + formula + ' | ok |')
+  expect(fallbackReason(doc)).toBeUndefined()
+  expect(doc.content![0].content![1].content).toHaveLength(2)
+  expect(parse(write({ type: 'doc', content: doc.content })).content).toEqual(doc.content)
+})
+it('keeps operations visible and excludes math images', () => {
+  expect(extractExcerpt('\\(a_1 * b_2 + c_3 * d_4\\)')).toBe('a_1 * b_2 + c_3 * d_4')
+  expect(extractExcerpt('$$a$$\n$$b$$')).toBe('a b')
+  expect(
+    extractMarkdownImageRefs('\\(![图](local-img://abc)\\) ![real](local-img://def)').localIds,
+  ).toEqual(['def'])
+})
+
+it.each([
+  '``\\[x\\]``',
+  '````\n\\[a\\]\n````',
+  '~~~\n\\[x\\]\n~~~',
+  '\\\\[x\\]',
+  '\\\\\\[x\\\\\\]',
+])('skips protected paste %s', (source) => {
+  expect(JSON.stringify(parsePastedMarkdown(source, '').content)).not.toContain('Math')
+})
+it('persists a bracket pair embedded in pasted text as inline math', () => {
+  expect(write(parsePastedMarkdown('文字 \\[x\\] 文字', ''))).toBe('文字 $x$ 文字')
+})

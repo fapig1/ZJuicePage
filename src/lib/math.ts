@@ -134,7 +134,7 @@ function leadingIndentWidth(line: string, startPos: number): number {
 export function matchBlockMathAt(
   text: string,
   lineStart: number,
-  options: { allowBlockquote?: boolean } = {},
+  options: { allowBlockquote?: boolean; input?: boolean } = {},
 ): BlockMathResult | null {
   const { allowBlockquote = true } = options
   if (lineStart >= text.length) return null
@@ -146,13 +146,36 @@ export function matchBlockMathAt(
   if (indent > 3) return null
 
   const afterIndent = bq.prefixLen + indent
-  if (
-    afterIndent + 1 >= firstLine.length ||
-    firstLine.charCodeAt(afterIndent) !== 36 ||
-    firstLine.charCodeAt(afterIndent + 1) !== 36
-  ) {
-    return null
+  const bracket = firstLine.startsWith('\\[', afterIndent)
+  // Persisted Markdown escapes ordinary brackets this way. Only explicit input
+  // accepts same-line pairs. Trailing spaces may encode a Markdown hard break.
+  if (bracket && !options.input && firstLine.length !== afterIndent + 2) return null
+  // Validate the entire run before consuming one pair. Marked will ask for the next
+  // token at rawEnd, giving every formula its own source snapshot and node.
+  if (bracket && firstLine.slice(afterIndent + 2).trim()) {
+    let pos = afterIndent
+    let first: MathMatch | undefined
+    let rawEnd = nextLineStart
+    while (pos < firstLine.length) {
+      if (!firstLine.startsWith('\\[', pos)) return null
+      const pair = scanInlineMathAt(firstLine, pos, true).match
+      if (!pair) return null
+      pos = pair.to
+      while (/[ \t]/.test(firstLine.charAt(pos))) pos++
+      if (!first && pos < firstLine.length) rawEnd = lineStart + pos
+      first ??= pair
+    }
+    if (!first) return null
+    return {
+      ...first,
+      from: lineStart,
+      to: rawEnd === nextLineStart ? contentEnd : rawEnd,
+      displayMode: true,
+      isBlock: true,
+      rawEnd,
+    }
   }
+  if (!bracket && !firstLine.startsWith('$$', afterIndent)) return null
 
   // Case 1: standalone single-line `$$ ... $$`
   const afterOpen = afterIndent + 2
@@ -204,8 +227,7 @@ export function matchBlockMathAt(
         const closePos = lineBq.prefixLen + closeIndent
         if (
           closePos + 1 < line.length &&
-          line.charCodeAt(closePos) === 36 &&
-          line.charCodeAt(closePos + 1) === 36 &&
+          line.startsWith(bracket ? '\\]' : '$$', closePos) &&
           /^[ \t]*$/.test(line.slice(closePos + 2))
         ) {
           const tex = bodyLines.join('\n')
@@ -238,8 +260,21 @@ export function matchBlockMathAt(
  * Enforces currency non-swallowing guards: if an unescaped `$` immediately followed by `[0-9]`
  * is encountered while scanning a `$ ... $` candidate, the candidate is immediately aborted.
  */
-export function scanInlineMathAt(text: string, start: number): InlineMathScanResult {
+export function scanInlineMathAt(text: string, start: number, input = false): InlineMathScanResult {
   if (start < 0 || start >= text.length) return { match: null }
+  if (text[start] === '\\' && text[start - 1] !== '\\') {
+    const close = input && text[start + 1] === '[' ? ']' : text[start + 1] === '(' ? ')' : ''
+    if (!close) return { match: null }
+    for (let i = start + 2; i < text.length && !/[\r\n]/.test(text[i]); i++) {
+      if (text[i] !== '\\' || text[i + 1] !== close || isEscaped(text, i)) continue
+      const tex = text.slice(start + 2, i)
+      if (!tex.trim()) break
+      return {
+        match: { from: start, to: i + 2, tex, displayMode: false, isBlock: false, delimLen: 2 },
+      }
+    }
+    return { match: null }
+  }
   if (text.charCodeAt(start) !== 36 /* $ */) return { match: null }
   if (isEscaped(text, start)) return { match: null }
 
@@ -358,6 +393,8 @@ export function findNextInlineMathStart(
   while (i < src.length) {
     const ch = src.charCodeAt(i)
     if (ch === 92 /* \ */) {
+      const match = scanInlineMathAt(src, i).match
+      if (match) return i
       i += 2
       continue
     }
@@ -421,13 +458,19 @@ function isFenceClosingLine(line: string, fence: { char: '`' | '~'; length: numb
  * Finds all valid inline math matches on a single textblock string, skipping escaped
  * characters, inline backtick code spans, and aborted currency `$` suffixes.
  */
-export function findInlineMathMatches(text: string): MathMatch[] {
+export function findInlineMathMatches(text: string, input = false): MathMatch[] {
   const results: MathMatch[] = []
   const abortedCurrencySuffixes = new Set<string>()
   let i = 0
   while (i < text.length) {
     const ch = text.charCodeAt(i)
     if (ch === 92 /* \ */) {
+      const match = scanInlineMathAt(text, i, input).match
+      if (match) {
+        results.push(match)
+        i = match.to
+        continue
+      }
       i += 2
       continue
     }
@@ -476,7 +519,11 @@ export function findInlineMathMatches(text: string): MathMatch[] {
  * Finds the next valid standalone block math start index in `src`, skipping fenced code blocks.
  * Used by Marked's `mathBlock.start(src)`.
  */
-export function findNextBlockMathStart(src: string): number {
+export function findNextBlockMathStart(
+  src: string,
+  skipPartialLine = false,
+  input = false,
+): number {
   let lineStart = 0
   let fence: { char: '`' | '~'; length: number } | null = null
 
@@ -499,8 +546,9 @@ export function findNextBlockMathStart(src: string): number {
       continue
     }
 
-    const match = matchBlockMathAt(src, lineStart, { allowBlockquote: false })
-    if (match) {
+    const match = matchBlockMathAt(src, lineStart, { allowBlockquote: false, input })
+    // Marked passes the paragraph suffix without its first character.
+    if (match && (!skipPartialLine || lineStart > 0)) {
       return lineStart
     }
 
@@ -517,16 +565,43 @@ export function findNextBlockMathStart(src: string): number {
 export function findMathRanges(
   docText: string,
   excludedRanges: TextRange[] = [],
+  input = false,
 ): MathMatch[] {
   const results: MathMatch[] = []
   let lineStart = 0
 
+  let fence: ReturnType<typeof parseFenceMarker> = null
+  const protectedRanges: TextRange[] = []
+  for (const hit of docText.matchAll(
+    /<(pre|code|div|section|article|aside|details|summary|table|ul|ol|li|p|h[1-6]|header|footer|nav|main|blockquote|script|style|textarea)\b[^>]*>[\s\S]*?<\/\1>|\]\((?:<[^<>\n]*>|(?:\\.|[^\\)\s])+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)/gi,
+  )) {
+    protectedRanges.push({ from: hit.index!, to: hit.index! + hit[0].length })
+  }
+  const protectedStart = (pos: number) => isRangeExcluded(pos, pos + 1, protectedRanges)
+  let afterBlank = true
+  let indentedCode = false
   while (lineStart < docText.length) {
     const { contentEnd, nextLineStart } = getLineEnd(docText, lineStart)
 
+    const line = docText.slice(lineStart, contentEnd)
+    const openFence = parseFenceMarker(line)
+    indentedCode =
+      (afterBlank || indentedCode) &&
+      /^(?:    |\t)/.test(line) &&
+      !/^\s*(?:[-*+]|\d+[.)])\s/.test(line)
+    afterBlank = !line.trim()
+    if (fence || openFence || indentedCode) {
+      fence = fence ? (isFenceClosingLine(line, fence) ? null : fence) : openFence
+      lineStart = nextLineStart
+      continue
+    }
     // Try standalone block math first (single-line or multi-line, optional blockquote prefix)
-    const blockMatch = matchBlockMathAt(docText, lineStart, { allowBlockquote: true })
-    if (blockMatch && !isRangeExcluded(blockMatch.from, blockMatch.to, excludedRanges)) {
+    const blockMatch = matchBlockMathAt(docText, lineStart, { allowBlockquote: true, input })
+    if (
+      blockMatch &&
+      !protectedStart(blockMatch.from) &&
+      !isRangeExcluded(blockMatch.from, blockMatch.to, excludedRanges)
+    ) {
       results.push({
         from: blockMatch.from,
         to: blockMatch.to,
@@ -542,10 +617,19 @@ export function findMathRanges(
     // Scan current line for inline `$ ... $` and mid-line `$$ ... $$`
     let i = lineStart
     while (i < contentEnd) {
-      if (docText.charCodeAt(i) === 36 /* $ */) {
-        const scan = scanInlineMathAt(docText, i)
+      if (docText.charCodeAt(i) === 96 && !isEscaped(docText, i)) {
+        const end = findMatchingBacktickClose(docText.slice(0, contentEnd), i)
+        if (end !== null) i = end
+        else while (docText.charCodeAt(i) === 96) i++
+        continue
+      }
+      if (docText[i] === '$' || docText[i] === '\\') {
+        const scan = scanInlineMathAt(docText, i, input)
         if (scan.match && scan.match.to <= contentEnd) {
-          if (!isRangeExcluded(scan.match.from, scan.match.to, excludedRanges)) {
+          if (
+            !protectedStart(i) &&
+            !isRangeExcluded(scan.match.from, scan.match.to, excludedRanges)
+          ) {
             results.push(scan.match)
             i = scan.match.to
             continue
@@ -561,7 +645,7 @@ export function findMathRanges(
             continue
           }
         }
-        if (i + 1 < contentEnd && docText.charCodeAt(i + 1) === 36) {
+        if (docText[i] === '$' && i + 1 < contentEnd && docText.charCodeAt(i + 1) === 36) {
           while (i < contentEnd && docText.charCodeAt(i) === 36) {
             i += 1
           }
@@ -575,4 +659,24 @@ export function findMathRanges(
   }
 
   return results
+}
+
+/** Keep TeX opaque while removing prose markup from snippets and search text. */
+export function plainTextWithMath(source: string, clean: (text: string) => string): string {
+  const ranges = findMathRanges(source)
+  if (!ranges.length) return clean(source)
+  // A link/image cleanup can discard a whole slot. Restore by index, not order.
+  let sentinel = '\uE000'
+  while (source.includes(sentinel)) sentinel += sentinel
+  let masked = ''
+  let last = 0
+  for (const [index, match] of ranges.entries()) {
+    const slot = sentinel + index + sentinel
+    masked += source.slice(last, match.from) + (match.isBlock ? ' ' + slot + ' ' : slot)
+    last = match.to
+  }
+  return clean(masked + source.slice(last)).replace(
+    new RegExp(sentinel + '(\\d+)' + sentinel, 'g'),
+    (raw, index) => ranges[Number(index)]?.tex.trim() ?? raw,
+  )
 }

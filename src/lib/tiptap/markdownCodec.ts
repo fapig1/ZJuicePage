@@ -37,7 +37,7 @@ function unsafe(reason: string): never {
 }
 const schema = getSchema(folioExtensions())
 
-const lexer = new Marked({
+const createLexer = (input: boolean) => new Marked({
   gfm: true,
   tokenizer: emphasisTokenizer,
   extensions: [
@@ -46,19 +46,22 @@ const lexer = new Marked({
     {
       name: 'blockMath',
       level: 'block',
-      start: findNextBlockMathStart,
+      start: (src) => findNextBlockMathStart(src, true, input),
       tokenizer(src) {
-        const m = matchBlockMathAt(src, 0, { allowBlockquote: false })
+        const m = matchBlockMathAt(src, 0, { allowBlockquote: false, input })
         if (m) return { type: 'blockMath', raw: src.slice(0, m.rawEnd), tex: m.tex }
       },
     },
     {
       name: 'folioInline',
       level: 'inline',
-      start: (src) => src.search(/==|<mark\b|\$/i),
+      start: (src) => src.search(/==|<mark\b|\$|\\[\[(]/i),
       tokenizer(src, tokens) {
-        if (src[0] === '$') {
-          const m = scanInlineMathAt(src, 0).match
+        if (
+          src[0] === '$' ||
+          (src[0] === '\\' && !tokens.at(-1)?.raw.endsWith('\\') && !this.lexer.state.inRawBlock)
+        ) {
+          const m = scanInlineMathAt(src, 0, input).match
           if (m) return { type: 'inlineMath', raw: src.slice(0, m.to), tex: m.tex }
           return
         }
@@ -76,6 +79,20 @@ const lexer = new Marked({
     },
   ],
 })
+
+const lexer = createLexer(false)
+const pasteLexer = createLexer(true)
+
+function hasUnsafeMathPipe(row: string, input = false) {
+  for (let i = 0; i < row.length; i++) {
+    if (row[i] !== '$' && row[i] !== '\\') continue
+    const math = scanInlineMathAt(row, i, input).match
+    if (!math) continue
+    if (/(?:^|[^\\])(?:\\\\)*\|/.test(math.tex)) return true
+    i = math.to - 1
+  }
+  return false
+}
 
 function imageAttrs(image: Tokens.Image) {
   if (
@@ -253,12 +270,7 @@ function block(t: Token): J {
     case 'table': {
       // Marked silently drops excess cells. Inspect raw rows before using its tokens.
       for (const line of t.raw.split('\n')) {
-        for (let i = line.indexOf('$'); i >= 0; i = line.indexOf('$', i + 1)) {
-          const math = scanInlineMathAt(line, i).match
-          if (math && /(?:^|[^\\])(?:\\\\)*\|/.test(math.tex))
-            unsafe('Unescaped math pipe in table')
-          if (math) i = math.to - 1
-        }
+        if (hasUnsafeMathPipe(line)) unsafe('Unescaped math pipe in table')
       }
       const table = t as Tokens.Table
       return {
@@ -320,10 +332,21 @@ export function fallbackReason(doc: J): string | undefined {
 }
 
 export function markdownToTiptap(markdown: string): J {
+  return readMarkdown(markdown, lexer)
+}
+
+function readMarkdown(markdown: string, parser: Marked): J {
   const source: Snapshot = { markdown, parts: [] }
   try {
     const normalized = markdown.replace(/\r\n?/g, '\n')
-    const tokens = lexer.lexer(normalized)
+    const tokens = parser.lexer(normalized)
+    if (
+      parser === pasteLexer &&
+      tokens.some(
+        (t) => t.type === 'table' && t.raw.split('\n').some((row) => hasUnsafeMathPipe(row, true)),
+      )
+    )
+      unsafe('Unescaped math pipe in table')
     const content: J[] = []
     const unwrapped = new Set<number>()
     let offset = 0
@@ -387,7 +410,7 @@ export function markdownToTiptap(markdown: string): J {
           }
           seen.add(id)
         }
-        return markdownToTiptap(repaired)
+        return readMarkdown(repaired, parser)
       }
       ids.add(badge.id)
     }
@@ -404,7 +427,9 @@ export function markdownToTiptap(markdown: string): J {
 }
 
 export function parsePastedMarkdown(markdown: string, original: string) {
-  return markdownToTiptap(dedupePastedBadges(markdown, original))
+  const parsed = readMarkdown(dedupePastedBadges(markdown, original), pasteLexer)
+  // Clipboard-only delimiters must never be reused as persisted source.
+  return fallbackReason(parsed) ? parsed : { type: 'doc', content: parsed.content }
 }
 
 function escapeText(text: string) {
@@ -504,9 +529,29 @@ function writeInline(nodes: J[], heading = false): string {
       case 'wikiLink':
         text += a.raw
         break
-      case 'inlineMath':
-        text += '$' + a.tex + '$'
+      case 'inlineMath': {
+        // Probe the same scanner used on reload, including escape and currency context.
+        const next = nodes[i + 1]
+        const suffix = next?.type === 'inlineMath' ? '$' : (next?.text?.[0] ?? '')
+        const candidate = '$' + a.tex + '$'
+        const dollar = scanInlineMathAt(text + candidate + suffix, text.length).match
+        if (
+          dollar?.delimLen === 1 &&
+          dollar.to === text.length + candidate.length &&
+          dollar.tex === a.tex &&
+          !text.endsWith('$')
+        ) {
+          text += candidate
+          break
+        }
+        const wrapped = '\\(' + a.tex + '\\)'
+        const parens = scanInlineMathAt(wrapped, 0).match
+        text +=
+          !text.endsWith('\\') && parens?.to === wrapped.length && parens.tex === a.tex
+            ? wrapped
+            : '$$' + a.tex + '$$'
         break
+      }
       case 'anchorBadge':
         text += markPrefix(a.color ?? undefined, badgeOf(a, a.mode)) + '</mark>'
         break
@@ -766,7 +811,11 @@ export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): stri
     const p = parts[index]
     if (i)
       result +=
-        p && index > 0 && indices[i - 1] === index - 1
+        p &&
+        index > 0 &&
+        indices[i - 1] === index - 1 &&
+        (original.slice(parts[index - 1].to, p.from).includes('\n') ||
+          (keys[i] === p.fingerprint && keys[i - 1] === parts[index - 1].fingerprint))
           ? original.slice(parts[index - 1].to, p.from)
           : eol + eol
     result +=
@@ -851,14 +900,8 @@ export function diagnoseMarkdown(source: string) {
         const rawLines = token.raw.split('\n')
         if (failure && token.type !== 'code')
           rawLines.forEach((raw, i) => {
-            if (token.type === 'table') {
-              for (let pos = raw.indexOf('$'); pos >= 0; pos = raw.indexOf('$', pos + 1)) {
-                const math = scanInlineMathAt(raw, pos).match
-                if (math && /(?:^|[^\\])(?:\\\\)*\|/.test(math.tex))
-                  add(line + i, 'Unescaped math pipe in table')
-                if (math) pos = math.to - 1
-              }
-            }
+            if (token.type === 'table' && hasUnsafeMathPipe(raw))
+              add(line + i, 'Unescaped math pipe in table')
             if (!/[<!\[]/.test(raw)) return
             const error = fallbackReason(markdownToTiptap(raw))
             if (error && !(token.type === 'html' && raw.trim() === '<!--foliotip-empty:v1-->'))

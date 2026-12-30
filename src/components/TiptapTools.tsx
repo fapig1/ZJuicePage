@@ -594,7 +594,7 @@ export function TiptapTools({
         {!readOnly && field?.anchor && <LinkTools e={e} field={field} change={setField} />}
         {!readOnly && field && !field.anchor && (
           <form
-            className="folio-field"
+            className={field.kind === 'mathblock' ? 'folio-field folio-block-field' : 'folio-field'}
             role="dialog"
             onKeyDown={(ev) => {
               if (ev.key === 'Escape') {
@@ -647,18 +647,39 @@ export function TiptapTools({
             )}
             <label>
               {field.kind === 'link' ? '链接地址' : 'TeX 公式'}
-              <input
-                autoFocus
-                value={field.value}
-                onChange={(ev) => setField({ ...field, value: ev.target.value })}
-              />
+              {field.kind === 'mathblock' ? (
+                <textarea
+                  autoFocus
+                  rows={7}
+                  value={field.value}
+                  onChange={(ev) => setField({ ...field, value: ev.target.value })}
+                  onKeyDown={(ev) => {
+                    if (
+                      ev.key === 'Enter' &&
+                      (ev.ctrlKey || ev.metaKey) &&
+                      !ev.nativeEvent.isComposing
+                    ) {
+                      ev.preventDefault()
+                      ev.currentTarget.form?.requestSubmit()
+                    }
+                  }}
+                />
+              ) : (
+                <input
+                  autoFocus
+                  value={field.value}
+                  onChange={(ev) => setField({ ...field, value: ev.target.value })}
+                />
+              )}
             </label>
+            {field.kind === 'mathblock' && <small>Ctrl/⌘+Enter 保存</small>}
             {field.kind === 'link' && safeLink(field.value) && (
               <a href={field.value} target="_blank" rel="noopener noreferrer">
                 打开
               </a>
             )}
-            <button className="btn btn-secondary"
+            <button
+              className="btn btn-secondary"
               type="button"
               onClick={() => {
                 setField()
@@ -737,7 +758,8 @@ export function TiptapTools({
             }}
           >
             {choices.map(([action, name, keys], i) => (
-              <button className="btn btn-tool"
+              <button
+                className="btn btn-tool"
                 key={action}
                 role="option"
                 aria-selected={selected === i}

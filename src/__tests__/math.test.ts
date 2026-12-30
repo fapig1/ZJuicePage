@@ -289,3 +289,39 @@ describe('LaTeX math rendering and security', () => {
     expect(printCss).not.toContain('@font-face')
   })
 })
+
+it('counts opening and closing backslashes independently', () => {
+  const input = String.raw`\[a \\] b\\\]
+\\[escaped\]
+\\\[literal\\\]
+\(x\)
+$\left\[ x \right\]$
+~~~~
+\[skip\]
+~~~~
+[link](foo\(bar\))
+<pre>\[skip\]</pre>`
+  expect(findMathRanges(input, [], true).map((m) => m.tex)).toEqual([
+    String.raw`a \\] b\\`,
+    'x',
+    String.raw`\left\[ x \right\]`,
+  ])
+})
+
+it('distinguishes nested lists and prose from indented code and link destinations', () => {
+  expect(
+    findMathRanges(String.raw`    \(skip\)
+    $skip$
+    - \(N=1024\)
+    1. $E=mc^2$
+数组 a[0](注意 \(x > 0\))
+[a](url\(x\)) [b](<path \(x\)> "title")
+    \(continuation\)`).map((m) => m.tex),
+  ).toEqual(['N=1024', 'E=mc^2', 'x > 0', 'continuation'])
+})
+
+it('skips raw HTML containers without suppressing highlights', () => {
+  const input = '<div>\\(x\\)</div>\n\n<mark>\\(y\\)</mark>'
+  expect(findMathRanges(input).map((m) => m.tex)).toEqual(['y'])
+  expect(renderMarkdown(input).match(/ink-math-inline/g)).toHaveLength(1)
+})

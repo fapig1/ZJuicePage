@@ -57,6 +57,19 @@ describe('live preview LaTeX math', () => {
     return container
   }
 
+  it('renders formulas in nested list items and Chinese asides', () => {
+    const el = mount(
+      '- parent\n  - child\n    - \\(N=1024\\)\n    - $E=mc^2$\n\n数组 a[0](注意 \\(x > 0\\))\ntail',
+    )
+    expect(el.querySelectorAll('.cm-md-math-inline')).toHaveLength(3)
+  })
+
+  it('previews bracket pairs and parenthesized TeX', () => {
+    const el = mount('\\[\na\n\\]\n$$b$$\n\\[ordinary\\]\nx \\(c\\)\n<div>\\(skip\\)</div>\ntail')
+    expect(el.querySelectorAll('.cm-md-math-block')).toHaveLength(2)
+    expect(el.querySelectorAll('.cm-md-math-inline')).toHaveLength(1)
+  })
+
   it('renders inline math ($ a $) when cursor is outside and reveals source when cursor enters', () => {
     const doc = '公式 $ a $ 结束\ntail'
     const el = mount(doc)

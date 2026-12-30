@@ -359,6 +359,14 @@ describe('editor formatting state machine', () => {
       expect(computeFormatChange(doubleTick, 'code')).toBeNull()
     })
 
+    it('toggles TeX parentheses and protects internal emphasis markers', () => {
+      expect(applySequence('\\(x|\\)', ['math'])).toBe('x|')
+      expect(applySequence('\\([x]\\)', ['math'])).toBe('[x]')
+      expect(applySequence('[\\(x\\)]', ['math'])).toBe('[x]')
+      expect(applySequence('\\(*x|*\\)', ['italic'])).toContain('*x')
+      expect(applySequence('\\(**x|**\\)', ['bold'])).toContain('**x')
+    })
+
     it('toggles inline math on/off cleanly without mangling $$E=mc^2$$', () => {
       expect(applySequence('[a + b]', ['math'])).toBe('$[a + b]$')
       expect(applySequence('$[a + b]$', ['math'])).toBe('[a + b]')
