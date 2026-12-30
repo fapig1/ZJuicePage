@@ -186,8 +186,8 @@ export function CloudAccountPanel({
     <div className="p-4 sm:p-5 space-y-5 text-sm">
       {/* Account Switch Conflict Warning */}
       {accountConflict && (
-        <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5 text-xs">
-          <div className="flex items-start gap-2 text-amber-600 dark:text-amber-400 font-medium">
+        <div className="p-3.5 rounded-xl border border-[rgba(var(--status-warning-rgb),0.40)] bg-[var(--status-warning-bg)] space-y-2.5 text-xs">
+          <div className="flex items-start gap-2 text-[var(--status-warning)] font-medium">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
               检测到切换了不同账号！原账号本地还有 {accountConflict.pendingNotesCount} 篇未同步笔记
@@ -217,13 +217,13 @@ export function CloudAccountPanel({
       )}
 
       {errorMsg && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs">
+        <div className="p-3 rounded-xl bg-[var(--status-danger-bg)] border border-[rgba(var(--status-danger-rgb),0.25)] text-[var(--status-danger)] text-xs">
           {errorMsg}
         </div>
       )}
 
       {infoMsg && (
-        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs">
+        <div className="p-3 rounded-xl bg-[var(--status-success-bg)] border border-[rgba(var(--status-success-rgb),0.25)] text-[var(--status-success)] text-xs">
           {infoMsg}
         </div>
       )}
@@ -258,13 +258,13 @@ export function CloudAccountPanel({
               )}
 
               {syncSummary.errorMessage && (
-                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-600 dark:text-rose-400 leading-relaxed">
+                <div className="p-2.5 rounded-lg bg-[var(--status-danger-bg)] border border-[rgba(var(--status-danger-rgb),0.25)] text-xs text-[var(--status-danger)] leading-relaxed">
                   最近同步报错：{syncSummary.errorMessage}
                 </div>
               )}
 
               {confirmSignOutPending && (
-                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-600 dark:text-amber-400">
+                <div className="p-2.5 rounded-lg bg-[var(--status-warning-bg)] border border-[rgba(var(--status-warning-rgb),0.30)] text-xs text-[var(--status-warning)]">
                   还有 {remainingCount}{' '}
                   项修改或永久删除尚未同步，退出将丢弃这些操作，确认仍要退出？
                 </div>
@@ -394,7 +394,7 @@ export function CloudAccountPanel({
         e.preventDefault()
         onClose()
       }}
-      className="cloud-sync-dialog max-view-88 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in p-0 m-auto"
+      className="cloud-sync-dialog max-view-88 overflow-y-auto rounded-2xl border border-[var(--surface-border)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] ink-modal-in p-0 m-auto"
     >
       {/* Header */}
       <div className="sticky top-0 z-10 bg-[var(--bg-surface)] rounded-t-2xl px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">

@@ -7,20 +7,30 @@ export interface HighlightPaletteItem {
   label: string
   hint: string
   swatch: string
+  legacyHex: string
 }
 
 export const HIGHLIGHT_PALETTE: readonly HighlightPaletteItem[] = [
-  { id: 'yellow', label: '荧光黄', hint: '重点', swatch: '#f5d24e' },
-  { id: 'red', label: '珊瑚红', hint: '警示', swatch: '#f28b82' },
-  { id: 'blue', label: '天空蓝', hint: '参考', swatch: '#7cb7f8' },
-  { id: 'green', label: '薄荷绿', hint: '结论', swatch: '#7bd89f' },
-  { id: 'purple', label: '丁香紫', hint: '灵感', swatch: '#b996f6' },
-  { id: 'orange', label: '暖橘橙', hint: '备注', swatch: '#f7b267' },
+  { id: 'yellow', label: '荧光黄', hint: '重点', swatch: 'var(--hl-yellow-ink)', legacyHex: '#f5d24e' },
+  { id: 'red', label: '珊瑚红', hint: '警示', swatch: 'var(--hl-red-ink)', legacyHex: '#f28b82' },
+  { id: 'blue', label: '天空蓝', hint: '参考', swatch: 'var(--hl-blue-ink)', legacyHex: '#7cb7f8' },
+  { id: 'green', label: '薄荷绿', hint: '结论', swatch: 'var(--hl-green-ink)', legacyHex: '#7bd89f' },
+  { id: 'purple', label: '丁香紫', hint: '灵感', swatch: 'var(--hl-purple-ink)', legacyHex: '#b996f6' },
+  { id: 'orange', label: '暖橘橙', hint: '备注', swatch: 'var(--hl-orange-ink)', legacyHex: '#f7b267' },
 ]
 
 export const ALLOWED_HIGHLIGHT_COLORS: ReadonlySet<HighlightColor> = new Set(
   HIGHLIGHT_PALETTE.map((item) => item.id),
 )
+
+export function normalizeHighlightColor(raw: string) {
+  const value = raw.trim().toLowerCase()
+  return HIGHLIGHT_PALETTE.find(p => p.legacyHex === value)?.id ?? value
+}
+
+export function highlightInk(color?: HighlightColor) {
+  return HIGHLIGHT_PALETTE.find(p => p.id === color)?.swatch ?? 'var(--accent)'
+}
 
 export function isHighlightColor(v: string): v is HighlightColor {
   return ALLOWED_HIGHLIGHT_COLORS.has(v as HighlightColor)
@@ -81,7 +91,7 @@ export function parseMarkOpen(src: string) {
   }
   const end = /^[ \t\r\n]*>/.exec(src.slice(pos))
   if (!end) return null
-  const rawColor = values.color?.trim().toLowerCase()
+  const rawColor = values.color === undefined ? undefined : normalizeHighlightColor(values.color)
   const noTint = values.mode === 'gloss' && (rawColor === '' || rawColor === 'none')
   const color = noTint ? 'yellow' : rawColor ?? 'yellow'
   if (!isHighlightColor(color)) return null

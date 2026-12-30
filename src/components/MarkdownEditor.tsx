@@ -847,7 +847,7 @@ export function MarkdownEditor({
       <BadgeLayer touch={touch} showBadge={showBadge} host={editorHostRef} matches={matches} noteId={noteId} answers={answers}
         onEdit={readOnly ? undefined : openBadge}
         onDelete={readOnly ? undefined : m => applyBadge({ type: 'delete', from: m.from })} />
-      {warning && <div role="status" className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[var(--bg-surface)] p-3 shadow-lg text-sm">
+      {warning && <div role="status" className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-popover)] text-sm">
         请在同一行选择完整文字或标记，避开代码和跨界选区。
       </div>}
       {modal && <BadgeEditorModal noteId={noteId}
@@ -894,7 +894,7 @@ export function MarkdownEditor({
           }
         }}
         style={mobile && focused && !readOnly ? {marginBottom: 'calc(40px + env(safe-area-inset-bottom))'} : undefined}
-        className="flex-1 outline-scroll overflow-y-auto px-4 sm:px-10 py-4 sm:py-6"
+        className="flex-1 paper-canvas outline-scroll overflow-y-auto px-4 sm:px-10 py-4 sm:py-6"
       >
         <ScrollTools root={scrollContainerRef} reading={false} jump={()=>{
           const view=viewRef.current

@@ -1,30 +1,4 @@
-:root, [data-theme="light"] {
-  --btn-danger: #b32f32;
-  --btn-red: 185, 43, 48;
-  --btn-press: #963422;
-  --btn-neutral: rgba(35, 25, 18, .09);
-  --btn-radius: 10px;
-  --btn-time: 140ms;
-}
-[data-theme="clean"] {
-  --btn-danger: #be2435;
-  --btn-red: 196, 30, 48;
-  --btn-press: #1e40af;
-  --btn-neutral: rgba(20, 30, 50, .09);
-}
-[data-theme="nord"] {
-  --btn-danger: #ffadb5;
-  --btn-red: 255, 120, 132;
-  --btn-press: #79afbf;
-  --btn-neutral: rgba(225, 238, 255, .12);
-}
-[data-theme="dark"] {
-  --btn-danger: #ff9d99;
-  --btn-red: 255, 112, 108;
-  --btn-press: #c56325;
-  --btn-neutral: rgba(255, 247, 238, .12);
-}
-
+:root { --btn-radius: 10px; --btn-time: 140ms; }
 :where(button, .btn) { cursor: pointer; }
 :is(button, .btn):focus-visible {
   outline: 2px solid var(--btn-ring, var(--accent));
@@ -58,6 +32,7 @@
   font-weight: 600;
 }
 .btn.btn-primary {
+  box-shadow: var(--btn-glow);
   background: var(--accent);
   color: var(--accent-fg);
   --btn-over: var(--accent-hover);
@@ -116,11 +91,11 @@ button.btn[data-tone="danger"] {
   --btn-edge: var(--btn-danger-border);
 }
 .btn.btn-danger-solid[data-tone] {
-  background: #bb2c37;
-  color: white;
-  --btn-ink: white;
-  --btn-over: #a32430;
-  --btn-down: #891c28;
+  background: var(--status-danger);
+  color: var(--status-danger-fg);
+  --btn-ink: var(--status-danger-fg);
+  --btn-over: rgba(var(--btn-red), .96);
+  --btn-down: rgb(var(--btn-red));
 }
 @media (hover: hover) {
   :is(button, a).btn:not(:disabled, [aria-disabled="true"]):hover {
@@ -224,7 +199,7 @@ dialog button.btn.btn-micro { width: 36px; height: 36px; }
   width: calc((100% - 4px) / var(--segments));
   border-radius: 999px;
   background: var(--bg-surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+  box-shadow: var(--shadow-card);
   transform: translateX(var(--slide, 0%));
   transition: transform 160ms ease-out;
   pointer-events: none;
@@ -276,7 +251,7 @@ button.btn.menu-row {
   .ink-fab-in, .scratch-panel { right: calc(20px + var(--outline-inset, 0px)); }
   .scratch-panel { max-width: calc(100vw - 40px - var(--outline-inset, 0px)); }
 }
-.btn.scratch-trigger { min-height: 40px; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
+.btn.scratch-trigger { min-height: 40px; box-shadow: var(--shadow-card); }
 .view-switch > button { white-space: nowrap; }
 .mobile-tools > div > .btn-tool, .mobile-tools [aria-label="更多操作"] {
   width: 36px;
@@ -285,18 +260,8 @@ button.btn.menu-row {
 }
 .mobile-tools .view-switch > button { min-height: 32px; }
 .outline-head .outline-switch > button { padding: 3px 5px; gap: 2px; }
-.theme-dot {
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-}
-.theme-dot[aria-pressed="true"] {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 @media (hover: hover) {
-  .theme-dot:hover, .lib-colors button:hover i, .lib-themes button:hover i {
+  .lib-colors button:hover i {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }

@@ -1,3 +1,4 @@
+import { ThemePicker } from './ThemePicker'
 import {noteDrag} from './NoteTabs'
 import { publicMarkdown } from '../lib/wikilinks'
 import { Actions, Worktree, type TreeActions } from './Worktree'
@@ -82,17 +83,6 @@ interface SidebarProps extends TreeActions {
   onOpenSyncModal: () => void
 }
 
-export const THEME_SWATCHES: Array<{
-  id: ThemeMode
-  label: string
-  bg: string
-  accent: string
-}> = [
-  { id: 'light', label: '纸白', bg: '#faf9f5', accent: '#c4503b' },
-  { id: 'clean', label: '纯白', bg: '#ffffff', accent: '#2563eb' },
-  { id: 'nord', label: '北极蓝', bg: '#2e3440', accent: '#88c0d0' },
-  { id: 'dark', label: '墨炭', bg: '#181715', accent: '#da702c' },
-]
 
 const desktopQuery = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 768px)')
 function observeDesktop(change: () => void) {
@@ -208,7 +198,7 @@ export function Sidebar(props: SidebarProps) {
     if (syncSummary.state === 'offline') {
       return (
         <>
-          <CloudOff className="w-3.5 h-3.5 text-amber-500" />
+          <CloudOff className="w-3.5 h-3.5 text-[var(--status-warning)]" />
           <span>
             离线{syncSummary.pendingCount > 0 ? ` · ${syncSummary.pendingCount} 条待同步` : ''}
           </span>
@@ -218,7 +208,7 @@ export function Sidebar(props: SidebarProps) {
     if (syncSummary.state === 'expired') {
       return (
         <>
-          <CloudOff className="w-3.5 h-3.5 text-amber-500" />
+          <CloudOff className="w-3.5 h-3.5 text-[var(--status-warning)]" />
           <span>登录已过期 · 点此重登</span>
         </>
       )
@@ -226,8 +216,8 @@ export function Sidebar(props: SidebarProps) {
     if (syncSummary.state === 'error') {
       return (
         <>
-          <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-          <span title={syncSummary.errorMessage || undefined} className="truncate text-rose-600 dark:text-rose-400">
+          <AlertTriangle className="w-3.5 h-3.5 text-[var(--status-danger)]" />
+          <span title={syncSummary.errorMessage || undefined} className="truncate text-[var(--status-danger)]">
             {syncSummary.errorMessage?.startsWith('网络暂不可达') ? '网络暂不可达' : '同步异常 · 点击查看'}
           </span>
         </>
@@ -235,7 +225,7 @@ export function Sidebar(props: SidebarProps) {
     }
     return (
       <>
-        <Cloud className="w-3.5 h-3.5 text-emerald-500" />
+        <Cloud className="w-3.5 h-3.5 text-[var(--status-success)]" />
         <span className="truncate">
           {syncSummary.pendingCount > 0
             ? `${syncSummary.pendingCount} 条待同步`
@@ -642,7 +632,7 @@ export function Sidebar(props: SidebarProps) {
                   <div className="flex items-center gap-1 shrink-0">
                     {n.syncStatus === 'pending' && syncSummary.mode === 'cloud' && (
                       <span
-                        className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                        className="w-1.5 h-1.5 rounded-full bg-[var(--status-warning)]"
                         title="本地有未同步更改"
                       />
                     )}
@@ -681,27 +671,10 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
 
-      {/* Footer: Color swatches + Typography + Sync */}
+      {/* Footer: Appearance + Typography + Sync */}
       <div className="p-2.5 border-t border-[var(--border-subtle)] space-y-2 shrink-0">
         <div className="relative flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)]">
-            {THEME_SWATCHES.map((sw) => {
-              const active = theme === sw.id
-              return (
-                <button
-                  key={sw.id}
-                  type="button"
-                  title={`${sw.label}主题`}
-                  onClick={() => onChangeTheme(sw.id)}
-                  style={{
-                    background: `linear-gradient(135deg, ${sw.bg} 55%, ${sw.accent} 55%)`,
-                  }}
-                  aria-pressed={active}
-                  className="theme-dot"
-                />
-              )
-            })}
-          </div>
+          <ThemePicker theme={theme} change={onChangeTheme} sidebar />
 
           <TypographyPopover typography={typography} onChange={onChangeTypography} />
         </div>
@@ -728,10 +701,10 @@ export function Sidebar(props: SidebarProps) {
       {isOpen && mobile && (
         <div className="md:hidden fixed inset-0 z-40 flex">
           <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-[var(--backdrop)] backdrop-blur-[1px]"
             onClick={onCloseMobile}
           />
-          <div className="relative z-10 h-full shadow-2xl ink-drawer-in">
+          <div className="relative z-10 h-full shadow-[var(--shadow-modal)] ink-drawer-in">
             {renderSidebarBody()}
           </div>
         </div>

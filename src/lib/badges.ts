@@ -1,5 +1,5 @@
 import { parser } from '@lezer/markdown'
-import { findHighlightRanges, HIGHLIGHT_PALETTE, markPrefix, uniqueBadgeId,
+import { findHighlightRanges, highlightInk, markPrefix, uniqueBadgeId,
   type Badge, type HighlightColor, type HighlightMatch } from './highlight'
 import { findMathRanges } from './math'
 
@@ -79,7 +79,7 @@ export function badgeButton(badge: Badge, color: HighlightColor | undefined, fro
   button.dataset.badgeMode = badge.mode
   button.dataset.badgeFrom = String(from)
   button.setAttribute('aria-label', { gloss: '词解', note: '留言', answer: '揭晓答案' }[badge.mode])
-  button.style.color = HIGHLIGHT_PALETTE.find(p => p.id === color)?.swatch ?? 'var(--accent)'
+  button.style.color = highlightInk(color)
   if (badge.mode === 'gloss') {
     button.className = 'ink-gloss'
     button.textContent = '词解'

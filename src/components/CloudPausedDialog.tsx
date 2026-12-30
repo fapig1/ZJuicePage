@@ -43,7 +43,7 @@ export function CloudPausedDialog({
         e.preventDefault()
         onDismiss()
       }}
-      className="cloud-paused-dialog overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in p-0 m-auto"
+      className="cloud-paused-dialog overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] ink-modal-in p-0 m-auto"
     >
       <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">

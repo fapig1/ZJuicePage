@@ -202,7 +202,7 @@ export function SharedNoteView({
           <div className="flex items-center gap-2 shrink-0">
             {userId ? (
               <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] max-w-[180px]">
-                <Cloud className="w-3 h-3 text-emerald-500 shrink-0" />
+                <Cloud className="w-3 h-3 text-[var(--status-success)] shrink-0" />
                 <span className="truncate">{userEmail || '已登录'}</span>
               </span>
             ) : (
@@ -254,8 +254,8 @@ export function SharedNoteView({
               <span>正在加载分享笔记…</span>
             </div>
           ) : errorMsg ? (
-            <div className="p-6 sm:p-8 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm text-center space-y-4">
-              <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" />
+            <div className="p-6 sm:p-8 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] text-center space-y-4">
+              <AlertCircle className="w-10 h-10 text-[var(--status-warning)] mx-auto" />
               <div className="space-y-1.5">
                 <h1 className="text-lg font-semibold">无法打开该分享笔记</h1>
                 <p className="text-sm text-[var(--text-secondary)] leading-relaxed max-w-md mx-auto">
@@ -286,8 +286,8 @@ export function SharedNoteView({
           ) : snapshot ? (
             <>
               {/* Reassurance banner */}
-              <div className="px-4 py-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/8 text-xs text-[var(--text-secondary)] flex items-center gap-2 leading-relaxed">
-                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              <div className="px-4 py-2.5 rounded-xl border border-[rgba(var(--status-success-rgb),0.25)] bg-[var(--status-success-bg)] text-xs text-[var(--text-secondary)] flex items-center gap-2 leading-relaxed">
+                <ShieldCheck className="w-4 h-4 text-[var(--status-success)] shrink-0" />
                 <span>
                   这是他人分享的笔记快照 · 移植后会创建属于你的独立副本，任意修改都不会影响原作者
                 </span>
@@ -308,7 +308,7 @@ export function SharedNoteView({
               )}
 
               {/* Content card */}
-              <div className="p-5 sm:p-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm space-y-5">
+              <div className="p-5 sm:p-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] space-y-5">
                 <div className="space-y-3 border-b border-[var(--border-subtle)] pb-5">
                   <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight font-writing">
                     {snapshot.title.trim() || '无标题笔记'}

@@ -12,7 +12,7 @@ import {
 } from '../lib/dictionary'
 import { SplitActions } from './SplitActions'
 import { noteDrag } from './NoteTabs'
-import { THEME_SWATCHES } from './Sidebar'
+import { ThemePicker } from './ThemePicker'
 import type { ThemeMode } from '../types/note'
 import { useContext, useState, useRef, useEffect, type DragEvent, type ReactNode } from 'react'
 import {
@@ -498,24 +498,6 @@ export function Library({help,restore:restoreSamples,cloud,
             ))}
           </div>
         )}
-        {switchTheme && (
-          <div className="lib-themes">
-            {THEME_SWATCHES.map((sw) => (
-              <button
-                title={sw.label + '主题'}
-                key={sw.id}
-                aria-pressed={theme === sw.id}
-                onClick={() => switchTheme(sw.id)}
-              >
-                <i
-                  style={{
-                    background: 'linear-gradient(135deg,' + sw.bg + ' 55%,' + sw.accent + ' 55%)',
-                  }}
-                />
-              </button>
-            ))}
-          </div>
-        )}
         <footer className="guide-actions p-3"><button className="btn btn-pill" onClick={help} aria-label="快捷键与上手指南">?</button><button className="btn btn-pill" onClick={cloud}>云同步</button></footer>
       </aside>
       <main ref={windowed.scrollRef} className={multi && selected.length ? 'lib-batching' : ''}>
@@ -533,6 +515,7 @@ export function Library({help,restore:restoreSamples,cloud,
             <h1>{sections[section]}</h1>
           )}
           <div className="lib-space" />
+          {switchTheme && <ThemePicker theme={theme ?? 'light'} change={switchTheme} />}
           {book&&canShare?.(book)&&<button className="btn btn-tool" onClick={()=>shareVolume?.(book)}>分享合卷</button>}
           {book&&eligible?.(book)&&<button className="btn btn-tool" onClick={()=>readVolume?.(book)}><BookOpen size={15}/>合卷连读</button>}
           {trash && groups[4].length > 0 && (

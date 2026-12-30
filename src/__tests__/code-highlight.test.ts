@@ -258,8 +258,8 @@ describe('renderMarkdown code highlighting', () => {
 })
 
 describe('export CSS code highlighting tokens', () => {
-  it('includes code highlight variables and rules for all four themes', () => {
-    const themes: ThemeMode[] = ['light', 'clean', 'nord', 'dark']
+  it('includes code highlight variables and rules for all six themes', () => {
+    const themes: ThemeMode[] = ['light', 'sage', 'kraft', 'choco', 'cyber', 'kanagawa']
     const kinds: CodeTokenKind[] = ['keyword', 'string', 'comment', 'number', 'meta']
     for (const theme of themes) {
       const css = buildExportCss(theme, 'sans', false)
@@ -269,7 +269,7 @@ describe('export CSS code highlighting tokens', () => {
       }
     }
 
-    const printCss = buildExportCss('dark', 'serif', true)
+    const printCss = buildExportCss('kanagawa', 'serif', true)
     for (const kind of kinds) {
       expect(printCss).toContain(`--code-${kind}:`)
       expect(printCss).toContain(`.ink-code-${kind}`)

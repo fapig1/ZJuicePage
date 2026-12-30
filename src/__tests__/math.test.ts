@@ -283,7 +283,7 @@ describe('LaTeX math rendering and security', () => {
     expect(htmlCss).not.toMatch(/url\([^)]*fonts\//i)
     expect(htmlCss).toContain('.markdown-prose .ink-math-block')
 
-    const printCss = buildExportCss('dark', 'serif', true)
+    const printCss = buildExportCss('kanagawa', 'serif', true)
     expect(printCss).toContain('.markdown-prose .ink-math-block')
     expect(printCss).toContain('break-inside: avoid')
     expect(printCss).not.toContain('@font-face')

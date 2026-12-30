@@ -76,7 +76,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: 18px;
-  box-shadow: 0 6px 25px rgb(0 0 0 / 3%);
+  box-shadow: var(--shadow-popover);
   font-size: 14px;
 }
 .setup-card > b,
@@ -149,7 +149,7 @@
   border-radius: 12px;
 }
 .visual-guide dialog::backdrop {
-  background: rgba(0, 0, 0, 0.75);
+  background: var(--backdrop);
 }
 .visual-guide dialog button {
   position: sticky;

@@ -1,3 +1,4 @@
+import {effectivePaper, type PaperPattern, type HighlightStyle} from '../styles/themes'
 import { parser } from '@lezer/markdown'
 import { readingOrder, type Branch } from './worktree'
 import { imageAtUrl } from './imageMarkdown'
@@ -158,6 +159,8 @@ export async function exportAsHtml(
   font: FontMode,
   supabase: SupabaseClient | null,
   isOnline: boolean,
+  paper: PaperPattern='auto',
+  highlight: HighlightStyle='theme',
 ): Promise<{ missingImages: number }> {
   const { resolvedMarkdown, missingCount } = await resolveExportImages(
     note.content,
@@ -167,10 +170,10 @@ export async function exportAsHtml(
   const htmlBody = renderMarkdown(staticBadges(resolvedMarkdown, { printGloss: true }), { interactiveCheckboxes: false })
   const safeTitle = escapeHtml(note.title.trim() || '无标题笔记')
   const updatedStr = escapeHtml(new Date(note.updatedAt).toLocaleString('zh-CN'))
-  const css = buildExportCss(theme, font, false)
+  const css = buildExportCss(theme, font, false, highlight)
 
   const doc = `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="${theme}" data-paper="${effectivePaper(theme,paper)}" data-hl-style="${highlight}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />

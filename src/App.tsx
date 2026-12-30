@@ -1,3 +1,5 @@
+import { themes, normalizeTheme, effectivePaper, type PaperPattern, type HighlightStyle } from './styles/themes'
+import { Appearance } from './components/ThemePicker'
 import { collectRefs, protectEditedImages, scheduleStorageCleanup, trySilentPersistence } from './lib/storageHealth'
 
 import { SyncFault, SyncFlight, classify, pendingWork, signOutConfirmation } from './lib/syncResilience'
@@ -193,12 +195,6 @@ function loadInitialTypography(): TypographySettings {
   }
 }
 
-const THEME_META_COLORS: Record<ThemeMode, string> = {
-  light: '#faf9f5',
-  clean: '#ffffff',
-  nord: '#2e3440',
-  dark: '#181715',
-}
 
 function sortNotes(notes: Note[]): Note[] {
   return [...notes].sort((a, b) => {
@@ -213,12 +209,13 @@ export function App() {
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem(THEME_KEY) as ThemeMode | null
-    return saved === 'clean' || saved === 'nord' || saved === 'dark'
-      ? saved
-      : 'light'
+  const [theme, setTheme] = useState<ThemeMode>(() => normalizeTheme(localStorage.getItem(THEME_KEY)))
+  const [paper, setPaper] = useState<PaperPattern>(() => {
+    const value = localStorage.getItem('inkflow_paper_pattern')
+    return value === 'none' || value === 'grid' || value === 'dots' ? value : 'auto'
   })
+  const [highlight, setHighlight] = useState<HighlightStyle>(() =>
+    localStorage.getItem('inkflow_hl_style') === 'morandi' ? 'morandi' : 'theme')
   const [typography, setTypography] = useState<TypographySettings>(() =>
     loadInitialTypography(),
   )
@@ -452,8 +449,13 @@ export function App() {
       metaTheme.setAttribute('name', 'theme-color')
       document.head.appendChild(metaTheme)
     }
-    metaTheme.setAttribute('content', THEME_META_COLORS[theme])
-  }, [theme])
+    metaTheme.setAttribute('content', themes[theme].tokens['--bg-app'])
+    document.documentElement.style.backgroundColor = themes[theme].tokens['--bg-app']
+    document.documentElement.dataset.paper = effectivePaper(theme, paper)
+    document.documentElement.dataset.hlStyle = highlight
+    localStorage.setItem('inkflow_paper_pattern', paper)
+    localStorage.setItem('inkflow_hl_style', highlight)
+  }, [theme, paper, highlight])
 
   useEffect(() => {
     const rootStyle = document.documentElement.style
@@ -2123,7 +2125,7 @@ export function App() {
           format === 'md'
             ? await exportAsMarkdown(snapshot, supabaseClient, isOnline)
             : format === 'html'
-              ? await exportAsHtml(snapshot, theme, typography.font, supabaseClient, isOnline)
+              ? await exportAsHtml(snapshot, theme, typography.font, supabaseClient, isOnline, paper, highlight)
               : await exportAsPdf(snapshot, typography.font, supabaseClient, isOnline)
 
         if (res.missingImages > 0) {
@@ -2141,7 +2143,7 @@ export function App() {
         )
       }
     },
-    [activeNote, flushAllDirtyNotes, isOnline, pushToast, supabaseClient, theme, typography.font, meta],
+    [activeNote, flushAllDirtyNotes, isOnline, pushToast, supabaseClient, theme, paper, highlight, typography.font, meta],
   )
 
   const handleSelectOutlineHeading = useCallback(
@@ -2333,7 +2335,10 @@ export function App() {
         if (activeNote) void handleExport('md')
         else pushToast('请先打开一篇笔记', 'info')
         return
-      case 'light': case 'clean': case 'nord': case 'dark': return setTheme(hit.command)
+      case 'auto': case 'none': case 'grid': case 'dots': return setPaper(hit.command)
+      case 'morandi': case 'theme': return setHighlight(hit.command)
+      case 'light': case 'sage': case 'kraft':
+      case 'choco': case 'cyber': case 'kanagawa': return setTheme(hit.command)
     }
   }
 
@@ -2583,8 +2588,8 @@ export function App() {
   if (bootError) {
     return (
       <div className="app-height w-full flex items-center justify-center p-4 bg-[var(--bg-app)] text-[var(--text-primary)]">
-        <div className="max-w-md w-full p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm space-y-4">
-          <div className="flex items-start gap-2.5 text-rose-600 dark:text-rose-400">
+        <div className="max-w-md w-full p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] space-y-4">
+          <div className="flex items-start gap-2.5 text-[var(--status-danger)]">
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <h1 className="text-base font-semibold">无法打开本地浏览器数据库</h1>
@@ -2683,6 +2688,7 @@ export function App() {
   }
 
   return (
+    <Appearance.Provider value={{paper, setPaper, highlight, setHighlight}}>
     <SplitActions.Provider value={{
       readingVolume:!!volume,dictionary:volume?(word,_body,source)=>{
         const found=lookup(word,source?.id)
@@ -3065,7 +3071,7 @@ export function App() {
       />}
 
       <ToastList toasts={toasts} onDismiss={dismissToast} />
-    </div></SplitActions.Provider>
+    </div></SplitActions.Provider></Appearance.Provider>
   )
 }
 

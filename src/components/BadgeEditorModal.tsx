@@ -55,7 +55,6 @@ export function BadgeEditorModal({
   const actions = useContext(SplitActions)
   const entry = gloss && attached && word ? actions?.definition?.(word, noteId) : undefined
   const valid = !failed && (!!draft.body.trim() || !!entry)
-  const swatch = HIGHLIGHT_PALETTE.find((p) => p.id === tint)?.swatch ?? 'var(--accent)'
   const title = initial ? '编辑标记' : '新建标记'
   const hints = {
     gloss: attached ? '悬停在词上查看释义，点击可固定' : '在光标处插入可悬停查看的词解',
@@ -91,7 +90,7 @@ export function BadgeEditorModal({
           {gloss ? (
             <span
               className="ink-gloss rounded px-1"
-              style={{ background: swatch.startsWith('#') ? swatch + '3d' : 'var(--accent-soft)' }}
+              style={{ background: tint ? `var(--hl-${tint}-bg)` : 'var(--accent-soft)' }}
             >
               {word?.trim().slice(0,12) || '示例词'}
             </span>
@@ -143,7 +142,7 @@ export function BadgeEditorModal({
               type="button"
               aria-label={p.label}
               aria-pressed={p.id === tint}
-              style={{ backgroundColor: p.swatch, outlineColor: p.swatch }}
+              style={{ color: p.swatch, backgroundColor: `var(--hl-${p.id}-bg)`, outlineColor: `var(--hl-${p.id}-line)` }}
               onClick={() => setTint(tint === p.id ? undefined : p.id)}
             >
               {p.id === tint && <Check size={15} strokeWidth={3.5} />}

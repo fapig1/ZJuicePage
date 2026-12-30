@@ -10,7 +10,7 @@ import { normalizeCodeLanguage, renderHighlightedCode } from './codeHighlight'
 import {
   findHighlightRanges,
   findNextEqualsHighlightStart,
-  isHighlightColor,
+  isHighlightColor, normalizeHighlightColor,
   BADGE_SHAPES, BADGE_MODES,
   scanEqualsHighlightAt, scanMarkHighlightAt, mergeGlossHighlight, markPrefix,
 } from './highlight'
@@ -142,7 +142,7 @@ export function ensureDomPurifyHooks(): void {
     if (el.tagName === 'MARK') {
       const rawColor = el.getAttribute('data-color')
       if (rawColor !== null) {
-        const normalized = rawColor.trim().toLowerCase()
+        const normalized = normalizeHighlightColor(rawColor)
         if (isHighlightColor(normalized)) {
           el.setAttribute('data-color', normalized)
         } else {

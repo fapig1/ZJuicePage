@@ -17,21 +17,21 @@ export function ToastList({ toasts, onDismiss }: ToastListProps) {
       {toasts.map((t) => {
         const icon =
           t.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-[var(--status-success)]" />
           ) : t.type === 'warning' || t.type === 'error' ? (
             <AlertCircle
               className={`w-4 h-4 shrink-0 ${
-                t.type === 'error' ? 'text-rose-500' : 'text-amber-500'
+                t.type === 'error' ? 'text-[var(--status-danger)]' : 'text-[var(--status-warning)]'
               }`}
             />
           ) : (
-            <Info className="w-4 h-4 shrink-0 text-[var(--accent)]" />
+            <Info className="w-4 h-4 shrink-0 text-[var(--status-info)]" />
           )
 
         return (
           <div
             key={t.id}
-            className="pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg text-sm ink-toast-in"
+            className="pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border border-[var(--surface-border)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-popover)] text-sm ink-toast-in"
           >
             <div className="mt-0.5">{icon}</div>
             <p className="flex-1 leading-snug">{t.text}</p>
