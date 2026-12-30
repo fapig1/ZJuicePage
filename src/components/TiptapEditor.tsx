@@ -1,6 +1,7 @@
 import { tabId } from '../lib/utils'
 import { BlockGrip } from './SplitActions'
-import { sanitizeHTML, sanitizeText } from '../lib/tiptap/pasteSanitize'
+import { findMathRanges } from '../lib/math'
+import { hasMathSource, sanitizeHTML, sanitizeText } from '../lib/tiptap/pasteSanitize'
 import { matchAt } from '../lib/globalSearch'
 import { WikiSuggest } from './WikiTools'
 import { alignHeading } from '../lib/alignHeading'
@@ -355,8 +356,18 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           if (literal) return pasteText(plain)
           if (!view.state.selection.empty && /^https?:\/\//i.test(plain) && safeLink(plain))
             return e.commands.setLink({ href: plain })
-          if (data?.getData('text/html') && !/data-mode|\[\[/i.test(plain)) return false
+          const html = data?.getData('text/html')
+          const math =
+            /\\[\[(]|\$\$/.test(plain) &&
+            findMathRanges(plain).some((m) => m.isBlock || plain[m.from] === '\\')
           if (
+            html &&
+            !/data-mode|\[\[/i.test(plain) &&
+            (!math || hasMathSource(html) || /<(?:pre|code|table)\b/i.test(html))
+          )
+            return false
+          if (
+            !math &&
             !/(?:^|\n)(?:#{1,6} |[-*+] |\d+\. |> |\x60{3}|~~~|\||\$\$)|\*\*|~~|\$[^$\n]+\$|==|<mark\b|\[\[|\]\(/.test(
               plain,
             )

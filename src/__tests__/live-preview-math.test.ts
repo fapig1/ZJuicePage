@@ -57,6 +57,12 @@ describe('live preview LaTeX math', () => {
     return container
   }
 
+  it('previews bracket pairs and parenthesized TeX', () => {
+    const el = mount('\\[a\\]\\[b\\]\nx \\(c\\)\ntail')
+    expect(el.querySelectorAll('.cm-md-math-block')).toHaveLength(2)
+    expect(el.querySelectorAll('.cm-md-math-inline')).toHaveLength(1)
+  })
+
   it('renders inline math ($ a $) when cursor is outside and reveals source when cursor enters', () => {
     const doc = '公式 $ a $ 结束\ntail'
     const el = mount(doc)

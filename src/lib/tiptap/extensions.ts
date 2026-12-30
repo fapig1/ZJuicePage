@@ -150,6 +150,14 @@ function mathNode(block: boolean) {
     inline: !block,
     atom: true,
     addAttributes: () => attributes({ tex: '' }),
+    parseHTML() {
+      return [
+        {
+          tag: (block ? 'div' : 'span') + '[data-folio-tex]',
+          getAttrs: (el) => ({ tex: el.getAttribute('data-folio-tex') }),
+        },
+      ]
+    },
     renderHTML({ node }) {
       const el = document.createElement(block ? 'div' : 'span')
       el.className = block ? 'ink-math-block' : 'ink-math-inline'
@@ -358,6 +366,25 @@ const Protocol = Extension.create({
       markInputRule({ type: marks.strike, find: /(?<![\\~])~~([^\s~](?:[^~\n]*[^\s~])?)~~$/ }),
       markInputRule({ type: marks.code, find: /(?<![\\\x60])\x60([^\x60\n]+)\x60$/ }),
       new InputRule({
+        find: (text) => {
+          if (!text.endsWith('\\)') && !text.endsWith('\\]')) return null
+          const m = findInlineMathMatches(text).at(-1)
+          if (!m || m.to !== text.length || text[m.from] !== '\\') return null
+          const block = matchBlockMathAt(text, 0, { allowBlockquote: false })
+          return {
+            index: block ? 0 : m.from,
+            text: text.slice(block ? 0 : m.from),
+            data: { tex: m.tex, block: !!block },
+          }
+        },
+        handler({ match, range, commands }) {
+          commands.insertContentAt(range, {
+            type: match.data?.block ? 'blockMath' : 'inlineMath',
+            attrs: { tex: match.data?.tex },
+          })
+        },
+      }),
+      new InputRule({
         find: /(?<![\\$])\$([^$\n]+)\$$/,
         handler({ match, range, commands }) {
           const math = scanInlineMathAt(match[0], 0).match
@@ -365,18 +392,20 @@ const Protocol = Extension.create({
           commands.insertContentAt(range, { type: 'inlineMath', attrs: { tex: math.tex } })
         },
       }),
-      badgeBody ? new InputRule({
-        find: /^\$\$([^$\n]+)\$\$$/,
-        handler({ match, range, commands }) {
-          if (!match[1].trim()) return null
-          commands.insertContentAt(range, { type: 'blockMath', attrs: { tex: match[1] } })
-        },
-      }) : new InputRule({
-        find: /^\$\$\n$/,
-        handler({ range, commands }) {
-          commands.insertContentAt(range, { type: 'blockMath' })
-        },
-      }),
+      badgeBody
+        ? new InputRule({
+            find: /^\$\$([^$\n]+)\$\$$/,
+            handler({ match, range, commands }) {
+              if (!match[1].trim()) return null
+              commands.insertContentAt(range, { type: 'blockMath', attrs: { tex: match[1] } })
+            },
+          })
+        : new InputRule({
+            find: /^\$\$\n$/,
+            handler({ range, commands }) {
+              commands.insertContentAt(range, { type: 'blockMath' })
+            },
+          }),
       new InputRule({
         find: /^ *[-*] $/,
         handler({ state, range, match, chain }) {

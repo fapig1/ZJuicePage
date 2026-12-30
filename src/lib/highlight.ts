@@ -191,6 +191,11 @@ export function scanEqualsHighlightAt(src: string, start: number): HighlightMatc
     const ch = src.charCodeAt(i)
     if (ch === 10 /* \n */ || ch === 13 /* \r */) return null
     if (ch === 92 /* \ */) {
+      const math = scanInlineMathAt(src, i).match
+      if (math) {
+        i = math.to
+        continue
+      }
       if (i + 1 < src.length) {
         const nextCh = src.charCodeAt(i + 1)
         if (nextCh === 10 /* \n */ || nextCh === 13 /* \r */) return null
@@ -268,6 +273,11 @@ export function findNextEqualsHighlightStart(src: string): number {
   while (i < src.length) {
     const ch = src.charCodeAt(i)
     if (ch === 92 /* \ */) {
+      const math = scanInlineMathAt(src, i).match
+      if (math) {
+        i = math.to
+        continue
+      }
       i += 2
       continue
     }
@@ -338,6 +348,11 @@ export function scanMarkHighlightAt(src: string, start: number): HighlightMatch 
     const ch = src.charCodeAt(i)
     if (ch === 10 /* \n */ || ch === 13 /* \r */) return null
     if (ch === 92 /* \ */) {
+      const math = scanInlineMathAt(src, i).match
+      if (math) {
+        i = math.to
+        continue
+      }
       if (i + 1 < src.length) {
         const nextCh = src.charCodeAt(i + 1)
         if (nextCh === 10 /* \n */ || nextCh === 13 /* \r */) return null
@@ -439,6 +454,11 @@ export function findHighlightRanges(
     }
     const ch = docText.charCodeAt(i)
     if (ch === 92 /* \ */) {
+      const math = scanInlineMathAt(docText, i).match
+      if (math) {
+        i = math.to
+        continue
+      }
       i += 2
       continue
     }

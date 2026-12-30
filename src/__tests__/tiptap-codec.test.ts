@@ -409,3 +409,49 @@ it.each(['note','answer'] as const)('refuses empty %s annotations', mode => {
 it('refuses live glosses without an anchor', () => {
   expect(fallbackReason(parse('<mark data-mode="gloss" data-body=""></mark>'))).toBeTruthy()
 })
+
+it('splits adjacent display pairs, preserves snapshots and rewrites edited nodes', () => {
+  const source = String.raw`\[ 1024\times4KB=4096KB \]\[ =\boxed{4MB} \]
+\[ 索引项数量=\frac{磁盘块大小}{每个地址的大小} \] \[ 一级索引最大文件大小=索引项数量\times磁盘块大小 \]`
+  const doc = parse(source)
+  expect(doc.content?.map((n) => n.type)).toEqual(Array(4).fill('blockMath'))
+  expect(write(doc)).toBe(source)
+  const edited = structuredClone(doc)
+  edited.content![0].attrs!.tex = 'x'
+  expect(write(edited)).toMatch(/^\$\$\nx\n\$\$\n\n\\\[/)
+  expect(write({ type: 'doc', content: doc.content })).toContain('$$\n\n$$')
+  const html = renderMarkdown(source)
+  expect(html.match(/ink-math-block/g)).toHaveLength(4)
+  expect(html).not.toContain('katex-error')
+})
+it.each([
+  '$$a$$$$b$$',
+  '\\(x\\)2',
+  'a\\[ x \\]b',
+  '\\[\n\\begin{cases}a&b\\\\c&d\\end{cases}\n\\]',
+  '\\(a\\)\\(b\\)',
+  '中\\[a\\]文\\(b\\)',
+  '> \\[\n> x\n> \\]',
+  '\\[\n\\begin{aligned}\na&=b\\\\[6pt]\nc&=d\n\\end{aligned}\n\\]',
+])('round trips %s without snapshots', (source) => {
+  const doc = parse(source)
+  expect(JSON.stringify(doc.content)).toContain('Math')
+  expect(parse(write({ type: 'doc', content: doc.content })).content).toEqual(doc.content)
+  expect(renderMarkdown(source)).toContain('katex')
+})
+it.each([
+  '\\\\[a\\]',
+  '\\\\\\[a\\\\\\]',
+  '\\(a\nb\\)',
+  '\\[\\]',
+  '\\(\\)',
+  '（中文）',
+  '    \\[x\\]',
+  '~~~~\n\\[x\\]\n~~~~',
+  '``\\(x\\)``',
+  '<code>\\(x\\)</code>',
+  '[a](url\\(x\\))',
+])('protects %s', (source) => {
+  expect(renderMarkdown(source)).not.toContain('ink-math')
+  expect(JSON.stringify(parse(source).content)).not.toContain('Math')
+})

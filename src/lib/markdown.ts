@@ -194,7 +194,7 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
     name: 'inkMathBlock',
     level: 'block',
     start(src: string) {
-      const idx = findNextBlockMathStart(src)
+      const idx = findNextBlockMathStart(src, true)
       return idx >= 0 ? idx : undefined
     },
     tokenizer(src: string) {
@@ -223,8 +223,9 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
       const idx = findNextInlineMathStart(src, abortedCurrencySuffixes)
       return idx >= 0 ? idx : undefined
     },
-    tokenizer(src: string) {
-      if (src.charCodeAt(0) !== 36 /* $ */) return undefined
+    tokenizer(src: string, tokens) {
+      if (src[0] === '\\' && (tokens.at(-1)?.raw.endsWith('\\') || this.lexer.state.inRawBlock))
+        return undefined
       if (abortedCurrencySuffixes.has(src)) return undefined
       const scan = scanInlineMathAt(src, 0)
       if (!scan.match) {

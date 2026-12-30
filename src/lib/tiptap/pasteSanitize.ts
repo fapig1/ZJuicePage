@@ -27,7 +27,41 @@ export function sanitizeText(text: string, code = false) {
 const office =
   /<(?:[^>]*\b(?:xmlns:[owp]\s*=|progid\s*=\s*["']?(?:PowerPoint\.Slide|Word\.Document)|(?:class|style)\s*=\s*["'][^"']*(?:\bMso(?:-|[A-Z])|\bwps-))|!--\[if\s+(?:gte\s+)?mso)/i
 
+const mathSource = 'annotation[encoding="application/x-tex" i], [data-tex], [data-math]'
+
+export function hasMathSource(html: string) {
+  return /application\/x-tex|data-(?:tex|math)\s*=/i.test(html)
+}
+
 export function sanitizeHTML(html: string) {
+  const cleanHTML = cleanOfficeHTML(html)
+  if (!hasMathSource(cleanHTML)) return cleanHTML
+  const template = document.createElement('template')
+  template.innerHTML = cleanHTML
+  for (const source of template.content.querySelectorAll<HTMLElement>(mathSource)) {
+    if (!template.content.contains(source) || source.closest('pre,code')) continue
+    const tex =
+      source.getAttribute('data-tex') ||
+      source.getAttribute('data-math') ||
+      (source.matches('annotation') ? source.textContent : null)
+    if (!tex?.trim()) continue
+    const root =
+      source.closest('.katex-display, mjx-container[display="true"]') ??
+      source.closest('.katex, mjx-container') ??
+      source.closest('math') ??
+      source
+    const block =
+      root.matches('.katex-display, [display="true"], [display="block"], div') || tex.includes('\n')
+    const atom = document.createElement(block ? 'div' : 'span')
+    atom.setAttribute('data-folio-tex', tex)
+    const parent = root.parentElement
+    if (block && parent?.matches('p') && parent.childNodes.length === 1) parent.replaceWith(atom)
+    else root.replaceWith(atom)
+  }
+  return template.innerHTML
+}
+
+function cleanOfficeHTML(html: string) {
   html = html.replace(/\r\n?/g, '\n')
   const strip = office.test(html)
   if (!strip && !/[\ufeff\f\v\u2028\u2029\u00a0\u2003]|&(?:nbsp|emsp|#)/i.test(html)) return html
@@ -35,7 +69,10 @@ export function sanitizeHTML(html: string) {
   const doc = document.implementation.createHTMLDocument()
   const template = doc.createElement('template')
   template.innerHTML = html
-  const walker = doc.createTreeWalker(template.content, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT)
+  const walker = doc.createTreeWalker(
+    template.content,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT,
+  )
   const comments: Node[] = []
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (n.parentElement?.closest('pre,code,style,script')) continue

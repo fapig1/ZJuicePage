@@ -132,6 +132,10 @@ it.each(['\\==词==', '\\**1**', '\\*1*', '\\$x$', '$12$', '价格$12.50', '$x',
     expect(type(input).content).toEqual([{ type: 'text', text: input }])
   },
 )
+it('accepts TeX delimiters while typing', () => {
+  expect(type('中\\(x\\)').content![1].type).toBe('inlineMath')
+  expect(type('\\[x\\]').type).toBe('blockMath')
+})
 it('renders inline math', () => expect(type('中$x$').content![1].type).toBe('inlineMath'))
 it('keeps highlighting out of code source', () => {
   type('int x = 1; ==词==', '\x60\x60\x60c\n\n\x60\x60\x60')

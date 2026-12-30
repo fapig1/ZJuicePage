@@ -229,7 +229,7 @@ function isInlineMarkupOpenAt(text: string, pos: number): boolean {
   if (ch === 96 /* ` */) {
     return findMatchingBacktickClose(text, pos) !== null
   }
-  if (ch === 36 /* $ */) {
+  if (ch === 36 || ch === 92) {
     return scanInlineMathAt(text, pos).match !== null
   }
   if (ch === 91 /* [ */ || (ch === 33 /* ! */ && text.charCodeAt(pos + 1) === 91)) {
@@ -266,6 +266,11 @@ function isInlineMarkupCloseBefore(text: string, pos: number): boolean {
     while (i < pos - 2) {
       const ch = text.charCodeAt(i)
       if (ch === 92 /* \ */) {
+        const math = scanInlineMathAt(text, i).match
+        if (math) {
+          i = math.to
+          continue
+        }
         i += 2
         continue
       }
@@ -330,6 +335,11 @@ function isInlineMarkupCloseBefore(text: string, pos: number): boolean {
     while (i < pos) {
       const ch = text.charCodeAt(i)
       if (ch === 92 /* \ */) {
+        const math = scanInlineMathAt(text, i).match
+        if (math) {
+          i = math.to
+          continue
+        }
         i += 2
         continue
       }
@@ -493,6 +503,11 @@ export function scanAsteriskEmphasisFromStart(
     const ch = src.charCodeAt(i)
 
     if (ch === 92 /* \ */) {
+      const math = scanInlineMathAt(src, i).match
+      if (math) {
+        i = math.to
+        continue
+      }
       if (i + 1 < src.length && src.charCodeAt(i + 1) !== 10 /* \n */) {
         i += 2
       } else {

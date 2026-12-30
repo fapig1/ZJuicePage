@@ -46,7 +46,7 @@ const lexer = new Marked({
     {
       name: 'blockMath',
       level: 'block',
-      start: findNextBlockMathStart,
+      start: (src) => findNextBlockMathStart(src, true),
       tokenizer(src) {
         const m = matchBlockMathAt(src, 0, { allowBlockquote: false })
         if (m) return { type: 'blockMath', raw: src.slice(0, m.rawEnd), tex: m.tex }
@@ -55,9 +55,12 @@ const lexer = new Marked({
     {
       name: 'folioInline',
       level: 'inline',
-      start: (src) => src.search(/==|<mark\b|\$/i),
+      start: (src) => src.search(/==|<mark\b|\$|\\[\[(]/i),
       tokenizer(src, tokens) {
-        if (src[0] === '$') {
+        if (
+          src[0] === '$' ||
+          (src[0] === '\\' && !tokens.at(-1)?.raw.endsWith('\\') && !this.lexer.state.inRawBlock)
+        ) {
           const m = scanInlineMathAt(src, 0).match
           if (m) return { type: 'inlineMath', raw: src.slice(0, m.to), tex: m.tex }
           return
@@ -505,7 +508,15 @@ function writeInline(nodes: J[], heading = false): string {
         text += a.raw
         break
       case 'inlineMath':
-        text += '$' + a.tex + '$'
+        // Adjacent single-dollar delimiters collapse into an ambiguous $$ run.
+        if (
+          nodes[i - 1]?.type === 'inlineMath' ||
+          nodes[i + 1]?.type === 'inlineMath' ||
+          /^\d/.test(nodes[i + 1]?.text ?? '') ||
+          (/\s$/.test(a.tex) && /^[A-Za-z\\]/.test(nodes[i + 1]?.text ?? ''))
+        )
+          text += '$$' + a.tex + '$$'
+        else text += '$' + a.tex + '$'
         break
       case 'anchorBadge':
         text += markPrefix(a.color ?? undefined, badgeOf(a, a.mode)) + '</mark>'
@@ -766,7 +777,11 @@ export function tiptapToMarkdown(doc: J, verified?: (snapshot: J) => void): stri
     const p = parts[index]
     if (i)
       result +=
-        p && index > 0 && indices[i - 1] === index - 1
+        p &&
+        index > 0 &&
+        indices[i - 1] === index - 1 &&
+        (original.slice(parts[index - 1].to, p.from).includes('\n') ||
+          (keys[i] === p.fingerprint && keys[i - 1] === parts[index - 1].fingerprint))
           ? original.slice(parts[index - 1].to, p.from)
           : eol + eol
     result +=

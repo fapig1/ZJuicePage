@@ -581,9 +581,9 @@ it.each([
 ])('removes blank TeX safely in %s', async (md, sel) => {
   await mount(md)
   click(sel)
-  const field = host.querySelector('.folio-field input')!
+  const field = host.querySelector('.folio-field input, .folio-field textarea')!
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '  ')
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, '  ')
     field.dispatchEvent(new Event('input', { bubbles: true }))
   })
   act(() => {
@@ -1272,4 +1272,60 @@ it('uses a wrapping heading only while reading', async () => {
   expect(host.querySelector('input[aria-label="笔记标题"]')).toBeNull()
   await mount('Body')
   expect(host.querySelector<HTMLInputElement>('input[aria-label="笔记标题"]')?.value).toBe('Test')
+})
+
+it.each([
+  { plain: '\\[a\\]\\[b\\]', count: 2 },
+  { plain: '\\[a\\] \\[b\\]', html: '<p>\\[a\\] \\[b\\]</p>', count: 2 },
+  { plain: 'a\\(x\\)', html: '<p>a\\(x\\)</p>', count: 1 },
+  { plain: '\\[\na+b\n\\]', count: 1 },
+  { plain: 'x', html: '<span data-tex="x">visual</span>', count: 1 },
+  {
+    plain: 'y',
+    html: '<div class="katex-display"><span class="katex"><math><annotation encoding="application/x-tex">y</annotation></math><span class="katex-html">duplicate</span></span></div>',
+    count: 1,
+  },
+  {
+    plain: 'duplicate',
+    html: '<p><strong>before</strong><span class="katex"><math><annotation encoding="application/x-tex">x</annotation></math><span class="katex-html">duplicate</span></span></p>',
+    count: 1,
+  },
+])('pastes math without duplicate layers $plain', async ({ plain, html, count }) => {
+  await mount('')
+  const e = node().editor
+  act(() => dispatchClipboardPaste(e.view.dom, { plain, html }))
+  const json = e.getJSON()
+  expect(JSON.stringify(json.content).match(/Math"/g)).toHaveLength(count)
+  expect(tiptapToMarkdown(json)).not.toContain('duplicate')
+  if (plain === 'duplicate') expect(tiptapToMarkdown(json)).toContain('**before**')
+})
+it('keeps literal TeX after saving and reopening', async () => {
+  await mount('')
+  const e = node().editor
+  act(() => {
+    e.view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true }),
+    )
+    dispatchClipboardPaste(e.view.dom, { plain: '\\[a\\]' })
+  })
+  expect(tiptapToMarkdown(e.getJSON())).toBe('\\\\\\[a\\\\\\]')
+})
+it('retains LF when editing display math', async () => {
+  await mount('\\[\na\nb\n\\]')
+  click('.ink-math-block')
+  const field = host.querySelector('textarea')!
+  expect(field.value).toBe('a\nb')
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      field,
+      'a\nb\nc',
+    )
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  act(() => {
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }),
+    )
+  })
+  expect(node().editor.getJSON().content![0].attrs?.tex).toBe('a\nb\nc')
 })

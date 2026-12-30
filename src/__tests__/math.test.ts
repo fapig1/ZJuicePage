@@ -289,3 +289,21 @@ describe('LaTeX math rendering and security', () => {
     expect(printCss).not.toContain('@font-face')
   })
 })
+
+it('counts opening and closing backslashes independently', () => {
+  const input = String.raw`\[a \\] b\\\]
+\\[escaped\]
+\\\[literal\\\]
+\(x\)
+$\left\[ x \right\]$
+~~~~
+\[skip\]
+~~~~
+[link](foo\(bar\))
+<pre>\[skip\]</pre>`
+  expect(findMathRanges(input).map((m) => m.tex)).toEqual([
+    String.raw`a \\] b\\`,
+    'x',
+    String.raw`\left\[ x \right\]`,
+  ])
+})

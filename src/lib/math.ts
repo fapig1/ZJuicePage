@@ -146,13 +146,33 @@ export function matchBlockMathAt(
   if (indent > 3) return null
 
   const afterIndent = bq.prefixLen + indent
-  if (
-    afterIndent + 1 >= firstLine.length ||
-    firstLine.charCodeAt(afterIndent) !== 36 ||
-    firstLine.charCodeAt(afterIndent + 1) !== 36
-  ) {
-    return null
+  const bracket = firstLine.startsWith('\\[', afterIndent)
+  // Validate the entire run before consuming one pair. Marked will ask for the next
+  // token at rawEnd, giving every formula its own source snapshot and node.
+  if (bracket && firstLine.slice(afterIndent + 2).trim()) {
+    let pos = afterIndent
+    let first: MathMatch | undefined
+    let rawEnd = nextLineStart
+    while (pos < firstLine.length) {
+      if (!firstLine.startsWith('\\[', pos)) return null
+      const pair = scanInlineMathAt(firstLine, pos).match
+      if (!pair) return null
+      pos = pair.to
+      while (/[ \t]/.test(firstLine.charAt(pos))) pos++
+      if (!first && pos < firstLine.length) rawEnd = lineStart + pos
+      first ??= pair
+    }
+    if (!first) return null
+    return {
+      ...first,
+      from: lineStart,
+      to: rawEnd === nextLineStart ? contentEnd : rawEnd,
+      displayMode: true,
+      isBlock: true,
+      rawEnd,
+    }
   }
+  if (!bracket && !firstLine.startsWith('$$', afterIndent)) return null
 
   // Case 1: standalone single-line `$$ ... $$`
   const afterOpen = afterIndent + 2
@@ -204,8 +224,7 @@ export function matchBlockMathAt(
         const closePos = lineBq.prefixLen + closeIndent
         if (
           closePos + 1 < line.length &&
-          line.charCodeAt(closePos) === 36 &&
-          line.charCodeAt(closePos + 1) === 36 &&
+          line.startsWith(bracket ? '\\]' : '$$', closePos) &&
           /^[ \t]*$/.test(line.slice(closePos + 2))
         ) {
           const tex = bodyLines.join('\n')
@@ -240,6 +259,19 @@ export function matchBlockMathAt(
  */
 export function scanInlineMathAt(text: string, start: number): InlineMathScanResult {
   if (start < 0 || start >= text.length) return { match: null }
+  if (text[start] === '\\' && text[start - 1] !== '\\') {
+    const close = text[start + 1] === '[' ? ']' : text[start + 1] === '(' ? ')' : ''
+    if (!close) return { match: null }
+    for (let i = start + 2; i < text.length && !/[\r\n]/.test(text[i]); i++) {
+      if (text[i] !== '\\' || text[i + 1] !== close || isEscaped(text, i)) continue
+      const tex = text.slice(start + 2, i)
+      if (!tex.trim()) break
+      return {
+        match: { from: start, to: i + 2, tex, displayMode: false, isBlock: false, delimLen: 2 },
+      }
+    }
+    return { match: null }
+  }
   if (text.charCodeAt(start) !== 36 /* $ */) return { match: null }
   if (isEscaped(text, start)) return { match: null }
 
@@ -358,6 +390,8 @@ export function findNextInlineMathStart(
   while (i < src.length) {
     const ch = src.charCodeAt(i)
     if (ch === 92 /* \ */) {
+      const match = scanInlineMathAt(src, i).match
+      if (match) return i
       i += 2
       continue
     }
@@ -428,6 +462,12 @@ export function findInlineMathMatches(text: string): MathMatch[] {
   while (i < text.length) {
     const ch = text.charCodeAt(i)
     if (ch === 92 /* \ */) {
+      const match = scanInlineMathAt(text, i).match
+      if (match) {
+        results.push(match)
+        i = match.to
+        continue
+      }
       i += 2
       continue
     }
@@ -476,7 +516,7 @@ export function findInlineMathMatches(text: string): MathMatch[] {
  * Finds the next valid standalone block math start index in `src`, skipping fenced code blocks.
  * Used by Marked's `mathBlock.start(src)`.
  */
-export function findNextBlockMathStart(src: string): number {
+export function findNextBlockMathStart(src: string, skipPartialLine = false): number {
   let lineStart = 0
   let fence: { char: '`' | '~'; length: number } | null = null
 
@@ -500,7 +540,8 @@ export function findNextBlockMathStart(src: string): number {
     }
 
     const match = matchBlockMathAt(src, lineStart, { allowBlockquote: false })
-    if (match) {
+    // Marked passes the paragraph suffix without its first character.
+    if (match && (!skipPartialLine || lineStart > 0)) {
       return lineStart
     }
 
@@ -521,9 +562,24 @@ export function findMathRanges(
   const results: MathMatch[] = []
   let lineStart = 0
 
+  let fence: ReturnType<typeof parseFenceMarker> = null
+  const protectedRanges = [...excludedRanges]
+  for (const hit of docText.matchAll(
+    /<(pre|code)\b[^>]*>[\s\S]*?<\/\1>|\]\((?:\\.|[^\\)\n])*\)/gi,
+  )) {
+    protectedRanges.push({ from: hit.index!, to: hit.index! + hit[0].length })
+  }
+  excludedRanges = protectedRanges
   while (lineStart < docText.length) {
     const { contentEnd, nextLineStart } = getLineEnd(docText, lineStart)
 
+    const line = docText.slice(lineStart, contentEnd)
+    const openFence = parseFenceMarker(line)
+    if (fence || openFence || /^(?:    |\t)/.test(line)) {
+      fence = fence ? (isFenceClosingLine(line, fence) ? null : fence) : openFence
+      lineStart = nextLineStart
+      continue
+    }
     // Try standalone block math first (single-line or multi-line, optional blockquote prefix)
     const blockMatch = matchBlockMathAt(docText, lineStart, { allowBlockquote: true })
     if (blockMatch && !isRangeExcluded(blockMatch.from, blockMatch.to, excludedRanges)) {
@@ -542,7 +598,13 @@ export function findMathRanges(
     // Scan current line for inline `$ ... $` and mid-line `$$ ... $$`
     let i = lineStart
     while (i < contentEnd) {
-      if (docText.charCodeAt(i) === 36 /* $ */) {
+      if (docText.charCodeAt(i) === 96 && !isEscaped(docText, i)) {
+        const end = findMatchingBacktickClose(docText.slice(0, contentEnd), i)
+        if (end !== null) i = end
+        else while (docText.charCodeAt(i) === 96) i++
+        continue
+      }
+      if (docText[i] === '$' || docText[i] === '\\') {
         const scan = scanInlineMathAt(docText, i)
         if (scan.match && scan.match.to <= contentEnd) {
           if (!isRangeExcluded(scan.match.from, scan.match.to, excludedRanges)) {
@@ -561,7 +623,7 @@ export function findMathRanges(
             continue
           }
         }
-        if (i + 1 < contentEnd && docText.charCodeAt(i + 1) === 36) {
+        if (docText[i] === '$' && i + 1 < contentEnd && docText.charCodeAt(i + 1) === 36) {
           while (i < contentEnd && docText.charCodeAt(i) === 36) {
             i += 1
           }
