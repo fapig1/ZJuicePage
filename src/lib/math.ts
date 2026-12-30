@@ -565,17 +565,24 @@ export function findMathRanges(
   let fence: ReturnType<typeof parseFenceMarker> = null
   const protectedRanges = [...excludedRanges]
   for (const hit of docText.matchAll(
-    /<(pre|code)\b[^>]*>[\s\S]*?<\/\1>|\]\((?:\\.|[^\\)\n])*\)/gi,
+    /<(pre|code)\b[^>]*>[\s\S]*?<\/\1>|\]\((?:<[^<>\n]*>|(?:\\.|[^\\)\s])+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)/gi,
   )) {
     protectedRanges.push({ from: hit.index!, to: hit.index! + hit[0].length })
   }
   excludedRanges = protectedRanges
+  let afterBlank = true
+  let indentedCode = false
   while (lineStart < docText.length) {
     const { contentEnd, nextLineStart } = getLineEnd(docText, lineStart)
 
     const line = docText.slice(lineStart, contentEnd)
     const openFence = parseFenceMarker(line)
-    if (fence || openFence || /^(?:    |\t)/.test(line)) {
+    indentedCode =
+      (afterBlank || indentedCode) &&
+      /^(?:    |\t)/.test(line) &&
+      !/^\s*(?:[-*+]|\d+[.)])\s/.test(line)
+    afterBlank = !line.trim()
+    if (fence || openFence || indentedCode) {
       fence = fence ? (isFenceClosingLine(line, fence) ? null : fence) : openFence
       lineStart = nextLineStart
       continue

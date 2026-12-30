@@ -40,10 +40,11 @@ export function sanitizeHTML(html: string) {
   template.innerHTML = cleanHTML
   for (const source of template.content.querySelectorAll<HTMLElement>(mathSource)) {
     if (!template.content.contains(source) || source.closest('pre,code')) continue
-    const tex =
-      source.getAttribute('data-tex') ||
-      source.getAttribute('data-math') ||
-      (source.matches('annotation') ? source.textContent : null)
+    const value = source.getAttribute('data-tex') || source.getAttribute('data-math')
+    const marker = /^(true|false|inline|block|display)$/i.test(value?.trim() ?? '')
+    const tex = marker
+      ? source.querySelector('annotation[encoding="application/x-tex" i]')?.textContent
+      : value || (source.matches('annotation') ? source.textContent : null)
     if (!tex?.trim()) continue
     const root =
       source.closest('.katex-display, mjx-container[display="true"]') ??
@@ -51,7 +52,9 @@ export function sanitizeHTML(html: string) {
       source.closest('math') ??
       source
     const block =
-      root.matches('.katex-display, [display="true"], [display="block"], div') || tex.includes('\n')
+      /^(block|display)$/i.test(value?.trim() ?? '') ||
+      root.matches('.katex-display, [display="true"], [display="block"], div') ||
+      tex.includes('\n')
     const atom = document.createElement(block ? 'div' : 'span')
     atom.setAttribute('data-folio-tex', tex)
     const parent = root.parentElement

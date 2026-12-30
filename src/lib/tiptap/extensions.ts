@@ -10,8 +10,8 @@ import { GapCursor } from '@tiptap/pm/gapcursor'
 import { TextSelection } from '@tiptap/pm/state'
 import { canJoin, ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { Node as PMNode } from '@tiptap/pm/model'
-import { DOMSerializer } from '@tiptap/pm/model'
+import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model'
+import { DOMSerializer, Fragment, Slice } from '@tiptap/pm/model'
 import {
   getChangedRanges,
   Extension,
@@ -313,6 +313,13 @@ function isMergeableListPair(prev: PMNode, curr: PMNode) {
   return unordered(a) && unordered(b)
 }
 
+function insideTableCell(pos: ResolvedPos) {
+  for (let depth = pos.depth; depth > 0; depth--) {
+    if (['tableCell', 'tableHeader'].includes(pos.node(depth).type.name)) return true
+  }
+  return false
+}
+
 const Protocol = Extension.create({
   name: 'folioProtocol',
   priority: 1100,
@@ -377,9 +384,12 @@ const Protocol = Extension.create({
             data: { tex: m.tex, block: !!block },
           }
         },
-        handler({ match, range, commands }) {
+        handler({ match, range, commands, state }) {
+          const { $from } = state.selection
+          const block =
+            match.data?.block && $from.parent.type.name === 'paragraph' && !insideTableCell($from)
           commands.insertContentAt(range, {
-            type: match.data?.block ? 'blockMath' : 'inlineMath',
+            type: block ? 'blockMath' : 'inlineMath',
             attrs: { tex: match.data?.tex },
           })
         },
@@ -465,14 +475,21 @@ const Protocol = Extension.create({
     return [
       new PasteRule({
         find: (text) => {
-          const m = matchBlockMathAt(text, 0, { allowBlockquote: false })
-          if (!m || m.to !== text.length) return null
-          return [{ index: m.from, text: text.slice(m.from, m.to), data: { tex: m.tex } }]
+          const formulas: string[] = []
+          let pos = 0
+          while (pos < text.length) {
+            const m = matchBlockMathAt(text, pos, { allowBlockquote: false })
+            if (!m || m.tex.includes('\ufffc')) return null
+            formulas.push(m.tex)
+            pos = m.rawEnd
+          }
+          return formulas.length ? [{ index: 0, text, data: { formulas } }] : null
         },
         handler({ state, range, match }) {
           const $from = state.doc.resolve(range.from)
           if (
             $from.parent.type.name !== 'paragraph' ||
+            insideTableCell($from) ||
             $from.parentOffset !== 0 ||
             range.to !== $from.end() ||
             $from.parent.type.spec.code ||
@@ -481,20 +498,18 @@ const Protocol = Extension.create({
             return
           const parent = $from.depth > 1 ? $from.node($from.depth - 1).type.name : 'doc'
           if (!['doc', 'blockquote', 'listItem', 'taskItem'].includes(parent)) return
-          const tex = String(match.data?.tex ?? '')
-          if (!tex.trim()) return
-          state.tr.replaceWith(
-            $from.before(),
-            $from.after(),
-            state.schema.nodes.blockMath.create({ tex }),
-          )
+          const formulas: string[] = match.data?.formulas ?? []
+          if (formulas.length)
+            state.tr.replaceWith(
+              $from.before(),
+              $from.after(),
+              formulas.map((tex) => state.schema.nodes.blockMath.create({ tex })),
+            )
         },
       }),
       new PasteRule({
         find: (text) => {
-          if (!text.includes('$')) return null
-          const fullBlock = matchBlockMathAt(text, 0, { allowBlockquote: false })
-          if (fullBlock && fullBlock.to === text.length) return null
+          if (!text.includes('$') && !text.includes('\\')) return null
           const matches = findInlineMathMatches(text).filter((m) => !m.displayMode)
           if (!matches.length) return null
           return matches.map((m) => ({
@@ -512,10 +527,7 @@ const Protocol = Extension.create({
             return
           const tex = String(match.data?.tex ?? '')
           if (!tex.trim() || tex.includes('\ufffc')) return
-          const inTable =
-            $from.depth > 1 &&
-            ['tableCell', 'tableHeader'].includes($from.node($from.depth - 1).type.name)
-          if (inTable && tex.includes('|')) return
+          if (insideTableCell($from) && tex.includes('|')) return
           const marks = state.doc.nodeAt(range.from)?.marks?.filter((m) => m.type.name !== 'code')
           state.tr.replaceWith(
             range.from,
@@ -533,6 +545,47 @@ const Protocol = Extension.create({
     return [
       new Plugin({
         props: {
+          // Only join siblings from this clipboard slice, never existing document text.
+          transformPasted(slice, view) {
+            if (
+              view.state.selection.$from.parent.type.spec.code ||
+              view.state.selection.$from.marks().some((mark) => mark.type.name === 'code') ||
+              insideTableCell(view.state.selection.$from)
+            )
+              return slice
+            const result: PMNode[] = []
+            let openAt = -1
+            slice.content.forEach((node) => {
+              const plain =
+                node.type.name === 'paragraph' &&
+                node.content.content.every((n) => n.isText && !n.marks.length)
+              if (!plain) openAt = -1
+              else if (node.textContent.trim() === '\\[') openAt = result.length
+              else if (openAt >= 0 && node.textContent.trim() === '\\]') {
+                const text = [...result.slice(openAt), node].map((n) => n.textContent).join('\n')
+                const block = matchBlockMathAt(text, 0, { allowBlockquote: false })
+                const start = openAt
+                openAt = -1
+                if (block) {
+                  result.splice(
+                    start,
+                    result.length - start,
+                    view.state.schema.nodes.blockMath.create({ tex: block.tex }),
+                  )
+                  return
+                }
+              }
+              result.push(node)
+            })
+            if (result.length === slice.content.childCount) return slice
+            const content = Fragment.fromArray(result)
+            const open = Slice.maxOpen(content)
+            return new Slice(
+              content,
+              Math.min(open.openStart, slice.openStart),
+              Math.min(open.openEnd, slice.openEnd),
+            )
+          },
           handleDOMEvents: {
             compositionstart(view) {
               const marks = typingMarks(view.state.storedMarks)

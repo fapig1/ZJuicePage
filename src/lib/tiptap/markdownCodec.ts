@@ -507,17 +507,29 @@ function writeInline(nodes: J[], heading = false): string {
       case 'wikiLink':
         text += a.raw
         break
-      case 'inlineMath':
-        // Adjacent single-dollar delimiters collapse into an ambiguous $$ run.
+      case 'inlineMath': {
+        // Probe the same scanner used on reload, including escape and currency context.
+        const next = nodes[i + 1]
+        const suffix = next?.type === 'inlineMath' ? '$' : (next?.text?.[0] ?? '')
+        const candidate = '$' + a.tex + '$'
+        const dollar = scanInlineMathAt(text + candidate + suffix, text.length).match
         if (
-          nodes[i - 1]?.type === 'inlineMath' ||
-          nodes[i + 1]?.type === 'inlineMath' ||
-          /^\d/.test(nodes[i + 1]?.text ?? '') ||
-          (/\s$/.test(a.tex) && /^[A-Za-z\\]/.test(nodes[i + 1]?.text ?? ''))
-        )
-          text += '$$' + a.tex + '$$'
-        else text += '$' + a.tex + '$'
+          dollar?.delimLen === 1 &&
+          dollar.to === text.length + candidate.length &&
+          dollar.tex === a.tex &&
+          !text.endsWith('$')
+        ) {
+          text += candidate
+          break
+        }
+        const wrapped = '\\(' + a.tex + '\\)'
+        const parens = scanInlineMathAt(wrapped, 0).match
+        text +=
+          !text.endsWith('\\') && parens?.to === wrapped.length && parens.tex === a.tex
+            ? wrapped
+            : '$$' + a.tex + '$$'
         break
+      }
       case 'anchorBadge':
         text += markPrefix(a.color ?? undefined, badgeOf(a, a.mode)) + '</mark>'
         break

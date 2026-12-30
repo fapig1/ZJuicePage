@@ -455,3 +455,32 @@ it.each([
   expect(renderMarkdown(source)).not.toContain('ink-math')
   expect(JSON.stringify(parse(source).content)).not.toContain('Math')
 })
+
+it.each([
+  '共有 \\(1024\\) 个块',
+  '每块 \\(4\\) KB',
+  '费用 \\(12.50\\)',
+  '\\(1024\\)',
+  '\\(a\\)\\(b\\)',
+  '\\(x\\)2',
+  '$$a$$$$b$$',
+  '\\\\$x$',
+  '\\\\$$x$$2',
+])('preserves inline math in context %s', (source) => {
+  const doc = parse(source)
+  expect(JSON.stringify(doc.content)).toContain('inlineMath')
+  const md = write({ type: 'doc', content: doc.content })
+  expect(parse(md).content).toEqual(doc.content)
+  const html = renderMarkdown(md)
+  expect(html).toContain('ink-math-inline')
+  expect(html).not.toContain('katex-error')
+  if (!source.startsWith('\\\\')) expect(html).not.toContain('katex-display')
+})
+
+it('falls back to TeX parentheses for an internal dollar instead of truncating', () => {
+  const doc = {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'inlineMath', attrs: { tex: 'a$b' } }] }],
+  }
+  expect(write(doc)).toBe('\\(a$b\\)')
+})

@@ -434,3 +434,9 @@ it.each([
     expect(json.content?.map((n) => n.attrs?.callout)).toEqual(['NOTE', 'TIP'])
   }
 })
+
+it.each(['# Heading', '| A |\n| --- |\n| B |'])('keeps typed bracket math inline in %s', (md) => {
+  const doc = type('\\[x\\]', md)
+  expect(JSON.stringify(doc)).toContain('inlineMath')
+  expect(JSON.stringify(doc)).not.toContain('blockMath')
+})

@@ -337,7 +337,8 @@ it('preserves pending edits on an unrepresentable write and resumes after undo',
   await mount('原文')
   const e = node().editor
   act(() => {
-    e.commands.insertContentAt(1, { type: 'inlineMath', attrs: { tex: '$' } })
+    // A literal dollar can now round-trip via TeX parentheses. Inline math cannot span lines.
+    e.commands.insertContentAt(1, { type: 'inlineMath', attrs: { tex: 'a\nb' } })
   })
   act(() => {
     expect(bridge.current!.flush()).toBe(false)
@@ -1328,4 +1329,63 @@ it('retains LF when editing display math', async () => {
     )
   })
   expect(node().editor.getJSON().content![0].attrs?.tex).toBe('a\nb\nc')
+})
+
+it('round trips a mixed AI response with code, inline and consecutive display formulas', async () => {
+  await mount('')
+  const e = node().editor
+  const html = String.raw`<pre><code>地址1024 -> 4KB</code></pre><p><strong>第二步</strong></p><p>每个地址指向 <code>4KB</code>，共 \(1024\) 项</p><p>\[ 1024\times4KB=4096KB \]\[ =\boxed{4MB} \]</p>`
+  act(() => dispatchClipboardPaste(e.view.dom, { plain: '第二步 \\(1024\\) \\[a\\]\\[b\\]', html }))
+  const json = e.getJSON()
+  expect(json.content?.filter((n) => n.type === 'blockMath')).toHaveLength(2)
+  expect(JSON.stringify(json.content)).toContain('inlineMath')
+  const md = tiptapToMarkdown(json)
+  for (const part of ['地址1024 -> 4KB', '**第二步**', '`4KB`', '1024\\times4KB', '\\boxed{4MB}'])
+    expect(md).toContain(part)
+})
+it.each([
+  ['<pre><code>\\[literal\\]</code></pre><p>\\[</p><p>a</p><p>b</p><p>\\]</p>', 'a\nb'],
+  [
+    '<div data-math="true"><math><annotation encoding="application/x-tex">x+y</annotation></math></div>',
+    'x+y',
+  ],
+  [
+    '<span data-tex="inline"><math><annotation encoding="application/x-tex">y</annotation></math></span>',
+    'y',
+  ],
+  ['<table><tbody><tr><td><p>\\[a\\]</p></td></tr></tbody></table>', 'a'],
+])('extracts only eligible pasted math %s', async (html, tex) => {
+  await mount('')
+  const e = node().editor
+  act(() => dispatchClipboardPaste(e.view.dom, { plain: 'text', html }))
+  const types: string[] = []
+  e.state.doc.descendants((n) => {
+    if (n.attrs.tex === tex) types.push(n.type.name)
+  })
+  expect(types).toEqual([
+    html.startsWith('<pre') || html.startsWith('<div') ? 'blockMath' : 'inlineMath',
+  ])
+})
+
+it('keeps bracket formulas inline when pasting into an existing table body', async () => {
+  await mount('| A |\n| --- |\n| B |')
+  const e = node().editor
+  act(() => {
+    e.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'tableCell') e.commands.setTextSelection(pos + 2)
+    })
+    dispatchClipboardPaste(e.view.dom, { plain: '\\[x\\]', html: '<p>\\[x\\]</p>' })
+  })
+  expect(JSON.stringify(e.getJSON().content)).toContain('inlineMath')
+  expect(JSON.stringify(e.getJSON().content)).not.toContain('blockMath')
+})
+it('does not merge display delimiters across code, headings, or marked text', async () => {
+  await mount('')
+  const e = node().editor
+  const html = String.raw`<p>\[</p><h2>title</h2><p>\]</p><p>\[</p><p><code>x</code></p><p>\]</p><p><code>\(literal\)</code> and \[x\] with $y$</p>`
+  act(() => dispatchClipboardPaste(e.view.dom, { plain: 'mixed', html }))
+  const content = JSON.stringify(e.getJSON().content)
+  expect(content).not.toContain('blockMath')
+  expect(content.match(/inlineMath/g)).toHaveLength(2)
+  expect(content).toContain('literal')
 })

@@ -360,10 +360,13 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
           const math =
             /\\[\[(]|\$\$/.test(plain) &&
             findMathRanges(plain).some((m) => m.isBlock || plain[m.from] === '\\')
+          if (math && (e.isActive('tableCell') || e.isActive('tableHeader'))) return false
           if (
             html &&
             !/data-mode|\[\[/i.test(plain) &&
-            (!math || hasMathSource(html) || /<(?:pre|code|table)\b/i.test(html))
+            (!math ||
+              hasMathSource(html) ||
+              /<(?:pre|code|table|strong|em|ul|ol|h[1-6])\b/i.test(html))
           )
             return false
           if (

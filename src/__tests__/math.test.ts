@@ -307,3 +307,15 @@ $\left\[ x \right\]$
     String.raw`\left\[ x \right\]`,
   ])
 })
+
+it('distinguishes nested lists and prose from indented code and link destinations', () => {
+  expect(
+    findMathRanges(String.raw`    \(skip\)
+    $skip$
+    - \(N=1024\)
+    1. $E=mc^2$
+数组 a[0](注意 \(x > 0\))
+[a](url\(x\)) [b](<path \(x\)> "title")
+    \(continuation\)`).map((m) => m.tex),
+  ).toEqual(['N=1024', 'E=mc^2', 'x > 0', 'continuation'])
+})
