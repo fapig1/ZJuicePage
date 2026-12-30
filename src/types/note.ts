@@ -1,4 +1,4 @@
-export type ThemeMode = 'light' | 'clean' | 'nord' | 'dark'
+export type ThemeMode = import('../styles/themes').ThemeId
 export type FontMode = 'sans' | 'serif'
 export type EditorFontSize = 'sm' | 'md' | 'lg'
 export type EditorLineHeight = 'compact' | 'normal' | 'relaxed'

@@ -50,7 +50,7 @@ export function StatusBar({
         {localSaveError ? (
           <span
             title={localSaveError}
-            className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-medium"
+            className="inline-flex items-center gap-1 text-[var(--status-danger)] font-medium"
           >
             <AlertTriangle className="w-3 h-3 shrink-0" />
             本地保存失败
@@ -72,7 +72,7 @@ export function StatusBar({
           className="btn btn-tool min-h-7 -my-1 px-2 -mr-2"
         >
           {!isOnline ? (
-            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+            <span className="inline-flex items-center gap-1 text-[var(--status-warning)]">
               <WifiOff className="w-3 h-3" />
               离线模式
             </span>
@@ -87,21 +87,21 @@ export function StatusBar({
               {syncSummary.state === 'retrying' ? '网络波动，重试中…' : '同步中'}
             </span>
           ) : syncSummary.state === 'expired' ? (
-            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+            <span className="inline-flex items-center gap-1 text-[var(--status-warning)]">
               <CloudOff className="w-3 h-3" />
               登录已过期
             </span>
           ) : syncSummary.state === 'error' ? (
             <span
               title={syncSummary.errorMessage || '云端同步异常'}
-              className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400"
+              className="inline-flex items-center gap-1 text-[var(--status-danger)]"
             >
               <AlertTriangle className="w-3 h-3" />
               {syncSummary.errorMessage?.startsWith('网络暂不可达') ? '网络暂不可达，已存本地' : '同步异常'}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1">
-              <Cloud className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+              <Cloud className="w-3 h-3 text-[var(--status-success)]" />
               {syncSummary.pendingCount > 0 ? `待同步 ${syncSummary.pendingCount}` : '云端已同步'}
             </span>
           )}

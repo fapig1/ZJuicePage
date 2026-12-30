@@ -193,7 +193,7 @@ export function MarkdownPreview({
   return (
     <div
       data-note-scroll="" ref={containerRef}
-      className="h-full outline-scroll overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 bg-[var(--bg-app)]"
+      className="h-full paper-canvas outline-scroll overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 bg-[var(--bg-app)]"
     >
       <ScrollTools root={containerRef} reading jump={() => {}} />
       <div className="max-w-[var(--editor-content-max-width,760px)] mx-auto pb-16">

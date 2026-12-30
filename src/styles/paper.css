@@ -1,0 +1,12 @@
+[data-paper="grid"] :is(.folio-scroll, .glued-scroll, .paper-canvas, .doc-container) {
+  background-image: linear-gradient(to right, var(--canvas-grid-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--canvas-grid-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+[data-paper="dots"] :is(.folio-scroll, .glued-scroll, .paper-canvas, .doc-container) {
+  background-image: radial-gradient(var(--canvas-dot-color) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+[data-theme="cyber"] :is(.folio-scroll .font-writing:is(input,h1), .markdown-prose h1, .ink-cm-host .cm-md-h1) {
+  color: var(--heading-accent);
+}

@@ -212,7 +212,7 @@ describe('highlight model, scanner, markdown rendering, and security', () => {
   })
 
   it('includes highlight theme tokens, .markdown-prose mark, all 6 colors, and print-color-adjust in buildExportCss', () => {
-    const themes: ThemeMode[] = ['light', 'clean', 'nord', 'dark']
+    const themes: ThemeMode[] = ['light', 'sage', 'kraft', 'choco', 'cyber', 'kanagawa']
     for (const theme of themes) {
       const css = buildExportCss(theme, 'sans', false)
       expect(css).toContain('.markdown-prose mark')
@@ -224,7 +224,7 @@ describe('highlight model, scanner, markdown rendering, and security', () => {
       expect(css).not.toContain('print-color-adjust: exact')
     }
 
-    const printCss = buildExportCss('dark', 'serif', true)
+    const printCss = buildExportCss('kanagawa', 'serif', true)
     expect(printCss).toContain('.markdown-prose mark')
     expect(printCss).toContain('-webkit-print-color-adjust: exact;')
     expect(printCss).toContain('print-color-adjust: exact;')

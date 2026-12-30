@@ -1,3 +1,4 @@
+import { themeIds, themes, papers, styles, type PaperPattern, type HighlightStyle } from '../styles/themes'
 import type { Note } from '../types/note'
 import { collectBadges } from './badges'
 import { visibleText } from './wikilinks'
@@ -31,10 +32,9 @@ export const commands = [
   ['new', '新建笔记'],
   ['view', '切换列表 / 目录树'],
   ['mode', '切换实时编辑 / 纯净阅读'],
-  ['light', '切换纸白主题'],
-  ['clean', '切换纯白主题'],
-  ['nord', '切换北极蓝主题'],
-  ['dark', '切换墨炭主题'],
+  ...themeIds.map(id => [id, '切换'+themes[id].name+'主题'] as const),
+  ...(Object.keys(papers) as PaperPattern[]).map(id => [id, '纸面 · '+papers[id]] as const),
+  ...(Object.keys(styles) as HighlightStyle[]).map(id => [id, '高亮 · '+styles[id]] as const),
   ['split', '按一级标题拆章'],
   ['import', '导入本地 .md'],
   ['export', '导出当前笔记 .md'],

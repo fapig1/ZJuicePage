@@ -290,11 +290,11 @@
 
 .markdown-prose th {
   font-weight: 600;
-  background-color: var(--bg-hover);
+  background-color: var(--table-header-bg);
 }
 
 .markdown-prose tr:nth-child(even) td {
-  background-color: rgba(128, 128, 128, 0.03);
+  background-color: var(--table-stripe-bg);
 }
 
 .markdown-prose img {

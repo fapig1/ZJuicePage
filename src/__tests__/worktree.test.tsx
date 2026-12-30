@@ -160,6 +160,7 @@ it('toggles sidebar, expands active ancestors and persists collapse', () => {
   localStorage.setItem('inkflow_worktree_collapsed', '["学习"]')
   const props = {
     isOpen: true,
+    theme: 'light',
     filter: 'all',
     notes,
     activeNoteId: notes[1].id,

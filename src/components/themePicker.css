@@ -1,0 +1,103 @@
+button.btn.appearance-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  white-space: nowrap;
+  border-radius: 99px;
+  font-size: 12px;
+  padding: 0 10px;
+  height: 32px;
+  background: var(--bg-surface);
+  border: 1px solid var(--surface-border);
+  color: var(--text-primary);
+}
+.appearance-dot {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.appearance-card {
+  position: fixed;
+  z-index: 200;
+  overflow: auto;
+  overscroll-behavior: contain;
+  width: 316px;
+  max-width: calc(100vw - 24px);
+  padding: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-popover);
+  border-radius: 12px;
+  color: var(--text-primary);
+  font: 13px/1.4 var(--font-sans);
+  outline: none;
+}
+.appearance-card h3,
+.appearance-row {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.appearance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 7px 0 13px;
+}
+.appearance-grid button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 3px;
+  font-size: 12px;
+  white-space: nowrap;
+  height: 36px;
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+}
+.appearance-grid .appearance-dot {
+  width: 15px;
+  height: 15px;
+}
+.appearance-card button:hover {
+  background: var(--bg-hover);
+}
+.appearance-grid button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.appearance-card hr {
+  border-color: var(--border-subtle);
+  margin: 14px 0;
+}
+.appearance-row,
+.appearance-row div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.appearance-row + .appearance-row {
+  margin-top: 9px;
+}
+.appearance-row div {
+  flex: 1;
+  background: var(--bg-hover);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 2px;
+}
+.appearance-row button {
+  flex: 1;
+  border-radius: 6px;
+  padding: 5px 0;
+}
+.appearance-row button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}

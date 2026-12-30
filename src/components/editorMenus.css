@@ -15,9 +15,7 @@
 .ink-sub,
 .ink-blocks {
   background: var(--bg-surface);
-  box-shadow:
-    0 4px 22px #14151a20,
-    0 0 0 1px var(--border-subtle);
+  box-shadow: var(--shadow-popover), 0 0 0 1px var(--surface-border);
   font-size: 13px;
   user-select: none;
 }
@@ -178,7 +176,7 @@
 .ink-list-indent {
   padding-bottom: 4px;
   margin-bottom: 4px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--surface-border);
 }
 .ink-list-indent button:disabled {
   opacity: 0.45;

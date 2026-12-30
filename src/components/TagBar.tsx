@@ -122,7 +122,7 @@ export function TagBar({
             </button>
 
             {suggestions.length > 0 && (
-              <div className="absolute left-0 top-full mt-1.5 min-w-[160px] max-w-[min(260px,calc(100vw-2rem))] p-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-30 flex flex-wrap gap-1">
+              <div className="absolute left-0 top-full mt-1.5 min-w-[160px] max-w-[min(260px,calc(100vw-2rem))] p-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-modal)] z-30 flex flex-wrap gap-1">
                 {suggestions.map((suggestion) => (
                   <button
                     key={suggestion}

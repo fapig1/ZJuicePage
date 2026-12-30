@@ -241,7 +241,7 @@ export function TopBar({
               </button>
 
               {mobileMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-view-75 overflow-y-auto py-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
+                <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1rem)] max-view-75 overflow-y-auto py-1.5 rounded-2xl border border-[var(--surface-border)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] z-40 ink-dropdown-in">
                   {rawAction}{vaultActions}
                   {note && !note.isDeleted && (
                     <>
@@ -522,7 +522,7 @@ export function TopBar({
                 </button>
 
                 {folderOpen && (
-                  <div className="absolute right-0 mt-1.5 w-52 max-w-[calc(100vw-1.5rem)] py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
+                  <div className="absolute right-0 mt-1.5 w-52 max-w-[calc(100vw-1.5rem)] py-1.5 rounded-xl border border-[var(--surface-border)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] z-40 ink-dropdown-in">
                     <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       选择分组
                     </div>
@@ -662,7 +662,7 @@ export function TopBar({
               </button>
 
               {exportOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl z-40 ink-dropdown-in">
+                <div className="absolute right-0 mt-1.5 w-52 py-1.5 rounded-xl border border-[var(--surface-border)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] z-40 ink-dropdown-in">
                   {rawAction}{vaultActions}
                   {note && !note.isDeleted && (
                     <button type="button" className={menuActionClass} onClick={() => { setExportOpen(false); onSplit?.() }}>
@@ -721,7 +721,7 @@ export function TopBar({
       </header>
 
       {note?.isDeleted && (
-        <div className="px-3 sm:px-4 py-2 bg-amber-500/10 border-b border-amber-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-3 sm:px-4 py-2 bg-[var(--status-warning-bg)] border-b border-[rgba(var(--status-warning-rgb),0.20)] flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-[var(--text-primary)]">
             该笔记当前位于回收站（只读预览）
           </span>
@@ -768,7 +768,7 @@ export function RawMarkdown({content, close,title}: {title?:string;content: stri
     }
   }
   return <dialog ref={dialog} aria-label="原始 Markdown" onCancel={close}
-    className="ink-raw-modal z-50 m-auto rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-5 w-[min(92vw,720px)] backdrop:bg-black/30">
+    className="ink-raw-modal z-50 m-auto rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-5 w-[min(92vw,720px)] backdrop:bg-[var(--backdrop)]">
     <header className="flex justify-between items-center flex-wrap"><h2 className="font-semibold">原始 Markdown</h2><small className="raw-stats">{content.replace(/\s/g,'').length} 字 · {content.split('\n').length} 行 · {new Blob([content]).size} B</small></header>
     <p className="text-sm my-3">原文可能含折叠答案、批注与私图引用。复制不会触发保存或发布。</p>
     <textarea ref={area} readOnly value={content} aria-label="原文" className="w-full view-50 resize-none outline-none border border-[var(--border-subtle)] focus:border-[var(--border-strong)] focus:ring-2 focus:ring-[var(--accent-soft)] font-mono text-sm p-3 rounded-lg bg-[var(--bg-app)]"/>

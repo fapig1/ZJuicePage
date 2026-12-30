@@ -4,7 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
-    <meta name="theme-color" content="#faf9f5" />
+    <meta name="theme-color" content="#faf8f3" />
+    <!--theme-css-->
+    <script>
+      try {
+        const root = document.documentElement, backgrounds = __THEME_MAP__, old = __LEGACY_MAP__
+        const raw = localStorage.getItem('inkflow_theme')
+        const id = Object.prototype.hasOwnProperty.call(backgrounds, raw) ? raw : Object.prototype.hasOwnProperty.call(old, raw) ? old[raw] : 'light'
+        const paper = localStorage.getItem('inkflow_paper_pattern')
+        root.dataset.theme = id
+        root.dataset.paper = ['grid','none','dots'].includes(paper) ? paper : id === 'cyber' ? 'grid' : 'none'
+        root.dataset.hlStyle = localStorage.getItem('inkflow_hl_style') === 'morandi' ? 'morandi' : 'theme'
+        root.style.backgroundColor = backgrounds[id]
+        document.querySelector('meta[name="theme-color"]').content = backgrounds[id]
+        if (raw !== id) localStorage.setItem('inkflow_theme', id)
+      } catch {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <meta name="description" content="本地优先的 Markdown 写作与精读工具。离线批注、查阅学科词典、合卷连读，也可连接自己的 Supabase 同步笔记。" />
     <meta property="og:title" content="FolioTip · 叶笺" />

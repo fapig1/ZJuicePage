@@ -40,7 +40,7 @@
 .library i {
   flex: none;
 }
-.library button:not(.lib-mask,.btn,.segmented button,.lib-themes button,.lib-colors button):enabled:hover,
+.library button:not(.lib-mask,.btn,.segmented button,.lib-colors button):enabled:hover,
 .library select:hover {
   background: var(--bg-hover);
 }
@@ -670,33 +670,10 @@ article:focus-within .lib-short {
 .library aside > * {
   flex-shrink: 0;
 }
-.lib-themes {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-  display: flex;
-  justify-content: space-evenly;
-  align-items: center;
-  padding: 14px 0 20px;
-  background: var(--bg-sidebar);
-  border-top: 1px solid var(--border-subtle);
-  z-index: 2;
-}
-.library .lib-themes i {
-  width: 19px;
-  height: 19px;
-  border: 1px solid var(--border-strong);
-}
-body .library .lib-themes button[aria-pressed='true'] {
-  background: none;
-}
-.lib-themes button[aria-pressed='true'] i {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+.library aside > footer { margin-top: auto; }
 .outline-mask {
   z-index: 82;
-  background: rgba(24, 26, 31, 0.18);
+  background: var(--backdrop);
 }
 
 .dict-subjects,
@@ -834,7 +811,7 @@ body .library .lib-themes button[aria-pressed='true'] {
   flex: none;
   max-width: 45%;
   border-left: 1px solid var(--border-subtle);
-  box-shadow: -5px 0 18px rgba(24, 26, 31, 0.055);
+  box-shadow: var(--shadow-popover);
 }
 body:has(.outline-mask) .ink-fab-in {
   visibility: hidden;

@@ -89,7 +89,7 @@ it('never indexes or returns encoded or plain answer bodies', () => {
 })
 it('returns commands only after > and recent edits first on empty input', () => {
   expect(searchNotes(notes, '>')).toHaveLength(commands.length)
-  expect(searchNotes(notes, '>墨炭')[0].command).toBe('dark')
+  expect(searchNotes(notes, '>浮世松烟')[0].command).toBe('kanagawa')
   expect(searchNotes(notes, '导入')[0].command).toBe('import')
   expect(searchNotes([...notes, note('新的', '', { updatedAt: '2027' })], '')[0].id).toBe('新的')
 })

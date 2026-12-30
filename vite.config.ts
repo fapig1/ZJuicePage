@@ -1,3 +1,4 @@
+import { themes, themeIds, themeCss, legacyThemes } from './src/styles/themes'
 import { resolveSupabaseEnv } from './src/lib/supabaseEnv'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -50,6 +51,18 @@ export default defineConfig(({ mode }) => {
       },
     },
     plugins: [
+      {
+        name: 'appearance',
+        transformIndexHtml(html) {
+          const backgrounds = Object.fromEntries(
+            themeIds.map(id => [id, themes[id].tokens['--bg-app']]),
+          )
+          return html
+            .replace('<!--theme-css-->', '<style>' + themeCss + '</style>')
+            .replace('__THEME_MAP__', JSON.stringify(backgrounds))
+            .replace('__LEGACY_MAP__', JSON.stringify(legacyThemes))
+        },
+      },
       react(),
       tailwindcss(),
       {
@@ -81,8 +94,8 @@ export default defineConfig(({ mode }) => {
           short_name: 'FolioTip',
           description:
             'FolioTip · 叶笺是一款离线优先的 Markdown 写作与精读笔记应用，支持云同步与私有图床。',
-          theme_color: '#FAF9F6',
-          background_color: '#FAF9F6',
+          theme_color: '#faf8f3',
+          background_color: '#faf8f3',
           display: 'standalone',
           icons: [
             {

@@ -55,7 +55,7 @@ export const MildlinerHighlight = Mark.create({
   addAttributes: () => attributes({ color: 'yellow', explicitColor: false }),
   renderHTML({ mark }) {
     const color = HIGHLIGHT_PALETTE.find((c) => c.id === mark.attrs.color) ?? HIGHLIGHT_PALETTE[0]
-    return ['mark', { 'data-color': color.id, style: 'background-color:' + color.swatch + '66' }, 0]
+    return ['mark', { 'data-color': color.id }, 0]
   },
 })
 

@@ -91,7 +91,7 @@ export function TypographyPopover({ typography, onChange }: TypographyPopoverPro
         <div
           role="dialog"
           aria-label="排版设置"
-          className="absolute bottom-full left-0 mb-2 w-60 max-w-[calc(100vw-2rem)] p-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xl z-50 ink-popover-up-in space-y-3"
+          className="absolute bottom-full left-0 mb-2 w-60 max-w-[calc(100vw-2rem)] p-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] z-50 ink-popover-up-in space-y-3"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-primary)]">

@@ -246,7 +246,7 @@ export function ShareModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--backdrop)] backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -255,7 +255,7 @@ export function ShareModal({
         role="dialog"
         aria-modal="true"
         aria-label="分享笔记"
-        className="w-full max-w-lg max-view-88 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl ink-modal-in"
+        className="w-full max-w-lg max-view-88 overflow-y-auto rounded-2xl border border-[var(--surface-border)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] ink-modal-in"
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
@@ -297,7 +297,7 @@ export function ShareModal({
               </span>
             </div>
             <p className="flex items-start gap-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-success)] shrink-0 mt-0.5" />
               <span>
                 接收方打开链接后可预览并一键移植到自己的账号独立修改，对方修改不会影响你的原笔记。
               </span>
@@ -306,7 +306,7 @@ export function ShareModal({
 
           {/* Alerts */}
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs space-y-2 leading-relaxed">
+            <div className="p-3 rounded-xl bg-[var(--status-danger-bg)] border border-[rgba(var(--status-danger-rgb),0.25)] text-[var(--status-danger)] text-xs space-y-2 leading-relaxed">
               <p>{errorMsg}</p>
               {effectiveMode === 'local' && !isCloudSignedIn && (
                 <button
@@ -322,7 +322,7 @@ export function ShareModal({
           )}
 
           {infoMsg && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-xs">
+            <div className="p-3 rounded-xl bg-[var(--status-success-bg)] border border-[rgba(var(--status-success-rgb),0.25)] text-[var(--status-success)] text-xs">
               {infoMsg}
             </div>
           )}
@@ -355,8 +355,8 @@ export function ShareModal({
                   <span>正在检查已有分享链接…</span>
                 </div>
               ) : schemaMissing ? (
-                <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-3 text-xs leading-relaxed">
-                  <div className="flex items-start gap-2 text-amber-700 dark:text-amber-400">
+                <div className="p-3.5 rounded-xl border border-[rgba(var(--status-warning-rgb),0.40)] bg-[var(--status-warning-bg)] space-y-3 text-xs leading-relaxed">
+                  <div className="flex items-start gap-2 text-[var(--status-warning)]">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <p className="font-medium">云端分享数据表尚未初始化</p>
@@ -385,7 +385,7 @@ export function ShareModal({
               ) : !activeShare ? (
                 <div className="space-y-2.5">
                   {!isOnline && (
-                    <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs">
+                    <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--status-warning-bg)] border border-[rgba(var(--status-warning-rgb),0.30)] text-[var(--status-warning)] text-xs">
                       <WifiOff className="w-3.5 h-3.5 shrink-0" />
                       <span>当前处于离线状态，无法创建云端分享链接。</span>
                     </div>
@@ -462,13 +462,13 @@ export function ShareModal({
                   </div>
 
                   {skippedImages > 0 && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs">
+                    <div className="p-2.5 rounded-lg bg-[var(--status-warning-bg)] border border-[rgba(var(--status-warning-rgb),0.30)] text-[var(--status-warning)] text-xs">
                       有 {skippedImages} 张图片未能同步上传到分享快照（已替换为占位提示）。
                     </div>
                   )}
 
                   {!isOnline && (
-                    <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs">
+                    <div className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--status-warning-bg)] border border-[rgba(var(--status-warning-rgb),0.30)] text-[var(--status-warning)] text-xs">
                       <WifiOff className="w-3.5 h-3.5 shrink-0" />
                       <span>当前离线，联网后可更新快照或停止分享。</span>
                     </div>
@@ -476,8 +476,8 @@ export function ShareModal({
 
                   {/* Actions: Update / Revoke with inline two-step confirm */}
                   {confirmRevoke ? (
-                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 space-y-2 text-xs">
-                      <p className="text-rose-600 dark:text-rose-400">
+                    <div className="p-3 rounded-xl bg-[var(--status-danger-bg)] border border-[rgba(var(--status-danger-rgb),0.25)] space-y-2 text-xs">
+                      <p className="text-[var(--status-danger)]">
                         停止分享后该链接将立即失效，且已公开的快照图片会被清理；他人已移植的独立副本不受影响。
                       </p>
                       <div className="flex items-center justify-end gap-2">
@@ -621,7 +621,7 @@ export function ShareModal({
                   </div>
 
                   {localStrippedImages > 0 && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-1.5">
+                    <div className="p-2.5 rounded-lg bg-[var(--status-warning-bg)] border border-[rgba(var(--status-warning-rgb),0.30)] text-[var(--status-warning)] text-xs flex items-start gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>
                         有 {localStrippedImages} 张本地或私有图片无法嵌入免云端快照链接，已替换为占位提示。如需完整包含图片，请使用云端分享。

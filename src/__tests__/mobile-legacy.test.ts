@@ -1,3 +1,4 @@
+import { themeCss } from '../styles/themes'
 import { describe, expect, it, vi } from 'vitest'
 import { trackViewport } from '../lib/overlayPosition'
 import css from '../styles/index.css?raw'
@@ -6,7 +7,7 @@ import prose from '../styles/polish.css?raw'
 describe('older mobile viewport and styles', () => {
   it('uses explicit theme channels and line-height based markers', () => {
     expect((css + prose).includes('color-' + 'mix(')).toBe(false)
-    expect(css.match(/--accent-rgb:/g)).toHaveLength(4)
+    expect(themeCss.match(/--accent-rgb:/g)).toHaveLength(6)
     expect(prose).toContain('var(--editor-line-height, 1.85) * 0.5em')
     expect(prose).toContain('rgba(var(--tone-rgb), 0.08)')
   })

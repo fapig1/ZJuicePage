@@ -1,7 +1,7 @@
 import {useContext} from 'react'
 import {SplitActions} from './SplitActions'
 import { Columns2, ChevronUp, Pencil, Trash2 } from 'lucide-react'
-import { HIGHLIGHT_PALETTE } from '../lib/highlight'
+
 import { renderMarkdown } from '../lib/markdown'
 import { useMemo, useState } from 'react'
 import type { Badge, HighlightColor } from '../lib/highlight'
@@ -65,7 +65,7 @@ export function BadgePopover({ noteId,index,dismiss,word, external, badge, color
       {gloss ? word : <BadgeIcon shape={badge.shape} color={color} />}
     </button>}
     {open && <span role="group" aria-label={modeNames[badge.mode]}
-      style={{ borderLeftColor: HIGHLIGHT_PALETTE.find(p => p.id === color)?.swatch ?? 'var(--accent)' }}
+      style={{ borderLeftColor: color ? `var(--hl-${color}-line)` : 'var(--accent)' }}
       className={`badge-card ${external ? '' : 'absolute top-full left-0'} ${gloss ? 'dictionary' : ''}`}>
       <span className="flex items-center gap-1 mb-2">
         {gloss ? <strong className="mr-auto min-w-0 break-all">{word}</strong> :

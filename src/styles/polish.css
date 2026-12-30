@@ -53,7 +53,7 @@
   color: var(--text-muted);
 }
 .markdown-prose blockquote {
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--blockquote-border);
   border-radius: 0 10px 10px 0;
   background: var(--blockquote-bg);
   padding: 0.65em 1em;
@@ -67,13 +67,13 @@
   font-style: normal;
 }
 .markdown-prose .callout-TIP {
-  --tone-rgb: var(--code-string-rgb) !important;
+  --tone-rgb: var(--status-success-rgb) !important;
 }
 .markdown-prose .callout-WARNING {
-  --tone-rgb: var(--code-number-rgb) !important;
+  --tone-rgb: var(--status-warning-rgb) !important;
 }
 .markdown-prose .callout-IMPORTANT {
-  --tone-rgb: var(--code-meta-rgb) !important;
+  --tone-rgb: var(--status-info-rgb) !important;
 }
 .markdown-prose .callout-label,
 .markdown-prose blockquote[data-label]::before {
@@ -95,8 +95,8 @@
 .markdown-prose table :is(th, td) {
   border-color: var(--border-strong);
 }
-.markdown-prose table th,
-.markdown-prose table .selectedCell {
+.markdown-prose table th { background: var(--table-header-bg); }
+.markdown-prose table :is(th,td).selectedCell {
   background: var(--accent-soft);
 }
 .markdown-prose hr {
