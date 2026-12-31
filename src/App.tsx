@@ -17,7 +17,7 @@ import { NavHistory, cycle, type Volume, type Destination } from './lib/navHisto
 import {hasVolume,volumeNotes} from './lib/gluedVolume'
 import './components/glued.css'
 import {ShortcutHelpModal} from './components/ShortcutHelpModal'
-import { Library } from './components/Library'
+import { Library, useTrashDeletion } from './components/Library'
 import { NoteTabs } from './components/NoteTabs'
 import { colors, archived, loadLibrary, metaKey, moveFolderPath, openTabs, persist, recent, restoreTabs, tabsKey } from './lib/libraryMeta'
 import { settleSearch } from './lib/searchScroll'
@@ -1930,7 +1930,9 @@ export function App() {
   const permanentlyDeleteNotes = useCallback(
     async (targets: Note[]) => {
       if (targets.length === 0) return
-      const ids = targets.map((t) => t.id)
+      const ids = new Set(targets.map((t) => t.id))
+      if (notesRef.current.filter((n) => n.isDeleted && ids.has(n.id)).length !== ids.size)
+        throw new Error('回收站已变化')
       const removal = (async () => {
         for (const id of ids) await flushDirtyNoteNow(id)
         return deleteAndQueueNotes(targets)
@@ -1938,15 +1940,15 @@ export function App() {
       pendingWritesRef.current.add(removal)
       const localImages = await removal.finally(() => pendingWritesRef.current.delete(removal))
       await refreshDeletes().catch(console.warn)
-      const nextList = sortNotes(notesRef.current.filter((n) => !ids.includes(n.id)))
+      const nextList = sortNotes(notesRef.current.filter((n) => !ids.has(n.id)))
       notesRef.current = nextList
       setNotes(nextList)
-      setTabs((prev) => prev.filter((id) => !ids.includes(id)))
+      setTabs((prev) => prev.filter((id) => !ids.has(id)))
       for (const target of targets) collectRefs(target.content, localImages)
       await cleanupUnusedLocalImages(localImages, nextList).catch(console.warn)
       notifyOtherTabs()
 
-      if (activeNoteIdRef.current && ids.includes(activeNoteIdRef.current)) {
+      if (activeNoteIdRef.current && ids.has(activeNoteIdRef.current)) {
         const fallback = nextList.find((n) => !n.isDeleted) || nextList[0] || null
         setActiveNoteId(fallback ? fallback.id : null)
       }
@@ -1963,15 +1965,7 @@ export function App() {
     [flushDirtyNoteNow, refreshDeletes, isOnline, notifyOtherTabs, pushToast, supabaseClient, triggerFullSync, userId],
   )
 
-  const handlePermanentDeleteCurrent = useCallback(() => {
-    if (!activeNote) return
-    void permanentlyDeleteNotes([activeNote]).catch(() => pushToast('删除失败，请重试', 'error'))
-  }, [activeNote, permanentlyDeleteNotes, pushToast])
-
-  const handleEmptyTrash = useCallback(() => {
-    const trashed = notesRef.current.filter((n) => n.isDeleted)
-    void permanentlyDeleteNotes(trashed).catch(() => pushToast('清空失败，请重试', 'error'))
-  }, [permanentlyDeleteNotes, pushToast])
+  const { confirmDeletion, deletionDialog } = useTrashDeletion(permanentlyDeleteNotes)
 
   const handleUploadImageFile = useCallback(
     async (file: File, insertAtSelection: (markdownToken: string, dimensions:ImageDimensions) => void, targetNoteId=activeNoteIdRef.current) => {
@@ -2742,6 +2736,7 @@ export function App() {
           e.target.value = ''
           if (files.length) void handleCreateNote(files)
         }} />
+      {deletionDialog}
       {palette && <CommandPalette openRight={openReference} subject={n=>isDictionaryNote(n,meta)?getDictionarySubject(n.folder,meta):""} isArchived={n => archived(meta,n)} notes={notes} close={() => setPalette(false)} select={chooseResult} />}
       {splitSource && (
         <SplitDialog
@@ -2760,12 +2755,7 @@ export function App() {
         {entry&&<aside className="glued-entry"><button className="btn btn-secondary" onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
         <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
         <Library canShare={canShare} shareVolume={shareVolume} cloud={openCloud} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
-          permanentDelete={async (targets) => {
-            const requested = new Set(targets.map((note) => note.id))
-            const current = notesRef.current.filter((note) => requested.has(note.id) && note.isDeleted)
-            if (current.length !== requested.size) throw new Error('回收站已变化')
-            await permanentlyDeleteNotes(current)
-          }}
+          permanentDelete={permanentlyDeleteNotes}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
           forgetFolder={path => setCustomFolders(prev => prev.filter(p => !containsPath(path,p)))}
@@ -2812,7 +2802,7 @@ export function App() {
             onRenameFolder={(o, n) => changeFolder(o, n)}
             onDeleteFolder={(f) => changeFolder(f)}
             onSelectTag={setSelectedTag}
-            onEmptyTrash={handleEmptyTrash}
+            onEmptyTrash={() => confirmDeletion({ targets: filteredNotes, empty: true })}
             onChangeTheme={setTheme}
             onChangeTypography={setTypography}
             onOpenSyncModal={openCloud}
@@ -2877,7 +2867,7 @@ export function App() {
           onMoveNoteToFolder={handleMoveNoteToFolder}
           onMoveToTrash={handleMoveToTrash}
           onRestoreFromTrash={handleRestoreFromTrash}
-          onPermanentDelete={handlePermanentDeleteCurrent}
+          onPermanentDelete={() => confirmDeletion({ targets: [activeNote] })}
           onOpenShare={handleOpenShare}
           onExport={(fmt) => void handleExport(fmt)}
         />
