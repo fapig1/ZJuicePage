@@ -72,6 +72,14 @@ it('orders numbered chapters and pins, then unnumbered titles', () => {
     '附录',
   ])
 })
+it('sorts numeric suffixes naturally in both folder and note titles', () => {
+  const { root } = buildTree([
+    note('例题 1', '课程 10'),
+    note('例题 10', '课程 2'),
+    note('例题 2', '课程 2'),
+  ])
+  expect(readingOrder(root).map(n => n.title)).toEqual(['例题 2', '例题 10', '例题 1'])
+})
 it('renames exact subtrees only', () =>
   expect(['学习', '学习//系统', '学习计划'].map((p) => rewritePath(p, '学习', '课程'))).toEqual([
     '课程',

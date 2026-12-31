@@ -2,6 +2,7 @@ import type { Note } from '../types/note'
 import { collectBadges, staticBadges } from './badges'
 import { titleKey, wikiLinks, publicMarkdown } from './wikilinks'
 import type { LibraryMeta } from './libraryMeta'
+import { compareNatural } from './worktree'
 
 // Remove private payloads before splitting or truncating, even in literal code examples.
 export function extractDictionaryLead(content: string, title?: string) {
@@ -136,7 +137,7 @@ export function reviewEntries(entries: Note[], notes: Note[], m: LibraryMeta) {
           ? stats.get(a.id)!.total - stats.get(b.id)!.total
           : field === 'updatedAt'
             ? a.updatedAt.localeCompare(b.updatedAt)
-            : a.title.localeCompare(b.title, 'zh-CN', { numeric: true })),
+            : compareNatural(a.title, b.title)),
   )
   return { items, stats }
 }
