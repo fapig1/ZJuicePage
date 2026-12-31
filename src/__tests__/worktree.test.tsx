@@ -108,6 +108,21 @@ it('copies referenced definitions across chapters', () => {
     '[site]: https://example.org',
   )
 })
+it('keeps top-level folders for section exports and strips only the selected base folder', () => {
+  const { root, index } = buildTree([
+    note('期末', '高数/复习'),
+    { ...note('期末', '线代/复习'), id: 'another' },
+    note('例题', '高数/复习/积分'),
+    note('未分组', ''),
+  ])
+  const all = directoryBook({ ...root, name: '全部笔记' })
+  expect(all.content).toContain('## 高数 / 复习 / 期末')
+  expect(all.content).toContain('## 线代 / 复习 / 期末')
+  expect(all.content).toContain('## 未分组')
+  const nested = directoryBook(index.get('高数/复习')!)
+  expect(nested.content).toContain('## 期末')
+  expect(nested.content).toContain('## 积分 / 例题')
+})
 it('exports a safe recursive volume and reuses embedded images', async () => {
   const img = '![a](local-img://id)'
   const tree = buildTree([

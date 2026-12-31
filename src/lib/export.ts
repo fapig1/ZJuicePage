@@ -109,6 +109,7 @@ function bookChapter(markdown: string, index: number) {
 
 export function directoryBook(node: Branch): Note {
   const chapters = readingOrder(node)
+  const depth = node.path ? node.path.split('/').length : 0
   const content = [
     '# ' + node.name,
     ...chapters.map((n, index) => {
@@ -116,7 +117,7 @@ export function directoryBook(node: Branch): Note {
         .split('/')
         .map((s) => s.trim())
         .filter(Boolean)
-        .slice(node.path.split('/').length)
+        .slice(depth)
       const title = [...subpath, n.title || '无标题笔记'].join(' / ')
       return '## ' + title + '\n\n' + bookChapter(n.content, index)
     }),

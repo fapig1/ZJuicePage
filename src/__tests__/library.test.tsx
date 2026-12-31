@@ -184,6 +184,7 @@ it('switches and closes tabs by button or middle click', () => {
 })
 function mount(data = notes, permanentDelete = vi.fn()) {
   const edit = vi.fn(),
+    exportBook = vi.fn(),
     open = vi.fn()
   function Harness() {
     const [m, save] = useState(loadLibrary)
@@ -201,13 +202,21 @@ function mount(data = notes, permanentDelete = vi.fn()) {
         forgetFolder={vi.fn()}
         rename={vi.fn()}
         edit={edit}
-        exportBook={vi.fn()}
+        exportBook={exportBook}
       />
     )
   }
   act(() => root.render(<Harness />))
-  return { edit, open }
+  return { edit, open, exportBook }
 }
+it('passes the actual folder separately from the section export title', () => {
+  const { exportBook } = mount()
+  click('[title="导出当前目录"]')
+  expect(exportBook).toHaveBeenLastCalledWith('', expect.arrayContaining(notes), '全部笔记')
+  click('[title="课/一"]')
+  click('[title="导出当前目录"]')
+  expect(exportBook).toHaveBeenLastCalledWith('课/一', [a], '课/一')
+})
 it('switches grid to list and opens the selected note', () => {
   const { open } = mount()
   expect(host.querySelector('.grid')).toBeTruthy()
