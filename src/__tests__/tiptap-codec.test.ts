@@ -552,6 +552,32 @@ it.each([
 ])('skips protected paste %s', (source) => {
   expect(JSON.stringify(parsePastedMarkdown(source, '').content)).not.toContain('Math')
 })
+it.each([
+  ['> [!NOTE]\n> \\[x^2\\]', 'blockMath'],
+  ['> [!TIP]\n> 文字 \\[x\\] 文字', 'inlineMath'],
+  ['- > [!NOTE]\n  > \\[x^2\\]', 'blockMath'],
+])('preserves the distinction between pasted and saved brackets in %s', (source, type) => {
+  const pasted = parsePastedMarkdown(source, '')
+  expect(fallbackReason(pasted)).toBeUndefined()
+  expect(JSON.stringify(pasted.content)).toContain(type)
+  expect(parse(write(pasted)).content).toEqual(pasted.content)
+  const saved = parse(source)
+  expect(fallbackReason(saved)).toBeUndefined()
+  expect(JSON.stringify(saved.content)).not.toContain('Math')
+  expect(write(saved)).toBe(source)
+})
+it('guards pasted math pipes in callout tables just like top-level tables', () => {
+  const table = '| A | B |\n| --- | --- |\n| \\[a|b\\] |'
+  const callout = '> [!NOTE]\n' + table.replace(/^/gm, '> ')
+  for (const source of [table, callout]) {
+    expect(fallbackReason(parsePastedMarkdown(source, ''))).toBe('Unescaped math pipe in table')
+  }
+})
+it('leaves code in pasted callouts literal', () => {
+  const doc = parsePastedMarkdown('> [!NOTE]\n> ~~~\n> \\[x\\]\n> ~~~', '')
+  expect(doc.content![0].content![0].type).toBe('codeBlock')
+  expect(JSON.stringify(doc.content)).not.toContain('Math')
+})
 it('persists a bracket pair embedded in pasted text as inline math', () => {
   expect(write(parsePastedMarkdown('文字 \\[x\\] 文字', ''))).toBe('文字 $x$ 文字')
 })
