@@ -32,7 +32,7 @@ import {
   tiptapToMarkdown,
   UnsafeMarkdownError,
 } from '../lib/tiptap/markdownCodec'
-import { indexDocument, type DocumentIndex, type EditorBridge } from '../lib/tiptap/documentIndex'
+import { indexDocument, textWithWikiLabels, type DocumentIndex, type EditorBridge } from '../lib/tiptap/documentIndex'
 import { TagBar } from './TagBar'
 import { TiptapTools, type Field } from './TiptapTools'
 import './tiptap.css'
@@ -484,7 +484,7 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
         if (index !== undefined) pos = indexDocument(e, note.id).badges[index]?.from ?? -1
         else if (term) e.state.doc.descendants((node, offset) => {
           if (pos >= 0) return false
-          if (node.isTextblock && matchAt(node.textContent, term) >= 0) pos = offset
+          if (node.isTextblock && matchAt(textWithWikiLabels(node), term) >= 0) pos = offset
         })
         if (pos < 0) return null
         reveal(e.view, pos)

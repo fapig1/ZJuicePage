@@ -1,5 +1,6 @@
 import { wikiAt } from '../wikilinks'
 import type { Editor } from '@tiptap/core'
+import type { Node } from '@tiptap/pm/model'
 import type { HeadingItem } from '../../types/note'
 import type { BadgeMatch } from '../badges'
 import type { Badge } from '../highlight'
@@ -21,6 +22,12 @@ export interface EditorBridge {
   transferFocus?: (copyId: string) => void
 }
 
+export function textWithWikiLabels(node: Node) {
+  return node.textBetween(0, node.content.size, '', (n) =>
+    n.type.name === 'wikiLink' ? (wikiAt(n.attrs.raw)?.label ?? '') : '',
+  )
+}
+
 // All offsets are PM positions. Annotation bodies never enter the plain text index.
 export function indexDocument(editor: Editor, id: string): DocumentIndex {
   const { doc } = editor.state
@@ -36,9 +43,7 @@ export function indexDocument(editor: Editor, id: string): DocumentIndex {
       headings.push({
         id: 'h-' + pos,
         level: node.attrs.level,
-        text: node.textBetween(0, node.content.size, '', (n) =>
-          n.type.name === 'wikiLink' ? (wikiAt(n.attrs.raw)?.label ?? '') : '',
-        ),
+        text: textWithWikiLabels(node),
         line: pos,
       })
     const gloss = node.marks.find((m) => m.type.name === 'glossBadge')

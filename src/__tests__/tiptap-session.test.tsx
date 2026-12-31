@@ -200,6 +200,15 @@ it('keeps a single private answer popover accessible in read-only mode', async (
   expect(document.querySelector('.badge-card')?.textContent).toContain('hidden-answer')
   expect(saved).not.toHaveBeenCalled()
 })
+it.each([false, true])('locates body hits by visible wiki labels (readOnly=%s)', async (readOnly) => {
+  await mount('见[[调度算法|策略]]部分\n\n见部分', readOnly)
+  const find = (term: string) => bridge.current!.searchTarget?.(undefined, term)
+  expect(find('策略')?.textContent).toBe('见策略部分')
+  expect(find('cl')?.textContent).toBe('见策略部分')
+  expect(find('见策略部分')?.textContent).toBe('见策略部分')
+  expect(find('见部分')?.textContent).toBe('见部分')
+  expect(find('调度算法')).toBeNull()
+})
 it('defers hidden math, code and image requests and reveals ancestors from the outline', async () => {
   await mount(
     '# 一\n\n' +
