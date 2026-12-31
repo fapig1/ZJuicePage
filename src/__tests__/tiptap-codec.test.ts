@@ -186,6 +186,27 @@ it('preserves raw table math pipes through fallback', () => {
   expect(fallbackReason(doc)).toBeTruthy()
   expect(write(doc)).toBe(raw)
 })
+it.each(['| [[微积分|导数]] | 已完成 |', 'a | b | keep', 'a\\\\|b|keep'])(
+  'preserves a table row with extra content instead of silently truncating %s',
+  (row) => {
+    const raw = '| A | B |\r\n| --- | --- |\r\n| ok | ok |\r\n' + row
+    const doc = parse(raw)
+    expect(fallbackReason(doc)).toBe('Extra table cells')
+    expect(write(doc)).toBe(raw)
+    expect(diagnoseMarkdown(raw)).toContainEqual(
+      expect.objectContaining({ line: 4, reason: '表格行的内容超出表头列数' }),
+    )
+  },
+)
+it.each(['| [[微积分\\|导数]] | 已完成 |', 'a | b', '| a |', '| a | b | |'])(
+  'keeps editable table rows without extra content: %s',
+  (row) => {
+    const doc = parse('| A | B |\n| --- | --- |\n' + row)
+    expect(fallbackReason(doc)).toBeUndefined()
+    expect(doc.content![0].type).toBe('table')
+    expect(parse(write({ type: 'doc', content: doc.content })).content).toEqual(doc.content)
+  },
+)
 it('deduplicates a pasted gloss without shape', () => {
   const text = gloss.replace(' data-shape="dot"', '')
   expect(collectBadges(write(parsePastedMarkdown(text, text)))[0].badge.id).not.toBe('g')

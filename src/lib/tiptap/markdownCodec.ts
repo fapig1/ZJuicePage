@@ -15,7 +15,7 @@ import {
   type HighlightMatch,
   type Badge,
 } from '../highlight'
-import { matchBlockMathAt, scanInlineMathAt, findNextBlockMathStart } from '../math'
+import { matchBlockMathAt, scanInlineMathAt, findNextBlockMathStart, isEscaped } from '../math'
 import { folioExtensions, safeLink } from './extensions'
 
 type J = JSONContent
@@ -90,6 +90,16 @@ function hasUnsafeMathPipe(row: string, input = false) {
     if (!math) continue
     if (/(?:^|[^\\])(?:\\\\)*\|/.test(math.tex)) return true
     i = math.to - 1
+  }
+  return false
+}
+
+function hasExtraTableCells(row: string, columns: number) {
+  // Skip the optional opening pipe. Marked ignores cells beyond the header width.
+  const start = /^\s*\|/.exec(row)?.[0].length ?? 0
+  for (let i = start; i < row.length; i++) {
+    if (row[i] !== '|' || isEscaped(row, i)) continue
+    if (--columns === 0) return /[^\s|]/.test(row.slice(i + 1))
   }
   return false
 }
@@ -268,11 +278,11 @@ function block(t: Token): J {
         content: t.text ? [{ type: 'text', text: t.text }] : [],
       }
     case 'table': {
-      // Marked silently drops excess cells. Inspect raw rows before using its tokens.
-      for (const line of t.raw.split('\n')) {
-        if (hasUnsafeMathPipe(line)) unsafe('Unescaped math pipe in table')
-      }
       const table = t as Tokens.Table
+      for (const [i, line] of t.raw.split('\n').entries()) {
+        if (hasUnsafeMathPipe(line)) unsafe('Unescaped math pipe in table')
+        if (i >= 2 && hasExtraTableCells(line, table.header.length)) unsafe('Extra table cells')
+      }
       return {
         type: 'table',
         content: [table.header, ...table.rows].map((row, r) => ({
@@ -853,6 +863,7 @@ const explanations: Record<string, string> = {
   'Legacy ranged annotation': '旧版选词留言或答案',
   'Empty mark': '批注缺少正文',
   'Unescaped math pipe in table': '表格公式中的竖线未转义',
+  'Extra table cells': '表格行的内容超出表头列数',
   'Mixed task list': '有序任务列表',
   'Image protocol': '图片地址格式暂不支持',
   'Missing caption': '图片缺少对应图注',
@@ -916,6 +927,8 @@ export function diagnoseMarkdown(source: string) {
           rawLines.forEach((raw, i) => {
             if (token.type === 'table' && hasUnsafeMathPipe(raw))
               add(line + i, 'Unescaped math pipe in table')
+            else if (token.type === 'table' && i >= 2 && hasExtraTableCells(raw, token.header.length))
+              add(line + i, 'Extra table cells')
             if (!/[<!\[]/.test(raw)) return
             const error = fallbackReason(markdownToTiptap(raw))
             if (error && !(token.type === 'html' && raw.trim() === '<!--foliotip-empty:v1-->'))

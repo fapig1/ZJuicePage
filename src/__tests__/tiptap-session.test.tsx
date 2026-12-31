@@ -1065,6 +1065,17 @@ function dispatchClipboardPaste(
   dom.dispatchEvent(event)
 }
 
+it('pastes a table with extra cells as text without losing the last cell on save', async () => {
+  await mount('')
+  const plain = '| 章节 | 进度 |\n| --- | --- |\n| [[微积分|导数]] | 已完成 |'
+  act(() => {
+    dispatchClipboardPaste(node(), { plain })
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(node().editor.getText({ blockSeparator: '\n' })).toBe(plain)
+  expect(saved.mock.lastCall?.[0]).toContain('已完成')
+})
+
 it('renders pasted inline and block math from both text/plain and text/html clipboards', async () => {
   await mount('')
   const e = node().editor
