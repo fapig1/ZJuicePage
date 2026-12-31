@@ -366,7 +366,9 @@ function Session(props: Props & { initial: JSONContent; conflict: boolean; recov
             !/data-mode|\[\[/i.test(plain) &&
             (!math ||
               hasMathSource(html) ||
-              /<(?:pre|code|table|strong|em|ul|ol|h[1-6])\b/i.test(html))
+              (plain.includes('\\[') && /<br\b/i.test(html)) ||
+              /data-folio-tex\s*=/i.test(html) ||
+              /<(?:pre|code|table|strong|em|ul|ol|h[1-6]|blockquote|a|img|b|i)\b/i.test(html))
           )
             return false
           if (
