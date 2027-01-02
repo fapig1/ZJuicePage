@@ -21,7 +21,7 @@ import { Library, useTrashDeletion } from './components/Library'
 import { NoteTabs } from './components/NoteTabs'
 import { colors, archived, loadLibrary, metaKey, moveFolderPath, openTabs, persist, recent, restoreTabs, tabsKey } from './lib/libraryMeta'
 import { settleSearch } from './lib/searchScroll'
-import { matchAt } from './lib/globalSearch'
+import { matchAt, matchesNote } from './lib/globalSearch'
 import { CommandPalette } from './components/CommandPalette'
 import { Backlinks } from './components/WikiTools'
 import { titleKey, visibleText } from './lib/wikilinks'
@@ -291,6 +291,7 @@ export function App() {
     } catch {}
   }
   const [palette, setPalette] = useState(false)
+  const [paletteQuery, setPaletteQuery] = useState('')
   const importInput = useRef<HTMLInputElement>(null)
   const [locationHit, setLocationHit] = useState<SearchHit>()
   const [splitSource, setSplitSource] = useState<Note | null>(null)
@@ -2336,8 +2337,9 @@ export function App() {
     }
   }
 
-  function openPalette() {
+  function openPalette(initial?: string) {
     if (bridge.current && !bridge.current.flush()) return
+    setPaletteQuery(typeof initial === 'string' ? initial : '')
     setPalette(true)
   }
   useEffect(() => {
@@ -2521,30 +2523,21 @@ export function App() {
   }, [allTags, selectedTag])
 
   const filteredNotes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    const tagQuery = q.startsWith('#') ? q.slice(1) : q
     return notes.filter((n) => {
       if (filter === 'trash') {
         if (!n.isDeleted) return false
-      } else {
-        if (n.isDeleted||(!q&&isDictionaryNote(n,meta))) return false
-        if (filter === 'pinned' && !n.isPinned) return false
-        if (!tree && selectedFolder !== null) {
-          const noteFolder = normalizePath(n.folder)
-          if (noteFolder !== selectedFolder) return false
-        }
-        if (selectedTag && !n.tags.includes(selectedTag)) return false
+        return matchesNote(n, searchQuery)
       }
-
-      if (!q) return true
-      return (
-        n.title.toLowerCase().includes(q) ||
-        visibleText(n.content).toLowerCase().includes(q) ||
-        n.folder.toLowerCase().includes(q) ||
-        (tagQuery ? n.tags.some((t) => t.toLowerCase().includes(tagQuery)) : false)
-      )
+      if (n.isDeleted || isDictionaryNote(n, meta)) return false
+      if (filter === 'pinned' && !n.isPinned) return false
+      if (!tree && selectedFolder !== null) {
+        const noteFolder = normalizePath(n.folder)
+        if (noteFolder !== selectedFolder) return false
+      }
+      if (selectedTag && !n.tags.includes(selectedTag)) return false
+      return true
     })
-  }, [notes, filter, selectedFolder, selectedTag, searchQuery, tree,meta])
+  }, [notes, filter, selectedFolder, selectedTag, searchQuery, tree, meta])
 
   const pendingCount = pendingWork(userId, notes, deletes, [...writing.current.values(), ...dirtyNotesRef.current.values()])
 
@@ -2737,7 +2730,7 @@ export function App() {
           if (files.length) void handleCreateNote(files)
         }} />
       {deletionDialog}
-      {palette && <CommandPalette openRight={openReference} subject={n=>isDictionaryNote(n,meta)?getDictionarySubject(n.folder,meta):""} isArchived={n => archived(meta,n)} notes={notes} close={() => setPalette(false)} select={chooseResult} />}
+      {palette && <CommandPalette initialQuery={paletteQuery} openRight={openReference} subject={n=>isDictionaryNote(n,meta)?getDictionarySubject(n.folder,meta):""} isArchived={n => archived(meta,n)} notes={notes} close={() => { setPalette(false); setPaletteQuery('') }} select={chooseResult} />}
       {splitSource && (
         <SplitDialog
           note={splitSource}
@@ -2755,6 +2748,7 @@ export function App() {
         {entry&&<aside className="glued-entry"><button className="btn btn-secondary" onClick={()=>showEntry(undefined)}>关闭词典 ×</button>
         <Suspense><MarkdownPreview readOnly noteId={entry.id} title={entry.title} content={entry.content} tags={entry.tags} supabase={supabaseClient} isOnline={isOnline}/></Suspense></aside>}</Suspense>:library !== undefined || !activeNote ? (
         <Library canShare={canShare} shareVolume={shareVolume} cloud={openCloud} help={()=>setHelp(true)} restore={()=>void updateSamples()} eligible={eligible} readVolume={readVolume} backup={()=>openVault('backup')} theme={theme} switchTheme={setTheme} notes={notes} folders={allFolders} meta={meta} save={setLibraryMeta}
+          onSearchAll={openPalette}
           permanentDelete={permanentlyDeleteNotes}
           initial={library ?? null} current={activeNote ?? undefined} open={navigate}
           create={(path,files) => void handleCreateNote(files,path)}
@@ -2764,7 +2758,7 @@ export function App() {
       {!focusMode && (
         <>
           <Sidebar
-            onSearchAll={openPalette}
+            onSearchAll={() => openPalette()}
             owner={userId}
             tree={tree}
             changeView={changeView}
@@ -2796,7 +2790,10 @@ export function App() {
             onCreateNote={() => void handleCreateNote()}
             onSelectNote={handleSelectNote}
             onChangeSearch={setSearchQuery}
-            onChangeFilter={setFilter}
+            onChangeFilter={(next) => {
+              setFilter(next)
+              if (next !== 'trash') setSearchQuery('')
+            }}
             onSelectFolder={setSelectedFolder}
             onCreateFolder={handleCreateFolder}
             onRenameFolder={(o, n) => changeFolder(o, n)}

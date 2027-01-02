@@ -76,6 +76,22 @@ function index(note: Note) {
   }
   return doc
 }
+function noteMeta(n: Note) {
+  return {
+    id: n.id,
+    title: n.title || '无标题笔记',
+    detail: [n.folder, ...n.tags.map((t) => '#' + t)].filter(Boolean).join(' · '),
+  }
+}
+export function matchesNote(note: Note, input: string): boolean {
+  const q = input.trim()
+  if (!q) return true
+  const row = noteMeta(note)
+  if (matchAt(row.title + ' ' + row.detail, q) >= 0) return true
+  const doc = index(note)
+  if (matchAt(doc.text, q) >= 0) return true
+  return doc.annotations.some(({ title, detail }) => matchAt(title, q) >= 0 || matchAt(detail, q) >= 0)
+}
 export function searchNotes(notes: Note[], input: string): SearchHit[] {
   const q = input.trim()
   const term = q.replace(/^>\s*/, '')
@@ -84,11 +100,7 @@ export function searchNotes(notes: Note[], input: string): SearchHit[] {
     .map(([command, title]) => ({ group: '快捷命令', title, command, detail: '' }))
   if (q.startsWith('>')) return actions
   const live = notes.filter((n) => !n.isDeleted)
-  const summary = (n: Note) => ({
-    id: n.id,
-    title: n.title || '无标题笔记',
-    detail: [n.folder, ...n.tags.map((t) => '#' + t)].filter(Boolean).join(' · '),
-  })
+  const summary = noteMeta
   if (!q)
     return [
       ...live

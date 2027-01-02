@@ -38,6 +38,7 @@ import type {
   TypographySettings,
 } from '../types/note'
 import { TypographyPopover } from './TypographyPopover'
+import './search.css'
 
 // Notes are immutable snapshots. Avoid rescanning large manuscripts on each UI update.
 const excerpts = new WeakMap<Note, string>()
@@ -285,29 +286,46 @@ export function Sidebar(props: SidebarProps) {
 
       {/* Search & Main Filters */}
       <div className="p-3 space-y-2.5 border-b border-[var(--border-subtle)] shrink-0">
-        <div className="relative flex items-center">
-          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onChangeSearch(e.target.value)}
-            placeholder="搜索标题、正文或标签"
-            className="w-full pl-8 pr-14 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] transition-colors"
-          />
-          <button className="btn btn-tool search-trigger" title="全局搜索" aria-label="全局搜索" onClick={props.onSearchAll}>
-            {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
+        {filter === 'trash' ? (
+          <div className="relative flex items-center">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onChangeSearch(e.target.value)}
+              placeholder="筛选回收站笔记"
+              aria-label="筛选回收站笔记"
+              className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] focus:border-[var(--accent)] outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onChangeSearch('')}
+                className="btn btn-micro absolute right-1.5"
+                aria-label="清空搜索"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-tool sidebar-search-trigger"
+            title="全局搜索与命令 (Ctrl/Cmd+K)"
+            aria-label="全局搜索"
+            onClick={() => {
+              onCloseMobile()
+              props.onSearchAll?.()
+            }}
+          >
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+            <span className="truncate flex-1 text-left">搜索笔记、词解或命令…</span>
+            <kbd className="search-kbd">
+              {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
+            </kbd>
           </button>
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => onChangeSearch('')}
-              className="btn btn-micro absolute right-14"
-              aria-label="清空搜索"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        )}
 
         <div className="segmented">
           {(

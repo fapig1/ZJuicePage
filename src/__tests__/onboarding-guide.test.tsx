@@ -135,7 +135,7 @@ it('manageSamples 返回规范化记录，且文库精准区分回收站/搜索�
 
   // Search with no match hides create/restore actions
   await renderLib([sampleNote(0)])
-  const searchInput = el.querySelector<HTMLInputElement>('input[placeholder="筛选标题、摘要或标签"]')!
+  const searchInput = el.querySelector<HTMLInputElement>('.lib-actions input')!
   await act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
       searchInput,

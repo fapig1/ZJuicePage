@@ -58,6 +58,7 @@ import {
   type FolderColorId,
 } from '../lib/libraryMeta'
 import { Crumbs } from './NoteTabs'
+import { matchesNote } from '../lib/globalSearch'
 import '../styles/library.css'
 
 import {EmptyDictionary} from './DictionaryReview'
@@ -87,6 +88,7 @@ interface Props {
   canShare?:(folder:string)=>boolean
   readVolume?:(folder:string)=>void
   eligible?:(folder:string)=>boolean
+  onSearchAll?: (initialQuery?: string) => void
   exportBook: (path: string, items?: Note[], title?: string) => void
 }
 function Modal({ children, close }: { children: ReactNode; close: () => void }) {
@@ -170,7 +172,7 @@ export function Library({help,restore:restoreSamples,cloud,
   newFolder,
   rename,
   edit,
-  shareVolume,canShare,readVolume,eligible,exportBook,
+  shareVolume,canShare,readVolume,eligible,onSearchAll,exportBook,
 }: Props) {
   const split = useContext(SplitActions)
   const [section, setSection] = useState(
@@ -254,11 +256,7 @@ export function Library({help,restore:restoreSamples,cloud,
     (n) =>
       (!dict || !subject || subject === subjectOf(n)) &&
       (!path || containsPath(path, normalizePath(n.folder))) &&
-      (!query.trim() ||
-        [n.title, ...n.tags, preview(n).excerpt]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())),
+      (!query.trim() || matchesNote(n, query)),
   )
   const items = dict ? filtered : sorted(filtered, m.librarySort)
   const sort = dict ? (m.dictionarySort ?? { field: 'name', dir: 'asc' }) : m.librarySort
@@ -590,14 +588,43 @@ export function Library({help,restore:restoreSamples,cloud,
           <label>
             <Search size={16} />
             <input
-              placeholder="筛选标题、摘要或标签"
+              placeholder="筛选标题、正文、标签或拼音"
+              aria-label="筛选当前列表"
               value={query}
               onChange={(e) => {
                 search(e.target.value)
                 select([])
               }}
             />
+            {query && (
+              <button
+                type="button"
+                className="btn btn-micro lib-clear"
+                aria-label="清空筛选"
+                onClick={() => {
+                  search('')
+                  select([])
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
           </label>
+          {onSearchAll && (
+            <button
+              type="button"
+              className="btn btn-tool lib-global-search"
+              title="全局搜索与命令 (Ctrl/Cmd+K)"
+              aria-label="全局搜索"
+              onClick={() => onSearchAll(query.trim() || undefined)}
+            >
+              <Search size={15} />
+              <span>全局搜索</span>
+              <kbd className="search-kbd">
+                {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
+              </kbd>
+            </button>
+          )}
           <div className="lib-space" />
           <div className="segmented">
             <button

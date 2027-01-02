@@ -3,9 +3,25 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.14);
 }
-.search-trigger {
-  position: absolute;
-  right: 5px;
+button.btn.sidebar-search-trigger {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 6px 6px 6px 10px;
+  min-height: 32px;
+  border-radius: 8px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+button.btn.sidebar-search-trigger:hover {
+  border-color: var(--accent);
+}
+.search-kbd {
+  flex: none;
+  font-family: inherit;
   font-size: 10px;
   line-height: 18px;
   padding: 0 6px;
@@ -13,11 +29,6 @@
   background: var(--bg-surface);
   border: 1px solid var(--surface-border);
   border-radius: 5px;
-  cursor: pointer;
-}
-.search-trigger:hover {
-  color: var(--accent);
-  border-color: var(--accent);
 }
 .search-dialog,
 .wiki-suggest {
@@ -233,7 +244,7 @@
   .search-dialog section button {
     padding: 10px 8px;
   }
-  .search-trigger {
-    padding: 3px 7px;
+  .lib-global-search .search-kbd {
+    display: none;
   }
 }

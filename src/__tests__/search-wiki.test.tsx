@@ -6,10 +6,12 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { CommandPalette } from '../components/CommandPalette'
+import { Sidebar } from '../components/Sidebar'
+import { DEFAULT_TYPOGRAPHY } from '../components/TypographyPopover'
 import { Backlinks, WikiSuggest, wikiTrigger } from '../components/WikiTools'
 import { folioExtensions } from '../lib/tiptap/extensions'
 import { markdownToTiptap, tiptapToMarkdown, fallbackReason } from '../lib/tiptap/markdownCodec'
-import { commands, matchAt, searchNotes } from '../lib/globalSearch'
+import { commands, matchAt, matchesNote, searchNotes } from '../lib/globalSearch'
 import { backlinks, wikiAt, wikiLinks, visibleText } from '../lib/wikilinks'
 import { markPrefix } from '../lib/highlight'
 import { renderMarkdown } from '../lib/markdown'
@@ -340,4 +342,74 @@ it('indexes equality inside TeX', () => {
     id: 'math',
     group: '正文命中',
   })
+})
+
+it('matchesNote shares globalSearch rules and never leaks answer bodies', () => {
+  for (const term of ['进程', 'jcd', 'czxt', '#复习', '课程']) {
+    expect(matchesNote(target, term)).toBe(true)
+  }
+  for (const term of ['策略', '就绪表', '可运行队列', '额外说明', 'kyx', '参考答案']) {
+    expect(matchesNote(source, term)).toBe(true)
+  }
+  for (const secret of ['TOPSECRET', '隐藏答案', 'layout-secret']) {
+    expect(matchesNote(source, secret)).toBe(false)
+  }
+})
+
+it('CommandPalette starts with initialQuery when provided', () => {
+  const select = vi.fn()
+  const host = mount(<CommandPalette notes={notes} initialQuery="kyx" select={select} close={vi.fn()} />)
+  const input = host.querySelector('input')!
+  expect(input.value).toBe('kyx')
+  key(input, 'Enter')
+  expect(select).toHaveBeenCalledWith(expect.objectContaining({ id: source.id, group: '词解与留言' }))
+})
+
+it('Sidebar opens global search palette outside trash and switches to local filter in trash', () => {
+  const onSearchAll = vi.fn()
+  const onCloseMobile = vi.fn()
+  const baseProps = {
+    isOpen: true,
+    width: 280,
+    notes: [source, target],
+    allActiveNotesCount: 2,
+    ungroupedCount: 0,
+    folderCounts: {},
+    folders: [],
+    selectedFolder: null,
+    activeNoteId: source.id,
+    searchQuery: '',
+    selectedTag: null,
+    allTags: [],
+    theme: 'light' as const,
+    typography: DEFAULT_TYPOGRAPHY,
+    syncSummary: { mode: 'local' as const, state: 'local' as const, pendingCount: 0, lastSyncedAt: null, userEmail: null, userId: null },
+    onCloseMobile,
+    onCollapseDesktop: vi.fn(),
+    onCreateNote: vi.fn(),
+    onSelectNote: vi.fn(),
+    onChangeSearch: vi.fn(),
+    onChangeFilter: vi.fn(),
+    onSelectFolder: vi.fn(),
+    onCreateFolder: vi.fn(),
+    onRenameFolder: vi.fn(),
+    onDeleteFolder: vi.fn(),
+    onSelectTag: vi.fn(),
+    onEmptyTrash: vi.fn(),
+    onChangeTheme: vi.fn(),
+    onChangeTypography: vi.fn(),
+    onOpenSyncModal: vi.fn(),
+    onSearchAll,
+  }
+  const host = mount(<Sidebar {...baseProps} filter="all" />)
+  expect(host.querySelector('aside input[type="text"]')).toBeNull()
+  const trigger = host.querySelector<HTMLButtonElement>('.sidebar-search-trigger')!
+  expect(trigger).not.toBeNull()
+  act(() => trigger.click())
+  expect(onSearchAll).toHaveBeenCalledOnce()
+  expect(onCloseMobile).toHaveBeenCalledOnce()
+
+  act(() => root!.render(<Sidebar {...baseProps} filter="trash" />))
+  expect(host.querySelector('.sidebar-search-trigger')).toBeNull()
+  expect(host.querySelector('aside input[type="text"]')?.getAttribute('placeholder')).toBe('筛选回收站笔记')
 })

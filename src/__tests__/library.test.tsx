@@ -182,7 +182,7 @@ it('switches and closes tabs by button or middle click', () => {
   })
   expect(close.mock.calls).toEqual([['b'], ['a']])
 })
-function mount(data = notes, permanentDelete = vi.fn()) {
+function mount(data = notes, permanentDelete = vi.fn(), onSearchAll = vi.fn()) {
   const edit = vi.fn(),
     exportBook = vi.fn(),
     open = vi.fn()
@@ -202,12 +202,13 @@ function mount(data = notes, permanentDelete = vi.fn()) {
         forgetFolder={vi.fn()}
         rename={vi.fn()}
         edit={edit}
+        onSearchAll={onSearchAll}
         exportBook={exportBook}
       />
     )
   }
   act(() => root.render(<Harness />))
-  return { edit, open, exportBook }
+  return { edit, open, exportBook, onSearchAll }
 }
 it('passes the actual folder separately from the section export title', () => {
   const { exportBook } = mount()
@@ -330,6 +331,39 @@ it('筛选回收站时隐藏清空入口，仍允许选择匹配的笔记', () =
   expect(host.querySelectorAll('[title="彻底删除"]')).toHaveLength(1)
   search('')
   expect(host.querySelector('[aria-label="清空回收站"]')).toBeTruthy()
+})
+
+it('文库筛选复用拼音、词解与全文智能匹配，并可带词打开全局搜索', () => {
+  const deep = {
+    ...a,
+    id: 'deep',
+    title: '操作系统导论',
+    content:
+      '前导文字 '.repeat(60) +
+      '深层正文里的页表映射 ' +
+      '<mark data-mode="gloss" data-shape="dot" data-id="g1" data-body="可运行队列注释">就绪表</mark> ' +
+      '<mark data-mode="answer" data-shape="question" data-id="a1" data-body="SECRET_ANSWER"></mark>',
+  }
+  const { onSearchAll } = mount([deep, b])
+  const input = host.querySelector<HTMLInputElement>('.lib-actions input')!
+  const type = (text: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  for (const term of ['czxt', '页表映射', '可运行队列注释', 'kyx']) {
+    type(term)
+    expect(host.querySelectorAll('.lib-card')).toHaveLength(1)
+    expect(host.querySelector('.lib-card')?.textContent).toContain('操作系统导论')
+  }
+  type('SECRET_ANSWER')
+  expect(host.querySelectorAll('.lib-card')).toHaveLength(0)
+
+  type('页表')
+  click('[aria-label="全局搜索"]')
+  expect(onSearchAll).toHaveBeenCalledWith('页表')
+  click('[aria-label="清空筛选"]')
+  expect(input.value).toBe('')
+  expect(host.querySelectorAll('.lib-card')).toHaveLength(2)
 })
 
 it.each(['单篇', '批量', '清空'])('回收站%s删除仅在确认后执行', async (mode) => {

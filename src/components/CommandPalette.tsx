@@ -18,12 +18,14 @@ function Highlight({ text, term }: { text: string; term: string }) {
 }
 export function CommandPalette({
   notes,
+  initialQuery = '',
   subject,
   openRight,
   isArchived,
   close,
   select,
 }: {
+  initialQuery?: string
   subject?: (n: Note) => string
   openRight?: (id: string) => void
   isArchived?: (note: Note) => boolean
@@ -31,7 +33,7 @@ export function CommandPalette({
   close: () => void
   select: (hit: SearchHit) => void
 }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [index, setIndex] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
   function choose(hit: SearchHit) {
@@ -50,7 +52,9 @@ export function CommandPalette({
     const el = dialog.current!
     if (el.showModal) el.showModal()
     else el.setAttribute('open', '')
-    el.querySelector('input')?.focus()
+    const input = el.querySelector('input')
+    input?.focus()
+    if (input && input.value) input.setSelectionRange?.(input.value.length, input.value.length)
     return trackViewport(el)
   }, [])
   useEffect(() => {
