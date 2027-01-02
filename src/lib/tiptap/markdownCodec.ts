@@ -15,7 +15,7 @@ import {
   type HighlightMatch,
   type Badge,
 } from '../highlight'
-import { matchBlockMathAt, scanInlineMathAt, findNextBlockMathStart } from '../math'
+import { matchBlockMathAt, scanInlineMathAt, findNextBlockMathStart, isEscaped } from '../math'
 import { folioExtensions, safeLink } from './extensions'
 
 type J = JSONContent
@@ -90,6 +90,16 @@ function hasUnsafeMathPipe(row: string, input = false) {
     if (!math) continue
     if (/(?:^|[^\\])(?:\\\\)*\|/.test(math.tex)) return true
     i = math.to - 1
+  }
+  return false
+}
+
+function hasExtraTableCells(row: string, columns: number) {
+  // Skip the optional opening pipe. Marked ignores cells beyond the header width.
+  const start = /^\s*\|/.exec(row)?.[0].length ?? 0
+  for (let i = start; i < row.length; i++) {
+    if (row[i] !== '|' || isEscaped(row, i)) continue
+    if (--columns === 0) return /[^\s|]/.test(row.slice(i + 1))
   }
   return false
 }
@@ -182,11 +192,11 @@ function inline(tokens: Token[], marks: M[] = []): J[] {
 function paragraph(content: J[] = []): J {
   return { type: 'paragraph', content }
 }
-function blocks(tokens: Token[]): J[] {
+function blocks(tokens: Token[], parser: Marked): J[] {
   const content: J[] = []
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i].type === 'space') continue
-    const { node, last } = readBlock(tokens, i)
+    const { node, last } = readBlock(tokens, i, parser)
     content.push(node)
     i = last
   }
@@ -194,8 +204,8 @@ function blocks(tokens: Token[]): J[] {
 }
 
 // Layout and caption tokens belong to the same block, including inside lists and quotes.
-function readBlock(tokens: Token[], i: number, consume?: (raw: string) => void) {
-  const n = block(tokens[i])
+function readBlock(tokens: Token[], i: number, parser: Marked, consume?: (raw: string) => void) {
+  const n = block(tokens[i], parser)
   if (n.type === 'figureImage') {
     const m = layout.exec(tokens[i + 1]?.raw.trim() ?? '')
     if (m) {
@@ -228,11 +238,11 @@ function readBlock(tokens: Token[], i: number, consume?: (raw: string) => void) 
   return { node: n, last: i }
 }
 
-function block(t: Token): J {
+function block(t: Token, parser = lexer): J {
   switch (t.type) {
     case 'imageRow': {
       const content = t.cells.map((cell: string) => {
-        const items = blocks(lexer.lexer(cell))
+        const items = blocks(lexer.lexer(cell), lexer)
         if (items.length !== 1 || items[0].type !== 'figureImage') unsafe('Invalid image row')
         return items[0]
       })
@@ -249,10 +259,11 @@ function block(t: Token): J {
     case 'blockquote': {
       const match = calloutPrefix.exec(t.text)
       if (!match) {
-        const content = blocks(t.tokens!)
+        const content = blocks(t.tokens!, parser)
         return { type: 'blockquote', content: content.length ? content : [paragraph()] }
       }
-      const content = blocks(lexer.lexer(t.text.slice(match[0].length)))
+      // Re-lexing after the callout marker must preserve clipboard-only delimiters.
+      const content = blocks(parser.lexer(t.text.slice(match[0].length)), parser)
       return {
         type: 'blockquote',
         attrs: { callout: match[1].toUpperCase() },
@@ -268,11 +279,11 @@ function block(t: Token): J {
         content: t.text ? [{ type: 'text', text: t.text }] : [],
       }
     case 'table': {
-      // Marked silently drops excess cells. Inspect raw rows before using its tokens.
-      for (const line of t.raw.split('\n')) {
-        if (hasUnsafeMathPipe(line)) unsafe('Unescaped math pipe in table')
-      }
       const table = t as Tokens.Table
+      for (const [i, line] of t.raw.split('\n').entries()) {
+        if (hasUnsafeMathPipe(line, parser === pasteLexer)) unsafe('Unescaped math pipe in table')
+        if (i >= 2 && hasExtraTableCells(line, table.header.length)) unsafe('Extra table cells')
+      }
       return {
         type: 'table',
         content: [table.header, ...table.rows].map((row, r) => ({
@@ -293,7 +304,7 @@ function block(t: Token): J {
         type: task ? 'taskList' : list.ordered ? 'orderedList' : 'bulletList',
         attrs: list.ordered ? { start: list.start } : {},
         content: list.items.map((item) => {
-          const content = blocks(item.tokens)
+          const content = blocks(item.tokens, parser)
           if (content[0]?.type !== 'paragraph') content.unshift(paragraph())
           return {
             type: item.task ? 'taskItem' : 'listItem',
@@ -340,13 +351,6 @@ function readMarkdown(markdown: string, parser: Marked): J {
   try {
     const normalized = markdown.replace(/\r\n?/g, '\n')
     const tokens = parser.lexer(normalized)
-    if (
-      parser === pasteLexer &&
-      tokens.some(
-        (t) => t.type === 'table' && t.raw.split('\n').some((row) => hasUnsafeMathPipe(row, true)),
-      )
-    )
-      unsafe('Unescaped math pipe in table')
     const content: J[] = []
     const unwrapped = new Set<number>()
     let offset = 0
@@ -371,7 +375,7 @@ function readMarkdown(markdown: string, parser: Marked): J {
         /[ \t]/.test(normalized.at(-1)!)
       consume(listTail ? normalized.slice(offset) : raw)
       if (token.type === 'space') continue
-      const { node: n, last } = readBlock(tokens, i, consume)
+      const { node: n, last } = readBlock(tokens, i, parser, consume)
       i = last
       if (token.type === 'imageRow' && n.type === 'figureImage') unwrapped.add(content.length)
       content.push(n)
@@ -853,6 +857,7 @@ const explanations: Record<string, string> = {
   'Legacy ranged annotation': '旧版选词留言或答案',
   'Empty mark': '批注缺少正文',
   'Unescaped math pipe in table': '表格公式中的竖线未转义',
+  'Extra table cells': '表格行的内容超出表头列数',
   'Mixed task list': '有序任务列表',
   'Image protocol': '图片地址格式暂不支持',
   'Missing caption': '图片缺少对应图注',
@@ -916,6 +921,8 @@ export function diagnoseMarkdown(source: string) {
           rawLines.forEach((raw, i) => {
             if (token.type === 'table' && hasUnsafeMathPipe(raw))
               add(line + i, 'Unescaped math pipe in table')
+            else if (token.type === 'table' && i >= 2 && hasExtraTableCells(raw, token.header.length))
+              add(line + i, 'Extra table cells')
             if (!/[<!\[]/.test(raw)) return
             const error = fallbackReason(markdownToTiptap(raw))
             if (error && !(token.type === 'html' && raw.trim() === '<!--foliotip-empty:v1-->'))

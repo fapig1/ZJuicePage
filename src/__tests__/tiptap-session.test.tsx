@@ -200,6 +200,15 @@ it('keeps a single private answer popover accessible in read-only mode', async (
   expect(document.querySelector('.badge-card')?.textContent).toContain('hidden-answer')
   expect(saved).not.toHaveBeenCalled()
 })
+it.each([false, true])('locates body hits by visible wiki labels (readOnly=%s)', async (readOnly) => {
+  await mount('见[[调度算法|策略]]部分\n\n见部分', readOnly)
+  const find = (term: string) => bridge.current!.searchTarget?.(undefined, term)
+  expect(find('策略')?.textContent).toBe('见策略部分')
+  expect(find('cl')?.textContent).toBe('见策略部分')
+  expect(find('见策略部分')?.textContent).toBe('见策略部分')
+  expect(find('见部分')?.textContent).toBe('见部分')
+  expect(find('调度算法')).toBeNull()
+})
 it('defers hidden math, code and image requests and reveals ancestors from the outline', async () => {
   await mount(
     '# 一\n\n' +
@@ -1064,6 +1073,17 @@ function dispatchClipboardPaste(
   })
   dom.dispatchEvent(event)
 }
+
+it('pastes a table with extra cells as text without losing the last cell on save', async () => {
+  await mount('')
+  const plain = '| 章节 | 进度 |\n| --- | --- |\n| [[微积分|导数]] | 已完成 |'
+  act(() => {
+    dispatchClipboardPaste(node(), { plain })
+    expect(bridge.current!.flush()).toBe(true)
+  })
+  expect(node().editor.getText({ blockSeparator: '\n' })).toBe(plain)
+  expect(saved.mock.lastCall?.[0]).toContain('已完成')
+})
 
 it('renders pasted inline and block math from both text/plain and text/html clipboards', async () => {
   await mount('')
