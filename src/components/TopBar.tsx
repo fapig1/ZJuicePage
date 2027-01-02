@@ -165,7 +165,7 @@ export function TopBar({
   }
 
   return (
-    <div className="topbar-shell shrink-0 z-20 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass)] backdrop-blur-md">
+    <div className="topbar-shell shrink-0 z-[35] pt-[env(safe-area-inset-top)] bg-[var(--bg-glass)] backdrop-blur-md">
       {raw && note && <RawMarkdown title={note.title} content={note.content} close={() => {
         setRaw(false)
         requestAnimationFrame(() => restore.current?.focus({preventScroll:true}))

@@ -229,3 +229,19 @@ it('keeps touch actions separated and cleanup confirmation buttons full height',
   expect(css).toContain('.outline-actions { gap: 8px; }')
   expect(css).toContain('.outline-actions button.btn.btn-micro { width: 36px; height: 36px; }')
 })
+
+it('仅弹层大纲使用高层级，桌面并排大纲恢复自动层级', () => {
+  expect(libraryCss).toMatch(/\.outline-float\s*\{[^}]*z-index: 83;/)
+  expect(libraryCss).toMatch(/\.outline-float\.outline-clear\s*\{[^}]*z-index: auto;/)
+})
+
+it('顶栏菜单位于编辑器浮动工具之上、移动侧栏之下', () => {
+  const layer = Number(top.match(/className="topbar-shell [^"]*?\bz-\[(\d+)\]/)?.[1])
+  expect(layer).toBeGreaterThan(32)
+  expect(layer).toBeLessThan(40)
+})
+
+it('侧栏和大纲遮罩固定覆盖整个视口', () => {
+  expect(libraryCss).toMatch(/\.lib-mask,\s*\.outline-mask,\s*\.lib-modal::backdrop\s*\{[^}]*position: fixed;[^}]*inset: 0;/)
+  expect(libraryCss).toMatch(/\.outline-mask\s*\{[^}]*z-index: 82;/)
+})

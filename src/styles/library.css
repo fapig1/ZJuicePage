@@ -425,8 +425,6 @@ article:focus-within .lib-short {
 .lib-modal input {
   margin: 10px 0 18px;
 }
-.lib-mask,
-.outline-mask,
 .lib-delete {
   display: grid;
   gap: 12px;
@@ -435,6 +433,8 @@ article:focus-within .lib-short {
 .library .lib-trash-header {
   flex-wrap: wrap;
 }
+.lib-mask,
+.outline-mask,
 .lib-modal::backdrop {
   position: fixed;
   inset: 0;
@@ -808,6 +808,7 @@ article:focus-within .lib-short {
 
 .outline-float.outline-clear {
   position: relative;
+  z-index: auto;
   flex: none;
   max-width: 45%;
   border-left: 1px solid var(--border-subtle);
