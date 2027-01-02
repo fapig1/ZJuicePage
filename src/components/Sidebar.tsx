@@ -558,7 +558,7 @@ export function Sidebar(props: SidebarProps) {
       </div>
 
       {/* Trash Action Bar */}
-      {filter === 'trash' && notes.length > 0 && (
+      {filter === 'trash' && !searchQuery.trim() && notes.length > 0 && (
         <div className="px-3 py-2 border-b border-[var(--border-subtle)] flex items-center justify-between text-xs shrink-0">
           <span className="text-[var(--text-muted)]">共 {notes.length} 篇</span>
           <button
@@ -601,7 +601,7 @@ export function Sidebar(props: SidebarProps) {
         ) : notes.length === 0 ? (
           <div className="h-44 flex flex-col items-center justify-center text-center px-4 text-[var(--text-muted)] text-xs gap-2">
             <FileText className="w-7 h-7 opacity-40" />
-            <p>{filter === 'trash' ? '回收站空空如也' : '没有匹配的笔记'}</p>
+            <p>{filter === 'trash' && !searchQuery.trim() ? '回收站空空如也' : '没有匹配的笔记'}</p>
           </div>
         ) : (
           wrapNotes((virtualized ? ordered.slice(windowed.start, windowed.end) : ordered).map((n, index) => {

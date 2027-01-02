@@ -40,7 +40,9 @@ it('reports a restricted recovery store and isolates other windows', () => {
 })
 
 it('confirms sign-out and retries a delete-only queue for its owner', async () => {
-  await db.deleteAndQueueNotes([base])
+  const trashed = { ...base, isDeleted: true }
+  await db.putNote(trashed)
+  await db.deleteAndQueueNotes([trashed])
   const queue = await db.getPendingHardDeletes()
   expect(queue[0].expectedServerVersion).toBe(3)
   const count = pendingWork('u', [], queue, [])
@@ -63,6 +65,32 @@ it('confirms sign-out and retries a delete-only queue for its owner', async () =
   await vi.advanceTimersByTimeAsync(15000)
   expect(run).toHaveBeenCalledTimes(4)
   flight.cancel()
+})
+
+it.each([
+  ['restored', { ...base, content: '已恢复的正文' }],
+  ['trashed again', { ...base, isDeleted: true, updatedAt: '2026-12-31T00:00:00Z' }],
+  ['reassigned', { ...base, isDeleted: true, ownerId: 'another-user' }],
+  ['removed', undefined],
+] as const)('rolls back the whole deletion and queue if a later note was %s', async (_, live) => {
+  const first = { ...base, id: 'first', isDeleted: true }
+  const second = { ...base, isDeleted: true }
+  await db.putNote(first)
+  if (live) await db.putNote(live)
+  await expect(db.deleteAndQueueNotes([first, second])).rejects.toThrow('回收站已变化')
+  expect(await db.getNote(first.id)).toEqual(first)
+  expect(await db.getNote(second.id)).toEqual(live)
+  expect(await db.getPendingHardDeletes()).toEqual([])
+})
+
+it('queues the committed version and image refs after a background upload', async () => {
+  const trashed = { ...base, isDeleted: true, content: '![](local-img://photo)', serverVersion: null }
+  await db.putNote({ ...trashed, content: '![](sb-img://u/photo.png)', localRevision: 2, serverVersion: 4 })
+  expect(await db.deleteAndQueueNotes([trashed])).toEqual(new Set())
+  expect(await db.getNote(trashed.id)).toBeUndefined()
+  expect(await db.getPendingHardDeletes()).toEqual([
+    expect.objectContaining({ id: trashed.id, expectedServerVersion: 4, candidateImagePaths: ['u/photo.png'] }),
+  ])
 })
 
 it('resumes batches after a failure and protects restored or missing rows', async () => {

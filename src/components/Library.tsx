@@ -112,6 +112,47 @@ function Modal({ children, close }: { children: ReactNode; close: () => void }) 
     </dialog>
   )
 }
+
+export function useTrashDeletion(permanentDelete: Props['permanentDelete'], onDeleted?: () => void) {
+  const [deletion, confirmDeletion] = useState<{ targets: Note[]; empty?: boolean }>()
+  const [deleting, setDeleting] = useState(false)
+  const [failed, setFailed] = useState(false)
+  function dismissDeletion() {
+    if (!deleting) {
+      confirmDeletion(undefined)
+      setFailed(false)
+    }
+  }
+  async function deleteConfirmed() {
+    if (!deletion || deleting) return
+    setDeleting(true)
+    try {
+      await permanentDelete(deletion.targets)
+      onDeleted?.()
+      confirmDeletion(undefined)
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    } finally {
+      setDeleting(false)
+    }
+  }
+  const deletionDialog = deletion && (
+    <Modal close={dismissDeletion}>
+      <h3>{deletion.empty ? '清空回收站？' : '彻底删除？'}</h3>
+      <div className="lib-delete">
+        <p>永久删除这 {deletion.targets.length} 篇笔记（含云端副本），无法恢复。</p>
+        {failed && <p role="alert">删除失败，请刷新后重试。</p>}
+        <button className="btn btn-secondary" disabled={deleting} onClick={dismissDeletion}>取消</button>
+        <button className="btn btn-danger-solid" data-tone="danger" disabled={deleting} onClick={deleteConfirmed}>
+          永久删除
+        </button>
+      </div>
+    </Modal>
+  )
+  return { confirmDeletion, deletionDialog }
+}
+
 export function Library({help,restore:restoreSamples,cloud,
   backup,
   theme,
@@ -147,30 +188,10 @@ export function Library({help,restore:restoreSamples,cloud,
   const [multi, setMulti] = useState(false)
   const [ids, select] = useState<string[]>([])
   const [menu, setMenu] = useState('')
-  const [deletion, confirmDeletion] = useState<{ targets: Note[]; empty?: boolean }>()
-  const [deleting, setDeleting] = useState(false)
-  const [failed, setFailed] = useState(false)
-  function dismissDeletion() {
-    if (!deleting) {
-      confirmDeletion(undefined)
-      setFailed(false)
-    }
-  }
-  async function deleteConfirmed() {
-    if (!deletion || deleting) return
-    setDeleting(true)
-    try {
-      await permanentDelete(deletion.targets)
-      select([])
-      setMulti(false)
-      confirmDeletion(undefined)
-      setFailed(false)
-    } catch {
-      setFailed(true)
-    } finally {
-      setDeleting(false)
-    }
-  }
+  const { confirmDeletion, deletionDialog } = useTrashDeletion(permanentDelete, () => {
+    select([])
+    setMulti(false)
+  })
   const [action, setAction] = useState('')
   const [value, input] = useState('')
   const [drag, start] = useState('')
@@ -518,7 +539,7 @@ export function Library({help,restore:restoreSamples,cloud,
           {switchTheme && <ThemePicker theme={theme ?? 'light'} change={switchTheme} />}
           {book&&canShare?.(book)&&<button className="btn btn-tool" onClick={()=>shareVolume?.(book)}>分享合卷</button>}
           {book&&eligible?.(book)&&<button className="btn btn-tool" onClick={()=>readVolume?.(book)}><BookOpen size={15}/>合卷连读</button>}
-          {trash && groups[4].length > 0 && (
+          {trash && !query.trim() && groups[4].length > 0 && (
             <button className="btn btn-secondary" data-tone="danger"
               title="清空回收站" aria-label="清空回收站" onClick={() => confirmDeletion({ targets: groups[4], empty: true })}>
               <Trash2 size={15} />清空
@@ -825,19 +846,7 @@ export function Library({help,restore:restoreSamples,cloud,
           </div>
         )}
       </main>
-      {deletion && (
-        <Modal close={dismissDeletion}>
-          <h3>{deletion.empty ? '清空回收站？' : '彻底删除？'}</h3>
-          <div className="lib-delete">
-            <p>永久删除这 {deletion.targets.length} 篇笔记（含云端副本），无法恢复。</p>
-            {failed && <p role="alert">删除失败，请刷新文库后重试。</p>}
-            <button className="btn btn-secondary" disabled={deleting} onClick={dismissDeletion}>取消</button>
-            <button className="btn btn-danger-solid" data-tone="danger" disabled={deleting} onClick={deleteConfirmed}>
-              永久删除
-            </button>
-          </div>
-        </Modal>
-      )}
+      {deletionDialog}
       {action ? (
         <Modal close={close}>
           <h3>{action}</h3>

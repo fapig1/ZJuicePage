@@ -132,6 +132,7 @@ function createMemoryStore() {
           objectStore: (name: string) => ({
             getAll: () => handle.getAll(name),
             get: (key: string) => handle.get(name, key),
+            delete: (key: string) => handle.delete(name, key),
             put: (value: Record<string, unknown>) => handle.put(name, value),
             add: (value: Record<string, unknown>) => handle.put(name, value),
           }),
@@ -563,6 +564,51 @@ describe('IndexedDB connection resilience, recovery, and UI error separation', (
       await click('.note-tabs .current button:last-child')
       expect(container.querySelector('.library')).toBeTruthy()
       expect(JSON.parse(localStorage.getItem('inkflow_open_tabs_v1')!).ids).toEqual([])
+    })
+
+    it('never empties filtered trash and confirms both canvas deletion actions', async () => {
+      const { stores, createHandle } = createMemoryStore()
+      for (const note of [makeNote(), makeNote({ id: 'a', title: '甲', isDeleted: true }),
+        makeNote({ id: 'b', title: '乙', isDeleted: true })]) stores.notes.set(note.id, note)
+      stores.meta.set('seeded', { key: 'seeded', value: 'true' })
+      mockOpenDB.mockResolvedValue(createHandle())
+      localStorage.setItem('inkflow_left_pinned', 'true')
+      container = document.createElement('div')
+      document.body.appendChild(container)
+      root = createRoot(container)
+      const original = HTMLDialogElement.prototype.showModal
+      HTMLDialogElement.prototype.showModal = vi.fn()
+      try {
+        await act(async () => { root?.render(createElement(App)) })
+        await act(async () => { await import('../components/TiptapEditor') })
+        const button = (text: string) => Array.from(container!.querySelectorAll('button'))
+          .find(b => b.textContent?.trim() === text)
+        const click = async (text: string) => { await act(async () => { button(text)!.click() }) }
+        await click('回收站')
+        const search = container.querySelector<HTMLInputElement>('aside input[type="text"]')!
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '甲')
+          search.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        expect(container.querySelectorAll('.sidebar-note')).toHaveLength(1)
+        expect(button('清空回收站')).toBeUndefined()
+        act(() => container!.querySelector<HTMLButtonElement>('[aria-label="清空搜索"]')!.click())
+        await click('清空回收站')
+        expect(container.querySelector('dialog')?.textContent).toContain('2 篇')
+        await click('取消')
+        expect(stores.notes.size).toBe(3)
+        await act(async () => { container!.querySelector<HTMLButtonElement>('.sidebar-note button')!.click() })
+        await click('彻底删除')
+        expect(container.querySelector('dialog')?.textContent).toContain('1 篇')
+        expect(stores.notes.size).toBe(3)
+        await click('永久删除')
+        expect(stores.notes.size).toBe(2)
+        await click('清空回收站')
+        await click('永久删除')
+        expect([...stores.notes.keys()]).toEqual(['note-1'])
+      } finally {
+        HTMLDialogElement.prototype.showModal = original
+      }
     })
 
     it('extracts a chapter atomically and opens its editable reference', async () => {

@@ -308,6 +308,21 @@ it.each([360, 767, 768, 1440])('keeps a single document interactive from 768px a
   expect(host.querySelector('.outline-float')).toBeNull()
 })
 
+it('筛选回收站时隐藏清空入口，仍允许选择匹配的笔记', () => {
+  mount(notes.map(n => ({ ...n, isDeleted: true })))
+  click('.lib-links [aria-label="回收站"]')
+  const input = host.querySelector<HTMLInputElement>('.lib-actions input')!
+  const search = (text: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  search(a.title)
+  expect(host.querySelector('[aria-label="清空回收站"]')).toBeNull()
+  expect(host.querySelectorAll('[title="彻底删除"]')).toHaveLength(1)
+  search('')
+  expect(host.querySelector('[aria-label="清空回收站"]')).toBeTruthy()
+})
+
 it.each(['单篇', '批量', '清空'])('回收站%s删除仅在确认后执行', async (mode) => {
   HTMLDialogElement.prototype.showModal = vi.fn()
   const remove = vi.fn()

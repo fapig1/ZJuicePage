@@ -472,21 +472,40 @@ export async function hardDeleteNote(id: string): Promise<void> {
 
 // Commit cloud tombstones and local removal together, including while offline.
 export async function deleteAndQueueNotes(targets: Note[]) {
-  const localImages = new Set<string>()
-  const pending = targets.flatMap((target) => {
-    const refs = extractMarkdownImageRefs(target.content)
-    refs.localIds.forEach((id) => localImages.add(id))
-    if (target.serverVersion === null || !target.ownerId) return []
-    return [{
-      id: target.id,
-      ownerId: target.ownerId,
-      deletedAt: new Date().toISOString(),
-      candidateImagePaths: refs.sbPaths,
-      expectedServerVersion: target.serverVersion,
-    }]
+  return withDbRetry('清理回收站', async (db) => {
+    const tx = db.transaction(['notes', 'pending_hard_deletes'], 'readwrite')
+    const notes = tx.objectStore('notes')
+    const localImages = new Set<string>()
+    try {
+      for (const target of targets) {
+        const live = await notes.get(target.id)
+        // A restore in another tab invalidates the entire confirmed batch.
+        if (!target.isDeleted || !live?.isDeleted || live.ownerId !== target.ownerId ||
+            live.updatedAt !== target.updatedAt)
+          throw new Error('回收站已变化，请刷新后重试')
+
+        // Uploads can advance the server version or replace image URLs without a user edit.
+        const refs = extractMarkdownImageRefs(live.content)
+        refs.localIds.forEach((id) => localImages.add(id))
+        if (live.ownerId && live.serverVersion !== null) {
+          await tx.objectStore('pending_hard_deletes').put({
+            id: live.id,
+            ownerId: live.ownerId,
+            deletedAt: new Date().toISOString(),
+            candidateImagePaths: refs.sbPaths,
+            expectedServerVersion: live.serverVersion,
+          })
+        }
+        await notes.delete(live.id)
+      }
+      await tx.done
+      return localImages
+    } catch (error) {
+      try { tx.abort() } catch { /* Already aborted. */ }
+      await tx.done.catch(() => {})
+      throw error
+    }
   })
-  await hardDeleteNotes(targets.map((note) => note.id), pending)
-  return localImages
 }
 
 export async function hardDeleteNotes(ids: string[], pending: PendingHardDelete[] = []): Promise<void> {
