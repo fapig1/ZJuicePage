@@ -1,5 +1,5 @@
 import type { Note } from '../types/note'
-import { containsPath, normalizePath, rewritePath } from './worktree'
+import { compareNatural, containsPath, normalizePath, rewritePath } from './worktree'
 import { extractExcerpt } from './markdown'
 import { publicMarkdown } from './wikilinks'
 import { collectBadges } from './badges'
@@ -106,7 +106,7 @@ export function sorted(notes: Note[], { field, dir }: LibraryMeta['librarySort']
     (a, b) =>
       (dir === 'asc' ? 1 : -1) *
       (field === 'name'
-        ? a.title.localeCompare(b.title, 'zh-CN', { numeric: true })
+        ? compareNatural(a.title, b.title)
         : a[field].localeCompare(b[field])),
   )
 }

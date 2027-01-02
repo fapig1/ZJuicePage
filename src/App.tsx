@@ -1558,9 +1558,9 @@ export function App() {
     })
   }
 
-  function exportFolder(path: string, items?: Note[]) {
+  function exportFolder(path: string, items?: Note[], title = path) {
     void batch(async () => {
-      const node = items ? { ...buildTree(items.map(n => ({...n,isDeleted:false}))).root, name:path }
+      const node = items ? { ...buildTree(items.map(n => ({...n,isDeleted:false}))).root, path, name: title }
         : buildTree(notesRef.current).index.get(path)
       if (!node?.count) return pushToast('目录中没有可导出的笔记', 'info')
       const { missingImages } = await exportAsMarkdown(

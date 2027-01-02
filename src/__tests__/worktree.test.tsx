@@ -72,6 +72,14 @@ it('orders numbered chapters and pins, then unnumbered titles', () => {
     '附录',
   ])
 })
+it('sorts numeric suffixes naturally in both folder and note titles', () => {
+  const { root } = buildTree([
+    note('例题 1', '课程 10'),
+    note('例题 10', '课程 2'),
+    note('例题 2', '课程 2'),
+  ])
+  expect(readingOrder(root).map(n => n.title)).toEqual(['例题 2', '例题 10', '例题 1'])
+})
 it('renames exact subtrees only', () =>
   expect(['学习', '学习//系统', '学习计划'].map((p) => rewritePath(p, '学习', '课程'))).toEqual([
     '课程',
@@ -107,6 +115,21 @@ it('copies referenced definitions across chapters', () => {
   expect(splitChapters('# A\n[x][site]\n# B\n[site]: https://example.org')[0].content).toContain(
     '[site]: https://example.org',
   )
+})
+it('keeps top-level folders for section exports and strips only the selected base folder', () => {
+  const { root, index } = buildTree([
+    note('期末', '高数/复习'),
+    { ...note('期末', '线代/复习'), id: 'another' },
+    note('例题', '高数/复习/积分'),
+    note('未分组', ''),
+  ])
+  const all = directoryBook({ ...root, name: '全部笔记' })
+  expect(all.content).toContain('## 高数 / 复习 / 期末')
+  expect(all.content).toContain('## 线代 / 复习 / 期末')
+  expect(all.content).toContain('## 未分组')
+  const nested = directoryBook(index.get('高数/复习')!)
+  expect(nested.content).toContain('## 期末')
+  expect(nested.content).toContain('## 积分 / 例题')
 })
 it('exports a safe recursive volume and reuses embedded images', async () => {
   const img = '![a](local-img://id)'

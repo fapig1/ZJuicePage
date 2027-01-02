@@ -87,7 +87,7 @@ interface Props {
   canShare?:(folder:string)=>boolean
   readVolume?:(folder:string)=>void
   eligible?:(folder:string)=>boolean
-  exportBook: (p: string, items?: Note[]) => void
+  exportBook: (path: string, items?: Note[], title?: string) => void
 }
 function Modal({ children, close }: { children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -667,7 +667,7 @@ export function Library({help,restore:restoreSamples,cloud,
             onClick={() =>
               dict
                 ? download(subject || '全部学科', items)
-                : exportBook(path || sections[section], items)
+                : exportBook(path, items, path || sections[section])
             }
           >
             <Download size={16} />

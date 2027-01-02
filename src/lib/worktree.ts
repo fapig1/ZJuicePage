@@ -17,7 +17,7 @@ export function rewritePath(raw: string, root: string, dest: string) {
   return containsPath(root, path) ? dest && dest + path.slice(root.length) : raw
 }
 
-const natural = (a: string, b: string) => a.localeCompare(b, 'zh-CN', { numeric: true })
+export const compareNatural = new Intl.Collator('zh-CN', { numeric: true }).compare
 function ordinal(title: string) {
   const digits = title.match(/^\s*(?:第\s*)?(\d+|[零〇一二三四五六七八九十百千]+)/)?.[1]
   if (!digits) return Infinity
@@ -37,7 +37,7 @@ export function compareNotes(a: Note, b: Note) {
   return (
     Number(b.isPinned) - Number(a.isPinned) ||
     ordinal(a.title) - ordinal(b.title) ||
-    natural(a.title, b.title) ||
+    compareNatural(a.title, b.title) ||
     a.id.localeCompare(b.id)
   )
 }
@@ -69,7 +69,7 @@ export function buildTree(notes: Note[], folders: string[] = []) {
   for (const note of notes) if (!note.isDeleted) ensure(note.folder).notes.push(note)
   function sort(node: Branch) {
     node.notes.sort(compareNotes)
-    node.children.sort((a, b) => natural(a.name, b.name))
+    node.children.sort((a, b) => compareNatural(a.name, b.name))
     node.count = node.children.reduce((sum, child) => sum + sort(child), node.notes.length)
     return node.count
   }
